@@ -2,7 +2,9 @@
 
 TypeScript-сервис для продажи предоплаченных API-ключей поверх Codex Everywhere и других провайдеров. Разовая оплата целиком поступает на баланс ключа, общий для доступных моделей. Бессрочный ключ можно пополнять из кабинета.
 
-Сервис включает React-кабинет и админку, Fastify API/proxy, PostgreSQL, фонового worker, Nginx, прямые USDT-переводы TON, ЮKassa, NOWPayments, Prometheus, Grafana и GitHub Actions CI.
+Сервис включает React-кабинет и админку, Fastify API/proxy, PostgreSQL, фонового worker, Nginx, прямые USDT-переводы TON, ЮKassa, NOWPayments, Prometheus, Grafana и GitHub Actions CI/CD.
+
+**Автоматическое обновление сервера:** [куда добавить SSH-параметры и как включить деплой](docs/DEPLOYMENT_RU.md). Проверки и сборка выполняются в GitHub Actions; сервер получает готовые Docker-образы. Деплой включается переменной `DEPLOY_ENABLED=true` после заполнения реквизитов в GitHub.
 
 API: Responses/Chat Completions для GPT, Grok и совместимых моделей; native Claude Messages и Gemini; подсчёт токенов; генерация и multipart-редактирование изображений; фоновые видео-задачи со статусом, скачиванием и однократным списанием. [Подключение каналов, тарифы медиа, примеры и ограничения](docs/MULTIMODAL_API_RU.md). Публичная документация: `/docs`, `/setup`, `/openapi.yaml`.
 

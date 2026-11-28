@@ -1,9 +1,10 @@
-name: CI
+name: CI and deploy
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -44,6 +45,7 @@ jobs:
           node-version: 24.22.3
           cache: npm
       - run: npm ci
+      - run: npm run test:deploy
       - run: npm audit --audit-level=high
       - run: npm run db:migrate
       - run: npm run db:seed
@@ -52,25 +54,99 @@ jobs:
       - run: npm run build
 
   docker:
-    name: Build production images
+    name: Build and publish production images
     runs-on: ubuntu-latest
     needs: verify
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      api_image: ${{ steps.names.outputs.api }}@${{ steps.api.outputs.digest }}
+      gateway_image: ${{ steps.names.outputs.gateway }}@${{ steps.gateway.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
+      - name: Image names
+        id: names
+        shell: bash
+        run: |
+          prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "api=${prefix}-api" >> "$GITHUB_OUTPUT"
+          echo "gateway=${prefix}-gateway" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v3
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
       - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v6
+        id: api
         with:
           context: .
           target: api
-          push: false
-          tags: proxiapp-api:ci
+          platforms: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
+          push: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+          tags: ${{ steps.names.outputs.api }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=api
           cache-to: type=gha,scope=api,mode=max
       - uses: docker/build-push-action@v6
+        id: gateway
         with:
           context: .
           target: gateway
-          push: false
-          tags: proxiapp-gateway:ci
+          platforms: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
+          push: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+          tags: ${{ steps.names.outputs.gateway }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=gateway
           cache-to: type=gha,scope=gateway,mode=max
+
+  deploy:
+    name: Deploy production
+    needs: docker
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip superseded commits
+        id: latest
+        shell: bash
+        run: |
+          head=$(git ls-remote origin refs/heads/main | cut -f1)
+          test -n "$head"
+          if [[ "$head" == "$GITHUB_SHA" ]]; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'A newer commit is on main; this deployment is skipped.'
+          fi
+      # Fill repository Actions Variables/Secrets as described in docs/DEPLOYMENT_RU.md.
+      - name: Upload release and deploy
+        if: steps.latest.outputs.deploy == 'true'
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          DEPLOY_PROJECT_NAME: ${{ vars.DEPLOY_PROJECT_NAME }}
+          DEPLOY_HEALTH_URL: ${{ vars.DEPLOY_HEALTH_URL }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_API_IMAGE: ${{ needs.docker.outputs.api_image }}
+          DEPLOY_GATEWAY_IMAGE: ${{ needs.docker.outputs.gateway_image }}
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash deploy/client.sh

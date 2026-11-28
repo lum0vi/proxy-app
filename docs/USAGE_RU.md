@@ -460,7 +460,9 @@ Grafana через `/grafana/` не открывается — проверьт�
 
 ## 15. CI и тесты
 
-GitHub Actions запускает всё на GitHub-hosted `ubuntu-latest`. Job `verify` поднимает PostgreSQL 16, применяет миграции, seed, security audit, typecheck, unit tests, интеграционный proxy test и build. Job `docker` отдельно собирает production targets `api` и `gateway`.
+GitHub Actions запускает проверки и сборку на GitHub-hosted `ubuntu-latest`. Job `verify` поднимает PostgreSQL 16, применяет миграции, seed, security audit, typecheck, тесты приложения и скриптов деплоя, затем build. Job `docker` собирает production targets `api` и `gateway`; для `main` публикует образы AMD64/ARM64 в GHCR.
+
+При `DEPLOY_ENABLED=true` job `deploy` обновляет уже развёрнутый сервер по SSH, предварительно сохраняя PostgreSQL, выполняет миграции и проверяет HTTPS readiness. Все поля для заполнения, работа с SSH-ключами и первый запуск описаны в [инструкции автодеплоя](DEPLOYMENT_RU.md). По умолчанию этот этап выключен.
 
 Локально:
 
