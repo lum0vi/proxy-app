@@ -275,7 +275,9 @@ function DocsPage() {
 
 function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const { login, register } = useAuth();
-  const { t } = usePreferences();
+  const { t, locale } = usePreferences();
+  const ru = locale === 'ru';
+  const [codeSent, setCodeSent] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const requested = new URLSearchParams(location.search).get('next');
@@ -289,7 +291,11 @@ function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     const form = new FormData(event.currentTarget);
     try {
       if (mode === 'login') await login(String(form.get('email')), String(form.get('password')));
-      else await register(String(form.get('name')), String(form.get('email')), String(form.get('password')));
+      else if (!codeSent) {
+        await api('/api/auth/register/code', { method: 'POST', body: JSON.stringify(Object.fromEntries(form)) });
+        setCodeSent(true);
+        return;
+      } else await register(String(form.get('name')), String(form.get('email')), String(form.get('password')), String(form.get('code')));
       navigate(next, { replace: true });
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setBusy(false); }
@@ -300,9 +306,14 @@ function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         <div className="auth-icon"><KeyRound/></div><h1>{t(mode)}</h1><p>{mode === 'login' ? t('noAccount') : t('haveAccount')} <Link to={authLink}>{t(mode === 'login' ? 'register' : 'login')}</Link></p>
         {error && <div className="form-error">{error}</div>}
         {mode === 'register' && <Field label={t('name')} name="name" autoComplete="name" required minLength={2}/>}
-        <Field label={t('email')} name="email" type="email" autoComplete="email" required/>
-        <Field label={t('password')} name="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required minLength={12}/>
-        <button className="button wide large" disabled={busy}>{busy ? t('loading') : t(mode)} <ArrowRight size={17}/></button>
+        <Field label={t('email')} name="email" type="email" autoComplete="email" readOnly={mode === 'register' && codeSent} required/>
+        <Field label={t('password')} name="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required minLength={8}/>
+        {mode === 'register' && codeSent && <>
+          <p>{ru ? 'Мы отправили код на указанную почту. Он действует 10 минут.' : 'We emailed you a code. It expires in 10 minutes.'}</p>
+          <Field label={ru ? 'Код из письма' : 'Email verification code'} name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required autoFocus/>
+          <button type="button" className="button" disabled={busy} onClick={() => { setCodeSent(false); setError(''); }}>{ru ? 'Изменить почту или запросить новый код' : 'Change email or request another code'}</button>
+        </>}
+        <button className="button wide large" disabled={busy}>{busy ? t('loading') : mode === 'register' && !codeSent ? (ru ? 'Получить код' : 'Send verification code') : t(mode)} <ArrowRight size={17}/></button>
       </form>
     </div>
     <div className="auth-art"><div className="orb one"/><div className="orb two"/><blockquote>“OpenAI-compatible routing with billing you can actually audit.”</blockquote></div>
@@ -1260,7 +1271,7 @@ function Monitoring(){const{t}=usePreferences();return <><PageTitle eyebrow="Obs
 
 export function App() {
   return <><ScrollToRoute/><Routes>
-    <Route path="/" element={<LandingPage/>}/><Route path="/setup" element={<SetupPage/>}/><Route path="/docs" element={<DocsPage/>}/><Route path="/login" element={<AuthPage mode="login"/>}/><Route path="/register" element={<AuthPage mode="register"/>}/>
+    <Route path="/" element={<LandingPage/>}/><Route path="/setup" element={<SetupPage/>}/><Route path="/docs" element={<DocsPage/>}/><Route path="/login" element={<AuthPage key="login" mode="login"/>}/><Route path="/register" element={<AuthPage key="register" mode="register"/>}/>
     <Route element={<ProtectedRoute/>}>
       <Route element={<AppShell/>}>
         <Route path="/dashboard" element={<DashboardOverview/>}/>
