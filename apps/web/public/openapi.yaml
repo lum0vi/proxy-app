@@ -1433,7 +1433,7 @@ components:
       required: [email, password]
       properties:
         email: { type: string, format: email }
-        password: { type: string, minLength: 12, writeOnly: true }
+        password: { type: string, minLength: 8, writeOnly: true }
     RegisterRequest:
       allOf:
         - $ref: '#/components/schemas/LoginRequest'
