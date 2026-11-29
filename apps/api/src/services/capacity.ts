@@ -54,6 +54,14 @@ export async function selectCredentialWithCapacity(
       (uc.id IS NOT DISTINCT FROM ${preferred}::uuid) DESC,
       c.routing_priority DESC,
       uc.priority DESC,
+      (SELECT count(DISTINCT ak.user_id)::int
+        FROM customer_key_upstreams link
+        JOIN api_keys ak ON ak.id = link.api_key_id
+        JOIN users u ON u.id = ak.user_id
+        WHERE link.upstream_credential_id = uc.id
+          AND ak.status = 'ACTIVE' AND ak.credits_used < ak.credits_total
+          AND (ak.expires_at IS NULL OR ak.expires_at > now())
+          AND u.status = 'ACTIVE') ASC,
       uc.last_used_at ASC NULLS FIRST,
       uc.created_at ASC,
       uc.id ASC

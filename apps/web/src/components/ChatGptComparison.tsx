@@ -38,7 +38,7 @@ export function ChatGptComparison({ products }: { products: Product[] }) {
     <div className="store-section-heading"><div>
       <span className="comparison-eyebrow">{ru ? 'ВАШИ ИНСТРУМЕНТЫ · ВАШ БЮДЖЕТ' : 'YOUR TOOLS · YOUR BUDGET'}</span>
       <h2 id="compare-title">{ru ? 'Когда выбрать Ksapi' : 'When to choose Ksapi'}</h2>
-      <p>{ru ? 'Для ботов, своих приложений и работы с разными AI-моделями. Сравните этот сценарий с подпиской ChatGPT Plus.' : 'For bots, your own apps and working with different AI models. Compare this workflow with a ChatGPT Plus subscription.'}</p>
+      <p>{ru ? 'Для ИИ-агентов, своих приложений и повседневной работы с разными AI-моделями. Сравните этот сценарий с подпиской ChatGPT Plus.' : 'For AI agents, your own apps, and everyday work with different AI models. Compare this workflow with a ChatGPT Plus subscription.'}</p>
     </div></div>
 
     <div className="comparison-benefits">{benefits.map(({ icon: Icon, title, text }) => <article key={title}>

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from './api';
+import { chatKeyStorage } from './model-chat';
 
 export interface User {
   id: string;
@@ -45,7 +46,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const result = await api<{ user: User }>('/api/auth/register', { method: 'POST', body: JSON.stringify({ name, email, password, code }) });
       setUser(result.user);
     },
-    logout: async () => { await api('/api/auth/logout', { method: 'POST' }); setUser(null); },
+    logout: async () => {
+      await api('/api/auth/logout', { method: 'POST' });
+      if (user) {
+        try { sessionStorage.removeItem(chatKeyStorage(user.id)); } catch { /* Browser storage is disabled. */ }
+      }
+      setUser(null);
+    },
   }), [user, loading, refresh]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

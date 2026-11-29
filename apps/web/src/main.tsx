@@ -6,7 +6,8 @@ import { AuthProvider } from './lib/auth';
 import { PreferencesProvider } from './lib/preferences';
 import './styles.css';
 import './storefront.css';
-import './components/api-showcase.css';
+import './components/api-gateway.css';
+import './motion.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -208,12 +208,24 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         uc.max_concurrency, uc.spend_limit::text, uc.spend_used::text, uc.last_health_at,
         uc.available_models, uc.catalog_valid_until,
         uc.last_used_at, uc.last_error, uc.created_at,
-        COALESCE(s.assigned, 0) AS assigned_keys
+        COALESCE(s.assigned, 0) AS assigned_keys, COALESCE(load.active_users, 0) AS assigned_users
       FROM upstream_credentials uc
       JOIN upstream_pools up ON up.id = uc.pool_id
       LEFT JOIN sellable_upstream_slots s ON s.id = uc.id
+      LEFT JOIN LATERAL (
+        SELECT count(DISTINCT ak.user_id)::int AS active_users
+        FROM customer_key_upstreams link
+        JOIN api_keys ak ON ak.id = link.api_key_id
+        JOIN users u ON u.id = ak.user_id
+        WHERE link.upstream_credential_id = uc.id
+          AND ak.status = 'ACTIVE' AND ak.credits_used < ak.credits_total
+          AND (ak.expires_at IS NULL OR ak.expires_at > now())
+          AND u.status = 'ACTIVE'
+      ) load ON true
       WHERE uc.deleted_at IS NULL
-      ORDER BY up.name, uc.priority DESC, uc.created_at
+      ORDER BY (uc.status = 'ACTIVE' AND uc.catalog_valid_until > now()) DESC,
+        uc.priority DESC, COALESCE(load.active_users, 0) ASC,
+        uc.last_used_at ASC NULLS FIRST, up.name, uc.created_at, uc.id
     `;
     return { credentials };
   });

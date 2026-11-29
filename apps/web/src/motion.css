@@ -1,0 +1,107 @@
+:root {
+  --motion-ease: cubic-bezier(.2, .75, .25, 1);
+  --motion-control: 150ms;
+  --motion-panel: 220ms;
+}
+
+.sidebar-backdrop { display: none; }
+
+@media (max-width: 850px) {
+  .sidebar { visibility: hidden; }
+  .sidebar.open { visibility: visible; }
+  .sidebar-backdrop { display: block; visibility: hidden; opacity: 0; pointer-events: none; }
+  .sidebar-backdrop[data-open="true"] { visibility: visible; opacity: 1; pointer-events: auto; }
+}
+
+:where(a, button, summary, [role="combobox"]):focus-visible {
+  outline: 2px solid var(--primary-strong);
+  outline-offset: 3px;
+}
+
+@keyframes content-enter {
+  from { opacity: .35; translate: 0 4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@keyframes menu-enter {
+  from { opacity: 0; scale: .98; }
+  to { opacity: 1; scale: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(button, .button, a[href], summary, .field input, .field select, textarea) {
+    transition-property: background-color, color, border-color, box-shadow, opacity, filter, transform, scale;
+    transition-duration: var(--motion-control);
+    transition-timing-function: var(--motion-ease);
+  }
+
+  :is(button:enabled, .button[href]):active:not(.sidebar-backdrop, .model-chat-history-backdrop) {
+    scale: .985;
+    transition-duration: 65ms;
+  }
+
+  .marketing-page > main, .docs-page > main, .auth-card, .app-content, .client-body,
+  .model-chat-dialog[open] {
+    animation: content-enter var(--motion-panel) var(--motion-ease);
+  }
+
+  .model-chat-select-menu {
+    transform-origin: var(--radix-select-content-transform-origin);
+    animation: menu-enter var(--motion-control) var(--motion-ease);
+  }
+
+  .store-faq summary svg { transition: transform var(--motion-panel) var(--motion-ease); }
+
+  @supports (interpolate-size: allow-keywords) and selector(details::details-content) {
+    details::details-content {
+      interpolate-size: allow-keywords;
+      block-size: 0;
+      opacity: 0;
+      overflow: clip;
+      transition: block-size var(--motion-panel) var(--motion-ease), opacity var(--motion-control),
+        content-visibility var(--motion-panel) allow-discrete;
+    }
+    details[open]::details-content { block-size: auto; opacity: 1; }
+  }
+
+  @media (max-width: 850px) {
+    .sidebar { transition: transform var(--motion-panel) var(--motion-ease), visibility var(--motion-panel); }
+    .sidebar-backdrop { transition: opacity var(--motion-panel) var(--motion-ease), visibility var(--motion-panel); }
+  }
+}
+
+/* Keep the platform picker on touch devices. */
+@supports (appearance: base-select) {
+  @media (hover: hover) and (pointer: fine) {
+    .field select, .field select::picker(select) { appearance: base-select; }
+    .field select { align-items: center; }
+    .field select::picker(select) {
+      margin-block: 4px;
+      padding: 4px;
+      max-block-size: min(45vh, 20rem);
+      border: 1px solid var(--line-strong);
+      border-radius: 12px;
+      color: var(--text);
+      background: var(--bg-elevated);
+      box-shadow: var(--shadow);
+    }
+    .field select option { border-radius: 8px; padding: 7px 10px; }
+    .field select option:is(:hover, :focus-visible, :checked) { background: var(--bg-soft); }
+    @media (prefers-reduced-motion: no-preference) {
+      .field select::picker(select) {
+        opacity: 0;
+        transition: opacity var(--motion-control), display var(--motion-control) allow-discrete,
+          overlay var(--motion-control) allow-discrete;
+      }
+      .field select:open::picker(select) { opacity: 1; }
+      @starting-style { .field select:open::picker(select) { opacity: 0; } }
+      .field select::picker-icon { transition: rotate var(--motion-control) var(--motion-ease); }
+      .field select:open::picker-icon { rotate: 180deg; }
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar, .button { transition: none; }
+  .button:hover:not(:disabled) { transform: none; }
+}
