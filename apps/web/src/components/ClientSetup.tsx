@@ -58,7 +58,7 @@ export function ClientSetup({ models = [] }: { models?: ModelOption[] }) {
         <Icon size={19}/><span><strong>{name}</strong><small>{note}</small></span>
       </button>)}
     </div>
-    <div className="client-body">
+    <div className="client-body" key={client.id}>
       <div className="client-preferences">
         {client.id !== 'claude' && <label className="field"><span>{ru ? 'Оболочка' : 'Shell'}</span><select value={system} onChange={(event) => setSystem(event.target.value === 'powershell' ? 'powershell' : 'posix')}>
           <option value="posix">macOS / Linux</option><option value="powershell">Windows PowerShell</option>

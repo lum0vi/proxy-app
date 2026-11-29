@@ -5,7 +5,7 @@ import {
   MessagesSquare, Settings2, ShieldCheck, ShoppingBag, Sun, TerminalSquare, UserRound, Users, Wallet,
   X, Zap,
 } from 'lucide-react';
-import { Fragment, lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams,
 } from 'react-router-dom';
@@ -129,14 +129,18 @@ function SetupPage() {
 }
 
 function ScrollToRoute() {
-  const { pathname, hash, key } = useLocation();
+  const { pathname, search, hash, key } = useLocation();
+  const previous = useRef<{ pathname: string; search: string } | null>(null);
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
-      if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'instant' });
-      else window.scrollTo({ top: 0, behavior: 'instant' });
+      const samePage = previous.current?.pathname === pathname;
+      const filterChanged = samePage && previous.current?.search !== search;
+      previous.current = { pathname, search };
+      if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: samePage ? 'auto' : 'instant' });
+      else if (!filterChanged) window.scrollTo({ top: 0, behavior: samePage ? 'auto' : 'instant' });
     });
     return () => cancelAnimationFrame(frame);
-  }, [pathname, hash, key]);
+  }, [pathname, search, hash, key]);
   return null;
 }
 
@@ -458,14 +462,15 @@ const adminNav = [
 ];
 
 function AppShell({ admin = false }: { admin?: boolean }) {
+  const { pathname } = useLocation();
   const { user, logout } = useAuth();
   const { t, locale } = usePreferences();
   const navigate = useNavigate();
   const [mobile, setMobile] = useState(false);
   const nav = admin ? adminNav : dashboardNav;
   return <div className="app-shell">
-    <aside className={mobile ? 'sidebar open' : 'sidebar'}>
-      <div className="sidebar-head"><Brand/><button className="mobile-close" onClick={() => setMobile(false)}><X/></button></div>
+    <aside id="app-sidebar" className={mobile ? 'sidebar open' : 'sidebar'}>
+      <div className="sidebar-head"><Brand/><button className="mobile-close" aria-label={locale === 'ru' ? 'Закрыть меню' : 'Close menu'} onClick={() => setMobile(false)}><X/></button></div>
       <div className="account-chip"><span>{user?.name?.[0]?.toUpperCase() ?? user?.email[0]?.toUpperCase()}</span><div><b>{user?.name ?? user?.email}</b><small>{admin ? t('admin') : user?.email}</small></div></div>
       <nav>{nav.map(({ to, key, icon: Icon, end }) => <NavLink key={to} to={to} end={end} onClick={() => setMobile(false)}><Icon size={18}/>{t(key)}</NavLink>)}</nav>
       <div className="sidebar-foot">
@@ -474,10 +479,10 @@ function AppShell({ admin = false }: { admin?: boolean }) {
         <button onClick={() => { void logout().then(() => navigate('/')); }}><LogOut size={17}/>{t('logout')}</button>
       </div>
     </aside>
-    {mobile && <button className="sidebar-backdrop" onClick={() => setMobile(false)} aria-label="Close menu"/>}
+    <button className="sidebar-backdrop" data-open={mobile} tabIndex={-1} aria-hidden="true" onClick={() => setMobile(false)}/>
     <div className="app-main">
-      <header className="app-header"><button className="mobile-menu" aria-label={t('openMenu')} onClick={() => setMobile(true)}><Menu/></button><div className="app-header-spacer"/><PreferenceControls/></header>
-      <main className="app-content"><Outlet/></main>
+      <header className="app-header"><button className="mobile-menu" aria-label={t('openMenu')} aria-controls="app-sidebar" aria-expanded={mobile} onClick={() => setMobile(true)}><Menu/></button><div className="app-header-spacer"/><PreferenceControls/></header>
+      <main key={pathname} className="app-content"><Outlet/></main>
     </div>
   </div>;
 }
