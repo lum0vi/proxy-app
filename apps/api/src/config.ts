@@ -30,7 +30,7 @@ const envSchema = z.object({
   KEY_ENCRYPTION_SECRET: z.string().regex(/^[a-fA-F0-9]{64}$/),
   SESSION_TTL_DAYS: z.coerce.number().int().positive().default(30),
   API_KEY_PREFIX: z.string().min(3).max(24).default('pk_live_'),
-  PRICE_MARKUP: z.string().regex(/^\d+(?:\.\d+)?$/).default('2'),
+  PRICE_MARKUP: z.string().regex(/^\d+(?:\.\d+)?$/).default('2.5'),
   PRICE_RATES_URL: z.string().url().default('https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=usd,rub&include_last_updated_at=true'),
   PRICE_RATES_API_KEY: z.string().default(''),
   USDT_RUB_RATE: z.string().regex(/^(?:\d+(?:\.\d{1,8})?)?$/).default(''),

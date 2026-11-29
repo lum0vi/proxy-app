@@ -7,6 +7,7 @@ type Dictionary = Record<string, string>;
 
 const dictionaries: Record<Locale, Dictionary> = {
   ru: {
+    modelChat: 'AI Chat',
     usageHistory: 'Расход', connectKey: 'Подключить', refresh: 'Обновить', openMenu: 'Открыть меню',
     home: 'Главная', docs: 'Документация', login: 'Войти', register: 'Создать аккаунт', dashboard: 'Кабинет',
     buyKey: 'Купить ключ', topUp: 'Пополнить ключ', keys: 'API-ключи', orders: 'Заказы', profile: 'Профиль', admin: 'Админка', logout: 'Выйти',
@@ -41,6 +42,7 @@ const dictionaries: Record<Locale, Dictionary> = {
     connectTitle: 'Подключение за минуту', connectText: 'Выберите клиент, скопируйте готовый блок и замените пример ключа на купленный pk_live_…', readyConfig: 'Готовые конфигурации', readDocs: 'Открыть полную документацию',
   },
   en: {
+    modelChat: 'AI Chat',
     usageHistory: 'Usage', connectKey: 'Connect', refresh: 'Refresh', openMenu: 'Open menu',
     home: 'Home', docs: 'Documentation', login: 'Sign in', register: 'Create account', dashboard: 'Dashboard',
     buyKey: 'Buy a key', topUp: 'Top up key', keys: 'API keys', orders: 'Orders', profile: 'Profile', admin: 'Admin', logout: 'Sign out',

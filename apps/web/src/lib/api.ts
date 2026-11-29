@@ -11,7 +11,7 @@ export class ApiError extends Error {
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
   if (options.body && !(options.body instanceof FormData)) headers.set('content-type', 'application/json');
-  const response = await fetch(path, { ...options, headers, credentials: 'include' });
+  const response = await fetch(path, { credentials: 'include', ...options, headers });
   if (!response.ok) {
     let body: ApiErrorBody = {};
     try { body = await response.json() as ApiErrorBody; } catch { /* noop */ }

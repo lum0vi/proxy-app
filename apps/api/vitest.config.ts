@@ -14,6 +14,7 @@ export default defineConfig({
       PAYMENT_METHODS: 'mock',
       PAYMENT_CURRENCIES: 'USDT,RUB',
       DEFAULT_CURRENCY: 'USDT',
+      PRICE_MARKUP: '2',
       BILLING_USDT_PER_USD: '1',
       USDT_RUB_RATE: '',
       PRICE_RATES_URL: 'https://rates.invalid/price',

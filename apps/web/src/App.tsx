@@ -2,10 +2,10 @@ import {
   Activity, ArrowRight, BarChart3, CircleDollarSign,
   CreditCard, Eye, Gauge, KeyRound, Languages, LayoutDashboard,
   LockKeyhole, LogOut, Menu, MessageCircle, Moon, Network, Package, Plus, RefreshCw, Server,
-  Settings2, ShieldCheck, ShoppingBag, Sun, TerminalSquare, UserRound, Users, Wallet,
+  MessagesSquare, Settings2, ShieldCheck, ShoppingBag, Sun, TerminalSquare, UserRound, Users, Wallet,
   X, Zap,
 } from 'lucide-react';
-import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
   Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams,
 } from 'react-router-dom';
@@ -26,6 +26,8 @@ import { AdminPayments } from './components/AdminPayments';
 import { ProviderBalances } from './components/ProviderBalances';
 import { AdminUserKeys, ProviderKeys } from './components/ProviderKeys';
 import { supportTelegram } from './components/Support';
+
+const ModelChat = lazy(() => import('./components/ModelChat'));
 
 type AnyRecord = Record<string, unknown>;
 
@@ -74,9 +76,10 @@ function PreferenceControls({ minimal = false }: { minimal?: boolean }) {
 function PublicHeader() {
   const { user, loading } = useAuth();
   const { t, locale } = usePreferences();
+  const { pathname } = useLocation();
   const ru = locale === 'ru';
   const links = [
-    ['/#api', ru ? 'Наш API' : 'Our API'], ['/#compare', ru ? 'Почему Ksapi' : 'Why Ksapi'], ['/#pricing', ru ? 'Пакеты' : 'Packages'], ['/#models', ru ? 'Модели' : 'Models'],
+    ['/#benefits', ru ? 'Выгода' : 'Savings'], ['/#compare', ru ? 'Почему Ksapi' : 'Why Ksapi'], ['/#pricing', ru ? 'Пакеты' : 'Packages'], ['/#models', ru ? 'Модели' : 'Models'],
     ['/#calculator', ru ? 'Калькулятор' : 'Calculator'], ['/setup', ru ? 'Подключение' : 'Setup'],
   ] as const;
   return <header className="public-header shell-width">
@@ -86,6 +89,9 @@ function PublicHeader() {
     </nav>
     <div className="header-actions">
       <PreferenceControls minimal />
+      <Link className="button small public-chat-link" to={{ pathname: '/dashboard/chat', search: `?${new URLSearchParams({ from: pathname })}` }} aria-label={t('modelChat')}>
+        <MessagesSquare size={16}/>{t('modelChat')}
+      </Link>
       <Link className="button small" to={user ? '/dashboard' : '/login'}>{user || loading ? t('dashboard') : t('login')} <ArrowRight size={15}/></Link>
     </div>
   </header>;
@@ -273,6 +279,13 @@ function DocsPage() {
   </div>;
 }
 
+function AuthLayout({ children }: { children: ReactNode }) {
+  return <div className="auth-page">
+    <div className="auth-panel"><div className="auth-top"><Brand/><PreferenceControls minimal/></div>{children}</div>
+    <div className="auth-art"><div className="orb one"/><div className="orb two"/><blockquote>“OpenAI-compatible routing with billing you can actually audit.”</blockquote></div>
+  </div>;
+}
+
 function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const { login, register } = useAuth();
   const { t, locale } = usePreferences();
@@ -284,6 +297,7 @@ function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const next = requested && /^\/dashboard(?:[/?]|$)/.test(requested) && !/[\\\r\n]/.test(requested) ? requested : '/dashboard';
   const alternative = mode === 'login' ? '/register' : '/login';
   const authLink = requested ? `${alternative}?${new URLSearchParams({ next })}` : alternative;
+  const resetLink = requested ? `/password-reset?${new URLSearchParams({ next })}` : '/password-reset';
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -300,14 +314,14 @@ function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setBusy(false); }
   }
-  return <div className="auth-page">
-    <div className="auth-panel"><div className="auth-top"><Brand/><PreferenceControls minimal/></div>
+  return <AuthLayout>
       <form className="auth-card" onSubmit={submit}>
         <div className="auth-icon"><KeyRound/></div><h1>{t(mode)}</h1><p>{mode === 'login' ? t('noAccount') : t('haveAccount')} <Link to={authLink}>{t(mode === 'login' ? 'register' : 'login')}</Link></p>
         {error && <div className="form-error">{error}</div>}
         {mode === 'register' && <Field label={t('name')} name="name" autoComplete="name" required minLength={2}/>}
         <Field label={t('email')} name="email" type="email" autoComplete="email" readOnly={mode === 'register' && codeSent} required/>
         <Field label={t('password')} name="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required minLength={8}/>
+        {mode === 'login' && <div className="auth-actions"><Link className="auth-link" to={resetLink}>{ru ? 'Забыли пароль?' : 'Forgot password?'}</Link></div>}
         {mode === 'register' && codeSent && <>
           <p>{ru ? 'Мы отправили код на указанную почту. Он действует 10 минут.' : 'We emailed you a code. It expires in 10 minutes.'}</p>
           <Field label={ru ? 'Код из письма' : 'Email verification code'} name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required autoFocus/>
@@ -315,9 +329,99 @@ function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         </>}
         <button className="button wide large" disabled={busy}>{busy ? t('loading') : mode === 'register' && !codeSent ? (ru ? 'Получить код' : 'Send verification code') : t(mode)} <ArrowRight size={17}/></button>
       </form>
-    </div>
-    <div className="auth-art"><div className="orb one"/><div className="orb two"/><blockquote>“OpenAI-compatible routing with billing you can actually audit.”</blockquote></div>
-  </div>;
+  </AuthLayout>;
+}
+
+function PasswordResetPage() {
+  const { t, locale } = usePreferences();
+  const ru = locale === 'ru';
+  const { search } = useLocation();
+  const next = new URLSearchParams(search).get('next');
+  const loginLink = next ? `/login?${new URLSearchParams({ next })}` : '/login';
+  const [email, setEmail] = useState('');
+  const [step, setStep] = useState<'email' | 'code' | 'done'>('email');
+  const [resendAfter, setResendAfter] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!resendAfter) return;
+    const timer = window.setTimeout(() => setResendAfter(0), Math.max(0, resendAfter - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [resendAfter]);
+
+  function requestError(cause: unknown) {
+    if (cause instanceof ApiError && cause.code === 'INVALID_CODE') {
+      return ru ? 'Код неверный или больше не действует. При необходимости запросите новый.' : 'The code is invalid or expired. Request a new one if needed.';
+    }
+    if (cause instanceof ApiError && cause.status === 429) {
+      return ru ? 'Слишком много запросов. Попробуйте позже.' : 'Too many requests. Try again later.';
+    }
+    if (cause instanceof ApiError && cause.code === 'MAIL_UNAVAILABLE') {
+      return ru ? 'Отправка писем временно недоступна. Попробуйте позже.' : 'Email delivery is temporarily unavailable. Try again later.';
+    }
+    return ru ? 'Не удалось выполнить запрос. Попробуйте ещё раз.' : 'The request failed. Try again.';
+  }
+
+  async function requestCode() {
+    setBusy(true);
+    setError('');
+    try {
+      await api('/api/auth/password-reset/code', { method: 'POST', body: JSON.stringify({ email }) });
+      setResendAfter(Date.now() + 60_000);
+      setStep('code');
+    } catch (cause) { setError(requestError(cause)); }
+    finally { setBusy(false); }
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    if (step === 'email') return requestCode();
+
+    const form = new FormData(event.currentTarget);
+    const password = String(form.get('password'));
+    if (password !== form.get('confirmPassword')) {
+      setError(ru ? 'Пароли не совпадают.' : 'The passwords do not match.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await api('/api/auth/password-reset', {
+        method: 'POST', body: JSON.stringify({ email, code: form.get('code'), password }),
+      });
+      setStep('done');
+    } catch (cause) { setError(requestError(cause)); }
+    finally { setBusy(false); }
+  }
+
+  return <AuthLayout>
+    {step === 'done' ? <section className="auth-card">
+      <div className="auth-icon"><ShieldCheck/></div>
+      <h1>{ru ? 'Пароль изменён' : 'Password changed'}</h1>
+      <p role="status">{ru ? 'Теперь вы можете войти с новым паролем.' : 'You can now sign in with your new password.'}</p>
+      <Link className="button wide large" to={loginLink}>{t('login')} <ArrowRight size={17}/></Link>
+    </section> : <form className="auth-card" onSubmit={submit}>
+      <div className="auth-icon"><KeyRound/></div>
+      <h1>{ru ? 'Восстановление пароля' : 'Reset password'}</h1>
+      <p>{step === 'email'
+        ? (ru ? 'Укажите почту, которую использовали при регистрации.' : 'Enter the email address you signed up with.')
+        : (ru ? `Если ${email} привязан к аккаунту, на него придёт код. Код действует 10 минут.` : `If ${email} is linked to an account, a code will be sent there. It expires in 10 minutes.`)}</p>
+      {error && <div className="form-error" role="alert">{error}</div>}
+      {step === 'email' ? <Field key="email" label={t('email')} name="email" type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} readOnly={busy} maxLength={320} required autoFocus/> : <>
+        <Field key="code" label={ru ? 'Код из письма' : 'Email code'} name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required autoFocus/>
+        <Field label={ru ? 'Новый пароль' : 'New password'} name="password" type="password" autoComplete="new-password" minLength={8} maxLength={200} required/>
+        <Field label={ru ? 'Повторите пароль' : 'Confirm password'} name="confirmPassword" type="password" autoComplete="new-password" minLength={8} maxLength={200} required/>
+        <div className="auth-actions">
+          <button type="button" className="auth-link" disabled={busy || resendAfter !== 0} onClick={requestCode}>{ru ? 'Отправить код ещё раз' : 'Resend code'}</button>
+          <button type="button" className="auth-link" disabled={busy} onClick={() => { setStep('email'); setError(''); }}>{ru ? 'Изменить почту' : 'Change email'}</button>
+        </div>
+      </>}
+      <button className="button wide large" disabled={busy}>{busy ? t('loading') : step === 'email' ? (ru ? 'Получить код' : 'Send code') : (ru ? 'Сохранить пароль' : 'Save password')} <ArrowRight size={17}/></button>
+      <div className="auth-actions auth-back"><Link className="auth-link" to={loginLink}>{ru ? 'Вернуться ко входу' : 'Back to sign in'}</Link></div>
+    </form>}
+  </AuthLayout>;
 }
 
 function Field(props: React.InputHTMLAttributes<HTMLInputElement> & { label: string }) {
@@ -337,6 +441,7 @@ function ProtectedRoute({ admin = false }: { admin?: boolean }) {
 const dashboardNav = [
   { to: '/dashboard', key: 'overview', icon: LayoutDashboard, end: true },
   { to: '/dashboard/keys', key: 'keys', icon: KeyRound },
+  { to: '/dashboard/chat', key: 'modelChat', icon: MessagesSquare },
   { to: '/dashboard/usage', key: 'usageHistory', icon: BarChart3 },
   { to: '/dashboard/buy', key: 'buyKey', icon: ShoppingBag },
   { to: '/dashboard/orders', key: 'orders', icon: Package },
@@ -907,11 +1012,13 @@ interface ProviderCredential {
   keyHint: string;
   status: 'ACTIVE' | 'DEGRADED' | 'DISABLED' | 'EXHAUSTED';
   priority: number;
+  assignedUsers: number;
   maxConcurrency: number;
   spendLimit: string | null;
   testOnly: boolean;
   availableModels: string[];
   catalogValidUntil: string | null;
+  lastUsedAt: string | null;
   lastHealthAt: string | null;
   lastError: string | null;
 }
@@ -968,10 +1075,21 @@ function AdminProviders() {
     ['ANTHROPIC', 'Anthropic Messages'], ['GEMINI', 'Gemini'], ['IMAGES', 'Images'], ['VIDEOS', 'Videos'] ];
   const poolList = pools.data?.pools ?? [];
   const credentials = creds.data?.credentials ?? [];
+  const sortedCredentials = [...credentials].sort((a, b) => {
+    const active = (credential: ProviderCredential) => credential.status === 'ACTIVE'
+      && !!credential.catalogValidUntil && Date.parse(credential.catalogValidUntil) > Date.now();
+    return Number(active(b)) - Number(active(a))
+      || b.priority - a.priority
+      || a.assignedUsers - b.assignedUsers
+      || (a.lastUsedAt ? Date.parse(a.lastUsedAt) : 0) - (b.lastUsedAt ? Date.parse(b.lastUsedAt) : 0)
+      || a.poolName.localeCompare(b.poolName)
+      || a.label.localeCompare(b.label);
+  });
   const modelRates = rates.data?.rates ?? [];
   const credentialIndex = credentials.findIndex(({ id }) => id === editingCredential);
   const rateIndex = modelRates.findIndex(({ id }) => id === editingRate);
   const selectedCredential = credentials[credentialIndex];
+  const sortedCredentialIndex = sortedCredentials.findIndex(({ id }) => id === editingCredential);
   const selectedRate = modelRates[rateIndex];
   const editLabel = ru ? 'Редактировать' : 'Edit';
   const cancelLabel = ru ? 'Отмена' : 'Cancel';
@@ -1107,11 +1225,11 @@ function AdminProviders() {
     <section className="panel"><h2>{t('providers')}</h2><DataTable headers={[t('provider'), ru ? 'Протокол' : 'Protocol', ru ? 'Родительский пул' : 'Parent pool', t('baseUrl'), t('usersPerKey'), 'Credentials', 'Assigned']} rows={poolList.map((pool) => [String(pool.name), protocols.find(([id]) => id === pool.protocol)?.[1] ?? '—', String(poolList.find(({ id }) => id === pool.parentPoolId)?.name ?? '—'), <code>{String(pool.baseUrl)}</code>, pool.slotLimit === null ? (ru ? 'Без лимита' : 'Unlimited') : String(pool.slotLimit ?? pool.credentialCapacity), String(pool.credentialCount), String(pool.assignedKeys)])}/></section>
     <section className="panel"><div className="panel-head"><h2>{t('upstreamCredentials')}</h2><button className="button ghost small" onClick={() => void creds.reload()}><RefreshCw size={15}/>{t('status')}</button></div>
       {(credentialError && !selectedCredential || creds.error) && <p className="form-error" role="alert">{creds.error || credentialError}</p>}
-      <DataTable headers={[t('provider'), t('label'), t('apiKey'), t('status'), t('catalogModels'), t('lastHealthCheck'), t('providerIssue'), ru ? 'Действия' : 'Actions']}
-        rows={credentials.map(credential => {
+      <DataTable headers={[t('provider'), t('label'), t('apiKey'), ru ? 'Приоритет' : 'Priority', ru ? 'Загрузка, пользователей' : 'Load, users', t('status'), t('catalogModels'), t('lastHealthCheck'), t('providerIssue'), ru ? 'Действия' : 'Actions']}
+        rows={sortedCredentials.map(credential => {
           const { availableModels: models, status, catalogValidUntil } = credential;
           const stale = status === 'ACTIVE' && (!catalogValidUntil || Date.parse(catalogValidUntil) <= Date.now());
-          return [credential.poolName, <span>{credential.label}{credential.testOnly && <small className="catalog-status"> · {ru ? 'Тестовый' : 'Test only'}</small>}</span>, <code>{credential.keyHint}</code>, <StatusPill status={stale ? 'DEGRADED' : status}/>,
+          return [credential.poolName, <span>{credential.label}{credential.testOnly && <small className="catalog-status"> · {ru ? 'Тестовый' : 'Test only'}</small>}</span>, <code>{credential.keyHint}</code>, credential.priority, credential.assignedUsers, <StatusPill status={stale ? 'DEGRADED' : status}/>,
             <span title={models.join(', ')}>{models.length || '—'}</span>, formatDate(credential.lastHealthAt, locale),
             <span className="credential-issue">{credential.lastError ?? '—'}</span>,
             <div className="admin-table-actions">
@@ -1119,7 +1237,7 @@ function AdminProviders() {
               <button type="button" className="button small ghost admin-delete" disabled={credentialBusy} onClick={() => void removeCredential(credential)}>{ru ? 'Удалить' : 'Delete'}</button>
             </div>];
         })}
-        detail={selectedCredential && { index: credentialIndex, content: <form key={selectedCredential.id} className="admin-table-editor" onSubmit={event => saveCredential(event, selectedCredential)}>
+        detail={selectedCredential && { index: sortedCredentialIndex, content: <form key={selectedCredential.id} className="admin-table-editor" onSubmit={event => saveCredential(event, selectedCredential)}>
           <strong className="admin-wide-field">{selectedCredential.poolName} · {selectedCredential.keyHint}</strong>
           <Field label={t('label')} name="label" defaultValue={selectedCredential.label} minLength={2} maxLength={100} autoComplete="off" autoFocus required/>
           <Field label={ru ? 'Новый API-ключ' : 'New API key'} name="apiKey" type="password" minLength={8} maxLength={2000} autoComplete="new-password" placeholder={ru ? 'Оставьте пустым, чтобы сохранить текущий' : 'Leave blank to keep the current key'}/>
@@ -1272,7 +1390,9 @@ function Monitoring(){const{t}=usePreferences();return <><PageTitle eyebrow="Obs
 export function App() {
   return <><ScrollToRoute/><Routes>
     <Route path="/" element={<LandingPage/>}/><Route path="/setup" element={<SetupPage/>}/><Route path="/docs" element={<DocsPage/>}/><Route path="/login" element={<AuthPage key="login" mode="login"/>}/><Route path="/register" element={<AuthPage key="register" mode="register"/>}/>
+    <Route path="/password-reset" element={<PasswordResetPage/>}/>
     <Route element={<ProtectedRoute/>}>
+      <Route path="/dashboard/chat" element={<Suspense fallback={<FullPageLoading/>}><ModelChat/></Suspense>}/>
       <Route element={<AppShell/>}>
         <Route path="/dashboard" element={<DashboardOverview/>}/>
         <Route path="/dashboard/keys" element={<KeysPage/>}/>

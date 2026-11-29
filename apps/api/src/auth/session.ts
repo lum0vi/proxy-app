@@ -7,13 +7,17 @@ import type { AuthUser, AuthenticatedRequest } from '../types.js';
 
 export const sessionCookieName = 'proxy_session';
 
-export async function createSession(userId: string, reply: FastifyReply): Promise<void> {
+export async function createSession(userId: string, reply: FastifyReply, passwordHash?: string): Promise<void> {
   const token = randomToken(32);
   const expiresAt = new Date(Date.now() + config.SESSION_TTL_DAYS * 86_400_000);
-  await sql`
+  const sessions = await sql`
     INSERT INTO sessions (user_id, token_hash, expires_at)
-    VALUES (${userId}, ${sha256(`${config.SESSION_SECRET}:${token}`)}, ${expiresAt})
+    SELECT id, ${sha256(`${config.SESSION_SECRET}:${token}`)}, ${expiresAt} FROM users
+    WHERE id = ${userId} AND (${passwordHash ?? null}::text IS NULL OR (status = 'ACTIVE' AND password_hash = ${passwordHash ?? null}))
+    FOR SHARE
+    RETURNING id
   `;
+  if (!sessions.length) throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
   reply.setCookie(sessionCookieName, token, {
     path: '/',
     httpOnly: true,
