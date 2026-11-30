@@ -1,76 +1,111 @@
-import { Braces, Code2, MessageSquareCode, Monitor, Terminal } from 'lucide-react';
-import { useState } from 'react';
-import { connectionSnippets, defaultModel, exampleKey, exampleModels, sampleRequest } from '../lib/setup';
-import type { ModelOption, Protocol } from '../lib/store';
+import { ArrowRight, Braces, Code2, Download, LifeBuoy, MessageSquareCode, Monitor, Terminal } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { defaultModel, exampleModels } from '../lib/setup';
+import { acceptsClient, clientConfig, configFile, setupOrigin, shellName, type SetupClient, type SetupSystem } from '../lib/setup-guide';
+import type { ModelOption } from '../lib/store';
 import { usePreferences } from '../lib/preferences';
-import { CodeBlock } from './CodeBlock';
+import { SetupSteps, SetupTroubleshooting, SetupExternal } from './SetupSteps';
+import { supportTelegram } from './Support';
 
 const clients = [
-  { id: 'codex', name: 'Codex', note: 'App / CLI / VS Code', icon: Monitor, file: '~/.codex/config.toml' },
-  { id: 'claude', name: 'Claude Code', note: 'Anthropic Messages', icon: MessageSquareCode, file: '~/.claude/settings.json' },
-  { id: 'opencode', name: 'OpenCode', note: 'OpenCode 2', icon: Code2, file: '~/.config/opencode/opencode.json' },
-  { id: 'curl', name: 'curl', note: 'HTTP / SSE', icon: Terminal, file: 'Terminal' },
-  { id: 'node', name: 'Node.js', note: 'OpenAI / Anthropic / Google SDK', icon: Braces, file: 'index.ts' },
+  { id: 'codex', name: 'Codex', note: 'CLI · App · VS Code', icon: Monitor, docs: 'https://learn.chatgpt.com/docs/cli' },
+  { id: 'claude', name: 'Claude Code', note: 'Anthropic Messages', icon: MessageSquareCode, docs: 'https://code.claude.com/docs/en/setup' },
+  { id: 'opencode', name: 'OpenCode', note: 'OpenCode 2', icon: Code2, docs: 'https://opencode.ai/docs/' },
+  { id: 'curl', name: 'curl', note: 'HTTP · SSE', icon: Terminal, docs: 'https://curl.se/docs/' },
+  { id: 'node', name: 'Node.js', note: 'OpenAI · Anthropic · Google', icon: Braces, docs: 'https://nodejs.org/en/download' },
 ] as const;
+const systems: { id: SetupSystem; name: string }[] = [
+  { id: 'windows', name: 'Windows' }, { id: 'macos', name: 'macOS' }, { id: 'linux', name: 'Linux' },
+];
+const optionId = (model: ModelOption) => `${model.protocol}/${model.model}`;
 
-const instructions = {
-  codex: ['Добавьте настройки в пользовательский config.toml. Перед запуском Codex CLI, приложения или редактора сделайте переменную KSAPI_API_KEY доступной процессу.', 'Merge the settings into your user config.toml. Make KSAPI_API_KEY available to the CLI, desktop app, or editor before launching it.'],
-  claude: ['Добавьте эти настройки в ~/.claude/settings.json и подставьте свой ключ Ksapi. Затем запустите Claude Code.', 'Merge these settings into ~/.claude/settings.json and insert your Ksapi API key. Then launch Claude Code.'],
-  opencode: ['Добавьте настройки в пользовательский opencode.json. Запустите OpenCode 2 с переменной KSAPI_API_KEY и выберите модель через /models.', 'Merge the settings into your user opencode.json. Start OpenCode 2 with KSAPI_API_KEY and choose the model with /models.'],
-  curl: ['Установите KSAPI_API_KEY и отправьте запрос.', 'Set KSAPI_API_KEY and send the request.'],
-  node: ['Установите пакет openai в проект и передайте KSAPI_API_KEY процессу Node.js.', 'Install the openai package in your project and provide KSAPI_API_KEY to the Node.js process.'],
-} as const;
-
-function accepts(client: (typeof clients)[number]['id'], protocol: Protocol) {
-  switch (client) {
-    case 'codex': return protocol === 'OPENAI';
-    case 'claude': return protocol === 'ANTHROPIC';
-    case 'opencode': return protocol !== 'IMAGES' && protocol !== 'VIDEOS';
-    case 'node': return true;
-    case 'curl': return true;
-  }
-}
-
-export function ClientSetup({ models = [] }: { models?: ModelOption[] }) {
+export function ClientSetup({ models = [], allowExamples = true }: { models?: ModelOption[]; allowExamples?: boolean }) {
   const { locale } = usePreferences();
-  const ru = locale === 'ru';
-  const [active, setActive] = useState<(typeof clients)[number]['id']>('codex');
-  const [system, setSystem] = useState<'posix' | 'powershell'>('posix');
+  const t = (ru: string, en: string) => locale === 'ru' ? ru : en;
+  const [active, setActive] = useState<SetupClient>(() => clients.find(({ id }) => window.location.hash.startsWith(`#setup-${id}-`))?.id ?? 'codex');
+  const [system, setSystem] = useState<SetupSystem>(() => /Windows/i.test(navigator.userAgent) ? 'windows' : /Mac/i.test(navigator.userAgent) ? 'macos' : 'linux');
   const [selectedModel, setSelectedModel] = useState('');
-  const modelList = models.length ? models : exampleModels;
-  const availableClients = clients.filter(({ id }) => modelList.some(({ protocol }) => accepts(id, protocol)));
-  const client = availableClients.find(({ id }) => active === id) ?? availableClients[0]!;
-  const choices = modelList.filter(({ protocol }) => accepts(client.id, protocol));
-  const optionId = (choice: ModelOption) => `${choice.protocol}/${choice.model}`;
-  const model = choices.find((choice) => optionId(choice) === selectedModel)
-    ?? choices.find((choice) => choice.model === defaultModel) ?? choices[0]!;
-  const snippets = connectionSnippets(window.location.origin, model.model, model.protocol, model.mediaOptions);
-  const exportKey = system === 'posix' ? `export KSAPI_API_KEY="${exampleKey}"` : `$env:KSAPI_API_KEY = "${exampleKey}"`;
-  let code = snippets[client.id];
-  if (client.id === 'curl' && system === 'powershell') {
-    const { url, body, anthropic } = sampleRequest(window.location.origin, model);
-    code = `@'\n${JSON.stringify(body)}\n'@ | curl.exe -N "${url}" \x60\n  -H "Authorization: Bearer $env:KSAPI_API_KEY" \x60\n  -H "Content-Type: application/json" ${anthropic ? '-H "anthropic-version: 2023-06-01" ' : ''}--data-binary '@-'`;
-  }
+  const examples = models.length === 0;
+  const modelList = [...new Map((examples && allowExamples ? exampleModels : models).map(model => [optionId(model), model])).values()];
+  const availableClients = clients.filter(({ id }) => modelList.some(({ protocol }) => acceptsClient(id, protocol)));
+  const client = availableClients.find(({ id }) => active === id) ?? availableClients[0];
+  if (!client) return <div className="panel">{t('Для этого ключа сейчас нет моделей для подключения.', 'This key currently has no models available for setup.')}</div>;
+  const choices = modelList.filter(({ protocol }) => acceptsClient(client.id, protocol));
+  const model = choices.find(choice => optionId(choice) === selectedModel) ?? choices.find(choice => choice.model === defaultModel) ?? choices[0]!;
+  const origin = setupOrigin(window.location.origin);
 
   return <div className="client-setup">
-    <div className="client-pickers" aria-label={ru ? 'Выберите приложение' : 'Choose a client'}>
+    <div className="client-pickers" role="group" aria-label={t('Приложение', 'Client')}>
       {availableClients.map(({ id, name, note, icon: Icon }) => <button key={id} type="button" onClick={() => setActive(id)} aria-pressed={id === client.id}>
-        <Icon size={19}/><span><strong>{name}</strong><small>{note}</small></span>
+        <Icon size={20} aria-hidden="true"/><span><strong>{name}</strong><small>{note}</small></span>
       </button>)}
     </div>
-    <div className="client-body" key={client.id}>
-      <div className="client-preferences">
-        {client.id !== 'claude' && <label className="field"><span>{ru ? 'Оболочка' : 'Shell'}</span><select value={system} onChange={(event) => setSystem(event.target.value === 'powershell' ? 'powershell' : 'posix')}>
-          <option value="posix">macOS / Linux</option><option value="powershell">Windows PowerShell</option>
-        </select></label>}
-        <label className="field"><span>{ru ? 'Модель' : 'Model'}</span><select value={optionId(model)} onChange={(event) => setSelectedModel(event.target.value)}>
-          {choices.map((choice) => <option key={optionId(choice)} value={optionId(choice)}>{choice.model}</option>)}
+    <div className="setup-intro">
+      <span className="setup-eyebrow">{t('ОТ УСТАНОВКИ ДО ПЕРВОГО ОТВЕТА', 'FROM INSTALL TO YOUR FIRST RESPONSE')}</span>
+      <h2>{t('Подключение к ', 'Connect with ')}{client.name}</h2>
+      <p>{t('Выберите свою систему. Команды, пути и конфигурация ниже обновятся автоматически.', 'Choose your system. Commands, paths and configuration below update automatically.')}</p>
+      <div className="setup-controls">
+        <div><span className="setup-control-label">{t('Операционная система', 'Operating system')}</span>
+          <div className="setup-systems" role="group" aria-label={t('Операционная система', 'Operating system')}>
+            {systems.map(({ id, name }) => <button type="button" key={id} aria-pressed={system === id} onClick={() => setSystem(id)}>{name}</button>)}
+          </div>
+        </div>
+        <label className="field"><span>{t('Модель', 'Model')}</span><select value={optionId(model)} onChange={event => setSelectedModel(event.target.value)}>
+          {choices.map(choice => <option key={optionId(choice)} value={optionId(choice)}>{choice.model} · {choice.protocol}</option>)}
         </select></label>
       </div>
-      <p>{client.id === 'node' ? `${ru ? 'Установите' : 'Install'} ${model.protocol === 'ANTHROPIC' ? '@anthropic-ai/sdk' : model.protocol === 'GEMINI' ? '@google/genai' : 'openai'} · npm install ${model.protocol === 'ANTHROPIC' ? '@anthropic-ai/sdk' : model.protocol === 'GEMINI' ? '@google/genai' : 'openai'}` : instructions[client.id][ru ? 0 : 1]}</p>
-      {model.protocol === 'VIDEOS' && <p className="form-hint">{ru ? 'Укажите длительность и разрешение из тарифа модели. Сохраните ID задачи; повторная проверка статуса и скачивание не списывают баланс.' : 'Use a duration and size included in the model rate. Save the job ID; polling and downloads do not charge the balance.'}</p>}
-      {client.id !== 'claude' && <CodeBlock code={exportKey} label={ru ? 'Подставьте свой API-ключ' : 'Insert your API key'}/>}
-      <CodeBlock code={code} label={client.file}/>
+      <div className="setup-context"><span><Terminal size={14} aria-hidden="true"/>{shellName(system)}</span><span>API <code>{origin}</code></span></div>
+      {examples && <p className="setup-notice">{t('Показаны примеры моделей: каталог ещё не загружен или пуст. Перед запросом проверьте доступность модели для своего ключа в кабинете или через /v1/models.', 'These are example models: the catalog is empty or has not loaded. Check your key’s models in the dashboard or through /v1/models before sending a request.')}</p>}
+    </div>
+    <ConnectionGuide key={client.id} client={client} system={system} model={model} origin={origin}/>
+  </div>;
+}
+
+function ConnectionGuide({ client, system, model, origin }: { client: (typeof clients)[number]; system: SetupSystem; model: ModelOption; origin: string }) {
+  const { locale } = usePreferences();
+  const t = (ru: string, en: string) => locale === 'ru' ? ru : en;
+  const root = useRef<HTMLDivElement>(null);
+  const [current, setCurrent] = useState(1);
+  const prefix = `setup-${client.id}`;
+  const steps = [t('Установка', 'Install'), t('Ваш ключ', 'Your key'), t('Авторизация', 'Authentication'), t('Настройки', 'Configuration'), t('Первый запрос', 'First request')];
+  const config = clientConfig(origin, model, client.id);
+  const file = configFile(client.id, system);
+
+  useEffect(() => {
+    // This guide is loaded lazily; its target may not exist when the route scrolls.
+    const target = document.getElementById(window.location.hash.slice(1));
+    if (target && root.current?.contains(target)) target.scrollIntoView({ behavior: 'instant' });
+    const observer = new IntersectionObserver(entries => {
+      const visible = entries.filter(entry => entry.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+      if (visible[0]) setCurrent(Number((visible[0].target as HTMLElement).dataset.setupStep));
+    }, { rootMargin: '-10% 0px -65% 0px' });
+    root.current?.querySelectorAll('[data-setup-step]').forEach(section => observer.observe(section));
+    return () => observer.disconnect();
+  }, []);
+
+  function download() {
+    const url = URL.createObjectURL(new Blob([config + '\n'], { type: 'text/plain;charset=utf-8' }));
+    const anchor = document.createElement('a');
+    anchor.href = url; anchor.download = file.fileName; anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  return <div className="setup-guide-layout" ref={root}>
+    <aside className="setup-progress">
+      <nav aria-label={t('Этапы подключения', 'Setup steps')}>
+        <span className="setup-eyebrow">{t('ПОШАГОВО', 'STEP BY STEP')}</span>
+        {steps.map((label, index) => <a key={index} href={`#${prefix}-${index + 1}`} aria-current={current === index + 1 ? 'step' : undefined}>
+          <span>{String(index + 1).padStart(2, '0')}</span>{label}
+        </a>)}
+      </nav>
+      <a className="setup-help-link" href={supportTelegram.href} target="_blank" rel="noopener noreferrer"><LifeBuoy size={17}/>{t('Помочь с подключением?', 'Need setup help?')}</a>
+    </aside>
+    <div className="setup-steps">
+      <SetupSteps client={client.id} clientName={client.name} docs={client.docs} system={system} model={model} origin={origin}
+        download={<button type="button" className="button small ghost" onClick={download}><Download size={15}/>{t('Скачать ', 'Download ')}{file.fileName}</button>}/>
+      <SetupTroubleshooting client={client.id} system={system}/>
+      <div className="setup-support"><LifeBuoy size={25}/><div><h3>{t('Поможем подключиться', 'Let us help you connect')}</h3><p>{t('Напишите название клиента, ОС и текст ошибки без ключа. Если есть Request ID, приложите его.', 'Send the client name, operating system and error message without the key. Include the Request ID if available.')}</p></div><a className="button small ghost" href={supportTelegram.href} target="_blank" rel="noopener noreferrer">{supportTelegram.handle}<ArrowRight size={15}/></a></div>
+      <p className="setup-sources">{t('Документация клиентов: ', 'Client documentation: ')}<SetupExternal href={client.docs}>{client.name}</SetupExternal>{client.id === 'codex' && <SetupExternal href="https://developers.openai.com/codex/config-reference">config.toml</SetupExternal>}{client.id === 'claude' && <SetupExternal href="https://code.claude.com/docs/en/model-config">{t('Модели', 'Models')}</SetupExternal>}{client.id === 'opencode' && <SetupExternal href="https://opencode.ai/docs/providers/">{t('Подключение API', 'API configuration')}</SetupExternal>}</p>
     </div>
   </div>;
 }

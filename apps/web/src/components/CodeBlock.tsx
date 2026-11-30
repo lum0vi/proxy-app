@@ -1,5 +1,5 @@
 import { Check, Copy } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePreferences } from '../lib/preferences';
 
 export function CopyButton({ value, iconOnly = false }: { value: string; iconOnly?: boolean }) {
@@ -29,9 +29,25 @@ export function CopyButton({ value, iconOnly = false }: { value: string; iconOnl
   </button>;
 }
 
-export function CodeBlock({ code, label }: { code: string; label: string }) {
+function HighlightedCode({ code }: { code: string }) {
+  // Color our small JSON/TOML/JS examples as React text, never injected HTML.
+  const tokens = /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\/\/[^\n]*|#[^\n]*)|(^\[[\w.-]+\])|(\b(?:const|let|import|from|new|await|while|if|throw|return|true|false|null)\b)|(\b\d+(?:\.\d+)?\b)/gm;
+  const parts: ReactNode[] = [];
+  let end = 0;
+  for (const match of code.matchAll(tokens)) {
+    parts.push(code.slice(end, match.index));
+    const type = match[1] ? (/^\s*:/.test(code.slice(match.index + match[0].length)) ? 'key' : 'string')
+      : match[2] ? 'comment' : match[3] ? 'section' : match[4] ? 'keyword' : 'number';
+    parts.push(<span className={`code-token-${type}`} key={match.index}>{match[0]}</span>);
+    end = match.index + match[0].length;
+  }
+  parts.push(code.slice(end));
+  return <>{parts}</>;
+}
+
+export function CodeBlock({ code, label, highlight = false }: { code: string; label: string; highlight?: boolean }) {
   return <div className="code-block">
     <div className="code-block-head"><span>{label}</span><CopyButton value={code}/></div>
-    <pre tabIndex={0}><code>{code}</code></pre>
+    <pre tabIndex={0}><code>{highlight ? <HighlightedCode code={code}/> : code}</code></pre>
   </div>;
 }

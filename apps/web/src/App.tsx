@@ -17,7 +17,6 @@ import { money, type CustomerKey, type ModelOption, type PriceRates, type Paymen
 import { connectionSnippets, exampleKey } from './lib/setup';
 import { CodeBlock, CopyButton } from './components/CodeBlock';
 import { ChatIcon } from './components/ChatIcon';
-import { ClientSetup } from './components/ClientSetup';
 import { AdminVideos } from './components/AdminVideos';
 import { MediaDocs } from './components/MediaDocs';
 import { Storefront } from './components/Storefront';
@@ -29,6 +28,7 @@ import { AdminUserKeys, ProviderKeys } from './components/ProviderKeys';
 import { supportTelegram } from './components/Support';
 
 const ModelChat = lazy(() => import('./components/ModelChat'));
+const ClientSetup = lazy(() => import('./components/ClientSetup').then(module => ({ default: module.ClientSetup })));
 
 type AnyRecord = Record<string, unknown>;
 
@@ -119,11 +119,11 @@ function SetupPage() {
   return <div className="marketing-page"><PublicHeader/>
     <main className="shell-width setup-page">
       <div className="store-section-heading">
-        <div><h1>{ru ? 'Как подключить Ksapi' : 'Connect to Ksapi'}</h1><p>{ru ? 'Выберите клиент и подставьте ключ из кабинета.' : 'Choose a client and use the API key from your dashboard.'}</p></div>
+        <div><h1>{ru ? 'Подключение Ksapi' : 'Connect to Ksapi'}</h1><p>{ru ? 'От установки клиента до первого ответа — с командами для вашей системы.' : 'From installing a client to your first response, with commands for your system.'}</p></div>
         <Link to="/docs">{ru ? 'Документация' : 'Documentation'} <ArrowRight size={17}/></Link>
       </div>
       <p className="store-muted">{ru ? 'Доступные для вашего ключа модели показаны в кабинете.' : 'Find the models available for your key in the dashboard.'}</p>
-      <ClientSetup models={models}/>
+      <Suspense fallback={<Loading/>}><ClientSetup models={models}/></Suspense>
     </main>
     <PublicFooter/>
   </div>;
@@ -632,7 +632,7 @@ function KeySetupPage() {
     <PageTitle title={`${t('connectKey')} · ${key.label}`} action={<Link className="button ghost" to="/dashboard/keys">{t('keys')}</Link>}/>
     {key.status !== 'ACTIVE' || key.models.length === 0
       ? <section className="panel"><p>{ru ? 'Сейчас для ключа нет доступных моделей.' : 'This key has no available models right now.'}</p><button className="button ghost" type="button" onClick={() => void remote.reload()}>{t('retry')}</button></section>
-      : <ClientSetup models={key.modelOptions}/>}
+      : <Suspense fallback={<Loading/>}><ClientSetup models={key.modelOptions} allowExamples={false}/></Suspense>}
   </>;
 }
 

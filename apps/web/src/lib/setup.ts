@@ -13,6 +13,7 @@ export const exampleModels: ModelOption[] = [
 ];
 
 export function sampleRequest(origin: string, { model, protocol, mediaOptions = {} }: ModelOption) {
+  origin = origin.replace(/\/+$/, '');
   const v1 = origin + '/v1';
   const prompt = 'Hello!';
   const messages = [{ role: 'user', content: prompt }];
@@ -38,6 +39,7 @@ function mediaDefaults(options: NonNullable<ModelOption['mediaOptions']>) {
 }
 
 export function connectionSnippets(origin: string, model = defaultModel, protocol: Protocol = 'OPENAI', mediaOptions: ModelOption['mediaOptions'] = {}) {
+  origin = origin.replace(/\/+$/, '');
   const apiBase = `${origin.replace(/\/$/, '')}/v1`;
   const quotedModel = JSON.stringify(model);
   const { url, body, anthropic } = sampleRequest(origin, { model, protocol, mediaOptions });
@@ -57,8 +59,10 @@ export function connectionSnippets(origin: string, model = defaultModel, protoco
   };
   const claudeSettings = {
     ANTHROPIC_BASE_URL: origin,
-    ANTHROPIC_AUTH_TOKEN: exampleKey,
     ANTHROPIC_MODEL: model,
+    ANTHROPIC_DEFAULT_OPUS_MODEL: model,
+    ANTHROPIC_DEFAULT_SONNET_MODEL: model,
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     CLAUDE_CODE_ATTRIBUTION_HEADER: '0',
   };
@@ -69,9 +73,10 @@ web_search = "disabled"
 
 [model_providers.ksapi]
 name = "Ksapi"
-base_url = "${apiBase}"
+base_url = ${JSON.stringify(apiBase)}
 env_key = "KSAPI_API_KEY"
 wire_api = "responses"
+requires_openai_auth = false
 supports_websockets = false`,
     curl: `curl -N "${url}" \\
   -H "Authorization: Bearer $KSAPI_API_KEY" \\
@@ -98,8 +103,9 @@ import { writeFile } from "node:fs/promises";
 
 const client = new OpenAI({ apiKey: process.env.KSAPI_API_KEY, baseURL: "${apiBase}" });
 let video = await client.videos.create(${JSON.stringify(body, null, 2)}, { headers: { "Idempotency-Key": crypto.randomUUID() } });
+console.log("Video ID:", video.id);
 while (video.status === "queued" || video.status === "in_progress") {
-  if ((video as unknown as { billing_status: string }).billing_status === "review_required") {
+  if (video.billing_status === "review_required") {
     throw new Error("Keep this video ID and contact support: " + video.id);
   }
   await new Promise(resolve => setTimeout(resolve, 10000));
@@ -115,7 +121,8 @@ const client = new OpenAI({
   baseURL: "${apiBase}",
 });
 
-const response = await ${nodeRequest};`,
+const response = await ${nodeRequest};
+console.log(${protocol === 'OPENAI_CHAT' ? 'response.choices[0]?.message?.content' : protocol === 'IMAGES' ? 'response' : 'response.output_text'});`,
     claude: JSON.stringify({ env: claudeSettings }, null, 2),
     opencode: JSON.stringify({
       '$schema': 'https://opencode.ai/config.json',
