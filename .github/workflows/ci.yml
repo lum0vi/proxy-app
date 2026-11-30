@@ -53,10 +53,41 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  db-cleaner:
+    name: Build and test C++ database cleaner
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.16-alpine
+        env:
+          POSTGRES_DB: db_cleaner_test
+          POSTGRES_USER: cleaner_test
+          POSTGRES_PASSWORD: cleaner-test-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cleaner_test -d db_cleaner_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DB_CLEANER_TEST_DATABASE_URL: postgres://cleaner_test:cleaner-test-password@127.0.0.1:5432/db_cleaner_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake make g++ libpq-dev python3 postgresql-client
+      - run: cmake -S tools/db-cleaner -B tools/db-cleaner/build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+      - run: cmake --build tools/db-cleaner/build --parallel 2
+      - run: ctest --test-dir tools/db-cleaner/build --output-on-failure
+      - run: docker build -t ksapi-db-cleaner:test tools/db-cleaner
+      - run: docker run --rm ksapi-db-cleaner:test --help
+
   docker:
     name: Build and publish production images
     runs-on: ubuntu-latest
-    needs: verify
+    needs: [verify, db-cleaner]
     permissions:
       contents: read
       packages: write

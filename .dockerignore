@@ -8,3 +8,4 @@ coverage
 .env.*
 *.log
 .deploy
+tools/db-cleaner/build

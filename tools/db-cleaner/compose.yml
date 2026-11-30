@@ -1,0 +1,12 @@
+# Overlay for the existing app: explicit `run db-cleaner` starts only this tool.
+services:
+  db-cleaner:
+    profiles: [maintenance]
+    build:
+      context: ./tools/db-cleaner
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in the selected env file}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: "no"

@@ -9,3 +9,4 @@ playwright-report/
 test-results/
 *.tsbuildinfo
 .deploy/
+/tools/db-cleaner/build/
