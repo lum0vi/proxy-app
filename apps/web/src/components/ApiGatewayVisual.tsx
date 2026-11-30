@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { ArrowRight, Code2, Film, Image, KeyRound, Layers3, Pause, Play, Sparkles, Terminal } from 'lucide-react';
+import { ArrowRight, Code2, Film, Image, KeyRound, Layers3, Sparkles, Terminal } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { usePreferences } from '../lib/preferences';
 import { ChatGptIcon, ClaudeIcon } from './ModelIcons';
@@ -8,12 +7,8 @@ import { ChatGptIcon, ClaudeIcon } from './ModelIcons';
 export function ApiGatewayVisual() {
   const { locale } = usePreferences();
   const ru = locale === 'ru';
-  const [paused, setPaused] = useState(false);
-  return <div className={`api-gateway${paused ? ' is-paused' : ''}`}>
+  return <div className="api-gateway">
     <div className="gateway-heading"><span><Code2 size={14}/>{ru ? 'СОВМЕСТИМОСТЬ API' : 'API COMPATIBILITY'}</span>
-      <button type="button" className="gateway-motion" aria-pressed={paused}
-        aria-label={ru ? (paused ? 'Включить анимацию API' : 'Приостановить анимацию API') : (paused ? 'Play API animation' : 'Pause API animation')}
-        onClick={() => setPaused(value => !value)}>{paused ? <Play size={14}/> : <Pause size={14}/>}</button>
     </div>
     <div className="gateway-map" aria-hidden="true">
       <svg className="gateway-wires" viewBox="0 0 500 280" fill="none">

@@ -1,7 +1,3 @@
-.provider-benefits .store-section-heading {
-  position: relative;
-  padding-inline-end: 42px;
-}
 
 .provider-benefits .store-section-heading h2 { font-size: clamp(33px, 4.75vw, 56px); }
 .provider-benefits h2 span {
@@ -12,12 +8,6 @@
 }
 .provider-benefits .store-section-heading p { font-size: 1rem; }
 
-.provider-benefits-motion {
-  position: absolute;
-  inset: 0 0 auto auto;
-  --hero-tint: var(--bg-elevated);
-  --hero-accent: var(--primary-strong);
-}
 
 .provider-benefits-grid {
   display: grid;
@@ -97,7 +87,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.provider-benefits-grid[data-paused="true"] .provider-model-logo { animation-play-state: paused; }
 
 @keyframes provider-logo-float {
   0%, 100% { transform: translateY(2px); }
@@ -133,6 +122,4 @@
 
 @media (prefers-reduced-motion: reduce) {
   .provider-model-logo { animation: none; }
-  .provider-benefits .store-section-heading { padding-inline-end: 0; }
-  .provider-benefits-motion { display: none; }
 }

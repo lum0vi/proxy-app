@@ -7,8 +7,12 @@
 .public-header .public-nav { gap: clamp(14px, 2.4vw, 32px); font-weight: 600; }
 .public-header .brand { flex-shrink: 0; }
 .public-header .header-actions { flex-shrink: 0; }
-.public-header .public-chat-link { background: #2859a3; color: #fff; white-space: nowrap; }
-.public-header .public-chat-link:hover { background: #20487f; }
+.sidebar-chat { margin-top: auto; padding-block: 16px; }
+.sidebar-chat + .sidebar-foot { margin-top: 0; }
+.public-header .public-chat-link, .sidebar .sidebar-chat .sidebar-chat-link { background: var(--chat-fill); color: var(--chat-ink); white-space: nowrap; }
+.public-header .public-chat-link:hover, .sidebar .sidebar-chat .sidebar-chat-link:hover { background: color-mix(in srgb, var(--chat-fill) 92%, #c26b32); color: var(--chat-ink); }
+.sidebar-chat .sidebar-chat-link.active { box-shadow: inset 3px 0 #944618; }
+.sidebar .sidebar-chat a.active svg { color: inherit; }
 .public-header .brand-mark { border-radius: 8px; }
 .public-footer { flex-wrap: wrap; padding-block: 26px; }
 .public-footer > div { flex-wrap: wrap; row-gap: 12px; }
@@ -104,6 +108,7 @@
 .store-section-heading h2, .store-section-heading h1 { margin: 0; font-weight: 730; font-size: clamp(30px, 4.35vw, 51px); line-height: 1.06; letter-spacing: -.055em; }
 .store-section-heading p { margin: 12px 0 0; color: var(--text-soft); line-height: 1.65; font-size: 15px; }
 .store-section-heading > a, .store-faq > div:last-child > a { display: inline-flex; align-items: center; gap: 8px; color: var(--primary-strong); font-size: 14px; font-weight: 700; }
+.store-section-heading.centered { flex-direction: column; align-items: center; text-align: center; }
 .store-section-heading > a:hover, .store-faq > div:last-child > a:hover { text-decoration: underline; text-underline-offset: 4px; }
 
 .comparison-eyebrow { display: inline-flex; align-items: center; gap: 8px; color: var(--primary-strong); font: 600 11px/1.5 'IBM Plex Mono', monospace; letter-spacing: .1em; margin-bottom: 14px; }
@@ -174,6 +179,9 @@
 .estimator-message { font-size: 13px; color: var(--danger); }
 .model-catalog-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 14px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
 .model-catalog-head .field { min-width: min(210px, 100%); }
+.catalog-currency { display: grid; gap: 8px; padding: 14px 20px; }
+.catalog-currency-note, .model-catalog caption { margin: 0; color: var(--text-soft); font-size: 12px; line-height: 1.5; }
+.model-catalog caption { padding: 8px 13px; text-align: start; }
 .model-catalog-head > span { padding-bottom: 11px; color: var(--text-soft); font: 500 12px 'IBM Plex Mono', monospace; }
 .model-catalog td, .model-catalog th { white-space: nowrap; }
 .model-catalog td:nth-child(n+2):nth-child(-n+5) { font-family: 'IBM Plex Mono', monospace; }

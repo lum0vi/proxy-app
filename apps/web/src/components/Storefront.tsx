@@ -48,8 +48,8 @@ export function Storefront() {
   const rates = exchange.data?.rates ?? null;
   const available = products.some((product) => product.inventory > 0);
   const copy = ru
-    ? { headline: 'AI модели', accent: 'по доступным ценам', description: 'Один API-ключ для доступных моделей GPT, Claude, Gemini, Grok, DeepSeek и GPT Image. Подключите Codex, Claude Code, OpenCode или своё приложение.', choose: 'Купить API-ключ', setup: 'Как подключить', keyPrice: 'Пакеты API-ключей', packages: 'Выберите сумму. После разовой оплаты выбранная сумма USDT целиком поступит на баланс ключа. Баланс общий для всех доступных моделей.', calculation: 'Сколько стоит запрос?', calcNote: 'Сравните модели на своём контексте и подберите пакет.', models: 'Модели и ставки', rates: 'Розничные цены в USDT за 1 млн токенов или за изображение. Доступность обновляется автоматически.', how: 'От ключа до первого запроса' }
-    : { headline: 'AI models', accent: 'at affordable prices', description: 'One API key for available GPT, Claude, Gemini, Grok, DeepSeek, and GPT Image models. Connect Codex, Claude Code, OpenCode, or your own app.', choose: 'Buy an API key', setup: 'Set up your client', keyPrice: 'API key packages', packages: 'Choose an amount. Your selected USDT amount goes in full to a balance shared across all available models.', calculation: 'What does a request cost?', calcNote: 'Compare models with your own context and choose a package.', models: 'Models and rates', rates: 'Retail rates in USDT per million tokens or per image. Model availability updates automatically.', how: 'From key to first request' };
+    ? { headline: 'AI модели', accent: 'по доступным ценам', description: 'Один API-ключ для доступных моделей GPT, Claude, Gemini, Grok, DeepSeek и GPT Image. Подключите Codex, Claude Code, OpenCode или своё приложение.', choose: 'Купить API-ключ', setup: 'Как подключить', keyPrice: 'Пакеты API-ключей', packages: 'Выберите сумму. После разовой оплаты выбранная сумма USDT целиком поступит на баланс ключа. Баланс общий для всех доступных моделей.', calculation: 'Сколько стоит запрос?', calcNote: 'Сравните модели на своём контексте и подберите пакет.', models: 'Модели и ставки', rates: 'Розничные цены в USDT за 1 млн токенов или за изображение. Доступность обновляется автоматически.', how: 'Ksapi - это просто' }
+    : { headline: 'AI models', accent: 'at affordable prices', description: 'One API key for available GPT, Claude, Gemini, Grok, DeepSeek, and GPT Image models. Connect Codex, Claude Code, OpenCode, or your own app.', choose: 'Buy an API key', setup: 'Set up your client', keyPrice: 'API key packages', packages: 'Choose an amount. Your selected USDT amount goes in full to a balance shared across all available models.', calculation: 'What does a request cost?', calcNote: 'Compare models with your own context and choose a package.', models: 'Models and rates', rates: 'Retail rates in USDT per million tokens or per image. Model availability updates automatically.', how: 'Ksapi made simple' };
   const steps = [
     { icon: CreditCard, name: ru ? 'Выберите пакет' : 'Choose a package', text: ru ? 'Выбранная сумма USDT становится балансом ключа.' : 'The selected USDT amount becomes your key balance.', to: '/#pricing' },
     { icon: Cable, name: ru ? 'Подключите клиент' : 'Connect your client', text: ru ? 'Скопируйте настройки для Codex, Claude Code, OpenCode или SDK.' : 'Copy the settings for Codex, Claude Code, OpenCode, or an SDK.', to: '/setup' },
@@ -79,6 +79,11 @@ export function Storefront() {
     <div className="shell-width store-content">
       <ProviderBenefits/>
       <ChatGptComparison products={products}/>
+      <section className="store-section" id="how">
+        <div className="store-section-heading centered"><h2>{copy.how}</h2></div>
+        <div className="store-steps">{steps.map(({ icon: Icon, name, text, to }) => <Link key={to} to={to}><Icon size={21}/><h3>{name}<ArrowRight size={17}/></h3><p>{text}</p></Link>)}</div>
+      </section>
+
       <section className="store-section" id="pricing">
         <div className="store-section-heading"><div><h2>{copy.keyPrice}</h2><p>{copy.packages}</p></div><Link to="/dashboard/usage">{ru ? 'Пополнить ключ' : 'Top up key'} <ArrowRight size={15}/></Link></div>
         {catalog.loading ? <p role="status" className="store-muted">{ru ? 'Загружаем пакеты…' : 'Loading packages…'}</p> : catalog.error
@@ -95,13 +100,8 @@ export function Storefront() {
       </section>
 
       <section className="store-section" id="models">
-        <div className="store-section-heading"><div><h2>{copy.models}</h2><p>{copy.rates}</p></div><Link to="/docs#api">{ru ? 'Описание API' : 'API reference'} <ArrowRight size={15}/></Link></div>
+        <div className="store-section-heading centered"><div><h2>{copy.models}</h2><p>{copy.rates}</p></div><Link to="/docs#api">{ru ? 'Описание API' : 'API reference'} <ArrowRight size={15}/></Link></div>
         {catalog.data && <ModelCatalog products={products} exchange={rates}/>}
-      </section>
-
-      <section className="store-section" id="how">
-        <div className="store-section-heading"><h2>{copy.how}</h2></div>
-        <div className="store-steps">{steps.map(({ icon: Icon, name, text, to }) => <Link key={to} to={to}><Icon size={21}/><h3>{name}<ArrowRight size={17}/></h3><p>{text}</p></Link>)}</div>
       </section>
 
       <section className="store-section store-faq" id="faq">

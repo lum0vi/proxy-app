@@ -122,32 +122,28 @@ export function UsageEstimator({ products, exchange }: { products: Product[]; ex
 export function ModelCatalog({ products, exchange }: { products: Product[]; exchange: PriceRates | null }) {
   const { locale } = usePreferences();
   const ru = locale === 'ru';
-  const [productId, setProductId] = useState('');
   const [currency, setCurrency] = useState<'USDT' | 'RUB'>('USDT');
   const displayCurrency = exchange ? currency : 'USDT';
   const ratePrice = (value: string) => money(Number(value) * (displayCurrency === 'RUB' ? Number(exchange!.usdtToRub) : 1), locale, displayCurrency, 8);
   const [selectedFamily, setSelectedFamily] = useState('');
-  const withRates = products.filter(({ models, unpricedModels }) => models.length + unpricedModels.length > 0);
-  const product = withRates.find(({ id }) => id === productId) ?? withRates[0];
+  const product = products.find(({ models, unpricedModels }) => models.length + unpricedModels.length > 0);
   if (!product) return <p className="store-muted">{ru ? 'Тарифы моделей пока не опубликованы.' : 'Model rates have not been published yet.'}</p>;
   const families = [...new Set<string>([...product.models, ...product.unpricedModels].map((rate) => family(rate.model, rate.protocol)))];
   const visible = (rate: { model: string; protocol: string }) => !families.includes(selectedFamily) || family(rate.model, rate.protocol) === selectedFamily;
   const rates = product.models.filter(visible);
   return <div className="model-catalog">
       <div className="model-catalog-head">
-        <label className="field"><span>{ru ? 'Пакет' : 'Package'}</span><select value={product.id} onChange={(event) => setProductId(event.target.value)}>
-          {withRates.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select></label>
         <label className="field"><span>{ru ? 'Семейство' : 'Family'}</span><select value={families.includes(selectedFamily) ? selectedFamily : ''} onChange={(event) => setSelectedFamily(event.target.value)}>
           <option value="">{ru ? 'Все семейства' : 'All families'}</option>{families.map((name) => <option key={name}>{name}</option>)}
         </select></label>
       </div>
-      {exchange && <div className="segmented" aria-label={ru ? 'Валюта ставок' : 'Rate currency'}>
+      {exchange && <div className="catalog-currency"><div className="segmented" aria-label={ru ? 'Валюта ставок' : 'Rate currency'}>
         {(['USDT', 'RUB'] as const).map(value => <button type="button" key={value} disabled={value === 'RUB' && !exchange} aria-pressed={displayCurrency === value} className={displayCurrency === value ? 'active' : ''} onClick={() => setCurrency(value)}>{value === 'RUB' ? '₽' : 'USDT'}</button>)}
-      </div>}
-      {displayCurrency === 'RUB' && <p className="form-hint">{ru ? 'Справочный эквивалент по текущему курсу. Списание с баланса — в USDT.' : 'Indicative equivalent at the current exchange rate. Usage is charged in USDT.'}</p>}
+      </div>
+      {displayCurrency === 'RUB' && <p className="catalog-currency-note">{ru ? 'Справочный эквивалент по текущему курсу. Списание с баланса — в USDT.' : 'Indicative equivalent at the current exchange rate. Usage is charged in USDT.'}</p>}</div>}
       <div className="table-scroll"><table>
-        <thead><tr>{[ru ? 'Модель' : 'Model', ru ? 'Вход' : 'Input', ru ? 'Кэш' : 'Cache', ru ? 'Ответ' : 'Output', ru ? 'Изображения / видео' : 'Images / video', ru ? 'Доступ' : 'Access'].map((label) => <th key={label}>{label}</th>)}</tr></thead>
+        <caption>{ru ? 'Ставки пакета' : 'Rates for'} {product.name}</caption>
+        <thead><tr>{[ru ? 'Модель' : 'Model', ru ? 'Вход (млн. токенов)' : 'Input (1M tokens)', ru ? 'Кэш (млн. токенов)' : 'Cache (1M tokens)', ru ? 'Ответ (млн. токенов)' : 'Output (1M tokens)', ru ? 'Изображения / видео' : 'Images / video', ru ? 'Доступ' : 'Access'].map((label) => <th key={label}>{label}</th>)}</tr></thead>
         <tbody>{rates.map((rate) => <tr key={rate.model}>
           <td><code>{rate.model}</code>{Object.keys(rate.mediaOptions ?? {}).length > 0 && <small className="catalog-status">{Object.entries(rate.mediaOptions).map(([key, values]) => `${key}: ${values.join(", ")}`).join(" · ")}</small>}{rate.longContextThreshold && <small className="catalog-status">{Number(rate.longContextMultiplier)}× &gt; {new Intl.NumberFormat(locale).format(rate.longContextThreshold)}</small>}{Number(rate.peakMultiplier) > 1 && <small className="catalog-status">{Number(rate.peakMultiplier)}× {ru ? 'в часы пик' : 'at peak times'}</small>}</td>
           {[rate.inputPerMillion, rate.cachedInputPerMillion, rate.outputPerMillion].map((value, index) => <td key={index}>{['IMAGES', 'VIDEOS'].includes(rate.protocol) ? '—' : ratePrice(value)}</td>)}

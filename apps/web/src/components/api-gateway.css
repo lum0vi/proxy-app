@@ -2,9 +2,7 @@
 .api-gateway { position: relative; width: 100%; max-width: 560px; margin-left: auto; border: 1px solid var(--line-strong); border-radius: 20px; background: radial-gradient(ellipse at 40% 45%, color-mix(in srgb, var(--hero-accent) 14%, transparent), transparent 62%), var(--bg-elevated); box-shadow: var(--shadow); overflow: hidden; }
 .gateway-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
 .gateway-heading > span { display: flex; gap: 9px; align-items: center; color: var(--text-soft); font: 500 10px 'IBM Plex Mono', monospace; letter-spacing: .1em; }
-.gateway-motion { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--bg-soft); color: var(--text); cursor: pointer; }
-.gateway-motion:hover { background: var(--hero-tint); }
-.gateway-motion:focus-visible, .gateway-explore:focus-visible { outline: 2px solid var(--hero-accent); outline-offset: -4px; }
+.gateway-explore:focus-visible { outline: 2px solid var(--hero-accent); outline-offset: -4px; }
 .gateway-map { position: relative; aspect-ratio: 500 / 280; margin: 0 12px; }
 .gateway-wires { position: absolute; inset: 0; width: 100%; height: 100%; }
 .gateway-wire { stroke: color-mix(in srgb, var(--hero-accent) 38%, var(--line)); stroke-width: 1; }
@@ -36,7 +34,6 @@
 .gateway-formats svg { color: var(--hero-accent); }
 .gateway-explore { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 15px 20px; border-top: 1px solid var(--line); color: var(--hero-accent); background: var(--bg-soft); font-size: 12px; font-weight: 600; }
 .gateway-explore:hover { background: var(--hero-tint); }
-.api-gateway.is-paused .gateway-packet, .api-gateway.is-paused .gateway-orbit { animation-play-state: paused; }
 .store-hero-layout { column-gap: 36px; }
 .store-hero-visual { display: flex; align-items: center; padding-bottom: 32px; }
 .store-api-panel { z-index: 1; inset: auto 0 -14px auto; font-size: 11px; }
@@ -92,5 +89,4 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .gateway-packet, .gateway-orbit { animation: none; }
-  .gateway-motion { display: none; }
 }

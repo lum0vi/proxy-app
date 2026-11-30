@@ -1,7 +1,7 @@
 import {
   Activity, ArrowRight, BarChart3, CircleDollarSign,
   CreditCard, Eye, Gauge, KeyRound, Languages, LayoutDashboard,
-  LockKeyhole, LogOut, Menu, MessageCircle, Moon, Network, Package, Plus, RefreshCw, Server,
+  LockKeyhole, LogOut, Menu, MessageCircle, Moon, Package, Plus, RefreshCw, Server,
   MessagesSquare, Settings2, ShieldCheck, ShoppingBag, Sun, TerminalSquare, UserRound, Users, Wallet,
   X, Zap,
 } from 'lucide-react';
@@ -54,7 +54,7 @@ interface Order {
 
 function Brand({ compact = false }: { compact?: boolean }) {
   return <Link to="/" className="brand" aria-label="Ksapi home">
-    <span className="brand-mark"><Network size={18} /></span>
+    <img className="brand-mark" src="/ksapi-mark.svg" alt="" width="34" height="34"/>
     {!compact && <span>Ks<span className="accent-text">Api</span></span>}
   </Link>;
 }
@@ -445,7 +445,6 @@ function ProtectedRoute({ admin = false }: { admin?: boolean }) {
 const dashboardNav = [
   { to: '/dashboard', key: 'overview', icon: LayoutDashboard, end: true },
   { to: '/dashboard/keys', key: 'keys', icon: KeyRound },
-  { to: '/dashboard/chat', key: 'modelChat', icon: MessagesSquare },
   { to: '/dashboard/usage', key: 'usageHistory', icon: BarChart3 },
   { to: '/dashboard/buy', key: 'buyKey', icon: ShoppingBag },
   { to: '/dashboard/orders', key: 'orders', icon: Package },
@@ -473,6 +472,7 @@ function AppShell({ admin = false }: { admin?: boolean }) {
       <div className="sidebar-head"><Brand/><button className="mobile-close" aria-label={locale === 'ru' ? 'Закрыть меню' : 'Close menu'} onClick={() => setMobile(false)}><X/></button></div>
       <div className="account-chip"><span>{user?.name?.[0]?.toUpperCase() ?? user?.email[0]?.toUpperCase()}</span><div><b>{user?.name ?? user?.email}</b><small>{admin ? t('admin') : user?.email}</small></div></div>
       <nav>{nav.map(({ to, key, icon: Icon, end }) => <NavLink key={to} to={to} end={end} onClick={() => setMobile(false)}><Icon size={18}/>{t(key)}</NavLink>)}</nav>
+      {!admin && <nav className="sidebar-chat" aria-label={t('modelChat')}><NavLink className="sidebar-chat-link" to="/dashboard/chat" onClick={() => setMobile(false)}><MessagesSquare size={18}/>{t('modelChat')}</NavLink></nav>}
       <div className="sidebar-foot">
         <a href={supportTelegram.href} target="_blank" rel="noopener noreferrer"><MessageCircle size={17}/>{locale === 'ru' ? 'Помощь' : 'Help'} · {supportTelegram.handle}</a>
         {user?.role === 'ADMIN' && <Link className="admin-switch" to={admin ? '/dashboard' : '/admin'}>{admin ? <LayoutDashboard size={17}/> : <ShieldCheck size={17}/>} {admin ? t('dashboard') : t('admin')}</Link>}
