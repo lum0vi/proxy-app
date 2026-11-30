@@ -22,8 +22,6 @@
   --primary-strong: #285db1;
   --primary-ink: #102a50;
   --button-gradient: linear-gradient(90deg, #5c8ae3, #527FD9);
-  --chat-fill: #ed8958;
-  --chat-ink: #48220d;
   --button-ink: #fff;
   --violet: #7e66ff;
   --blue: #3f89ff;
@@ -49,12 +47,27 @@
   --primary-strong: #adcfff;
   --primary-ink: #102a50;
   --button-gradient: linear-gradient(90deg, #B3D1F5, #9CC1EF);
-  --chat-fill: #f19668;
   --button-ink: var(--primary-ink);
   --shadow: 0 20px 60px rgba(0, 0, 0, .3);
 }
 
 * { box-sizing: border-box; }
+.lucide { flex-shrink: 0; stroke-width: 1.65; }
+/* Give small controls enough ink at their final display size. */
+.lucide:is([width="12"], [width="13"], [width="14"], [width="15"], [width="16"]) { stroke-width: 1.9; }
+.lucide:is(.lucide-check, .lucide-x, .lucide-chevron-down, .lucide-chevron-up) { stroke-width: 2; }
+
+/* Tint enclosed surfaces with the icon's own ink in either theme. */
+.lucide > rect,
+.lucide:is(.lucide-user-round, .lucide-users, .lucide-clock-3, .lucide-circle-dollar-sign, .lucide-sun) > circle,
+.lucide:is(.lucide-key-round, .lucide-shield-check, .lucide-package, .lucide-layers,
+  .lucide-eye, .lucide-moon, .lucide-zap, .lucide-message-circle, .lucide-message-square) > path:first-child,
+.lucide-shopping-bag > path:last-child {
+  fill: currentColor;
+  fill-opacity: .10;
+}
+.lucide-layout-dashboard > rect:first-child, .lucide-server > rect:first-child { fill-opacity: .22; }
+.sidebar nav .lucide, .sidebar-foot .lucide { width: 19px; height: 19px; }
 html { scroll-behavior: smooth; }
 body { margin: 0; min-width: 320px; min-height: 100vh; background: var(--bg); color: var(--text); }
 button, input, select, textarea { font: inherit; }

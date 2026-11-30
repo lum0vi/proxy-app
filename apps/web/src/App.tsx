@@ -2,7 +2,7 @@ import {
   Activity, ArrowRight, BarChart3, CircleDollarSign,
   CreditCard, Eye, Gauge, KeyRound, Languages, LayoutDashboard,
   LockKeyhole, LogOut, Menu, MessageCircle, Moon, Package, Plus, RefreshCw, Server,
-  MessagesSquare, Settings2, ShieldCheck, ShoppingBag, Sun, TerminalSquare, UserRound, Users, Wallet,
+  Settings2, ShieldCheck, ShoppingBag, Sun, TerminalSquare, UserRound, Users, Wallet,
   X, Zap,
 } from 'lucide-react';
 import { Fragment, lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -16,6 +16,7 @@ import { useRemote } from './lib/useRemote';
 import { money, type CustomerKey, type ModelOption, type PriceRates, type PaymentMethod, type PaymentCurrency, type StoreCatalog } from './lib/store';
 import { connectionSnippets, exampleKey } from './lib/setup';
 import { CodeBlock, CopyButton } from './components/CodeBlock';
+import { ChatIcon } from './components/ChatIcon';
 import { ClientSetup } from './components/ClientSetup';
 import { AdminVideos } from './components/AdminVideos';
 import { MediaDocs } from './components/MediaDocs';
@@ -79,7 +80,7 @@ function PublicHeader() {
   const { pathname } = useLocation();
   const ru = locale === 'ru';
   const links = [
-    ['/#benefits', ru ? 'Выгода' : 'Savings'], ['/#compare', ru ? 'Почему Ksapi' : 'Why Ksapi'], ['/#pricing', ru ? 'Пакеты' : 'Packages'], ['/#models', ru ? 'Модели' : 'Models'],
+    ['/#benefits', ru ? 'Выгода' : 'Savings'], ['/#compare', ru ? 'Возможности' : 'Capabilities'], ['/#pricing', ru ? 'Пакеты' : 'Packages'], ['/#models', ru ? 'Модели' : 'Models'],
     ['/#calculator', ru ? 'Калькулятор' : 'Calculator'], ['/setup', ru ? 'Подключение' : 'Setup'],
   ] as const;
   return <header className="public-header shell-width">
@@ -90,7 +91,7 @@ function PublicHeader() {
     <div className="header-actions">
       <PreferenceControls minimal />
       <Link className="button small public-chat-link" to={{ pathname: '/dashboard/chat', search: `?${new URLSearchParams({ from: pathname })}` }} aria-label={t('modelChat')}>
-        <MessagesSquare size={16}/>{t('modelChat')}
+        <ChatIcon size={18}/>{t('modelChat')}
       </Link>
       <Link className="button small" to={user ? '/dashboard' : '/login'}>{user || loading ? t('dashboard') : t('login')} <ArrowRight size={15}/></Link>
     </div>
@@ -472,7 +473,7 @@ function AppShell({ admin = false }: { admin?: boolean }) {
       <div className="sidebar-head"><Brand/><button className="mobile-close" aria-label={locale === 'ru' ? 'Закрыть меню' : 'Close menu'} onClick={() => setMobile(false)}><X/></button></div>
       <div className="account-chip"><span>{user?.name?.[0]?.toUpperCase() ?? user?.email[0]?.toUpperCase()}</span><div><b>{user?.name ?? user?.email}</b><small>{admin ? t('admin') : user?.email}</small></div></div>
       <nav>{nav.map(({ to, key, icon: Icon, end }) => <NavLink key={to} to={to} end={end} onClick={() => setMobile(false)}><Icon size={18}/>{t(key)}</NavLink>)}</nav>
-      {!admin && <nav className="sidebar-chat" aria-label={t('modelChat')}><NavLink className="sidebar-chat-link" to="/dashboard/chat" onClick={() => setMobile(false)}><MessagesSquare size={18}/>{t('modelChat')}</NavLink></nav>}
+      {!admin && <nav className="sidebar-chat" aria-label={t('modelChat')}><NavLink className="sidebar-chat-link" to="/dashboard/chat" onClick={() => setMobile(false)}><ChatIcon size={19}/>{t('modelChat')}</NavLink></nav>}
       <div className="sidebar-foot">
         <a href={supportTelegram.href} target="_blank" rel="noopener noreferrer"><MessageCircle size={17}/>{locale === 'ru' ? 'Помощь' : 'Help'} · {supportTelegram.handle}</a>
         {user?.role === 'ADMIN' && <Link className="admin-switch" to={admin ? '/dashboard' : '/admin'}>{admin ? <LayoutDashboard size={17}/> : <ShieldCheck size={17}/>} {admin ? t('dashboard') : t('admin')}</Link>}

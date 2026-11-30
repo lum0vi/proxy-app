@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowRight, BarChart3, Cable, ChevronDown, Clock3, Code2, CreditCard, KeyRound, Terminal, Zap } from 'lucide-react';
+import { ArrowDown, ArrowRight, BarChart3, ChevronDown, Clock3, Code2, SquareTerminal, KeyRound, Terminal, Zap } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -7,9 +7,10 @@ import { concurrentRequestSummary, money, type PriceRates, type Product, type St
 import { useRemote } from '../lib/useRemote';
 import { PriceCurrencies } from './PriceCurrencies';
 import { ModelCatalog, UsageEstimator } from './UsageEstimator';
-import { ChatGptComparison } from './ChatGptComparison';
+import { Capabilities } from './Capabilities';
 import { SupportSection } from './Support';
 import { ApiGatewayVisual } from './ApiGatewayVisual';
+import { ChatIcon } from './ChatIcon';
 import { ProviderBenefits } from './ProviderBenefits';
 
 const faq = [
@@ -48,12 +49,23 @@ export function Storefront() {
   const rates = exchange.data?.rates ?? null;
   const available = products.some((product) => product.inventory > 0);
   const copy = ru
-    ? { headline: 'AI модели', accent: 'по доступным ценам', description: 'Один API-ключ для доступных моделей GPT, Claude, Gemini, Grok, DeepSeek и GPT Image. Подключите Codex, Claude Code, OpenCode или своё приложение.', choose: 'Купить API-ключ', setup: 'Как подключить', keyPrice: 'Пакеты API-ключей', packages: 'Выберите сумму. После разовой оплаты выбранная сумма USDT целиком поступит на баланс ключа. Баланс общий для всех доступных моделей.', calculation: 'Сколько стоит запрос?', calcNote: 'Сравните модели на своём контексте и подберите пакет.', models: 'Модели и ставки', rates: 'Розничные цены в USDT за 1 млн токенов или за изображение. Доступность обновляется автоматически.', how: 'Ksapi - это просто' }
-    : { headline: 'AI models', accent: 'at affordable prices', description: 'One API key for available GPT, Claude, Gemini, Grok, DeepSeek, and GPT Image models. Connect Codex, Claude Code, OpenCode, or your own app.', choose: 'Buy an API key', setup: 'Set up your client', keyPrice: 'API key packages', packages: 'Choose an amount. Your selected USDT amount goes in full to a balance shared across all available models.', calculation: 'What does a request cost?', calcNote: 'Compare models with your own context and choose a package.', models: 'Models and rates', rates: 'Retail rates in USDT per million tokens or per image. Model availability updates automatically.', how: 'Ksapi made simple' };
-  const steps = [
-    { icon: CreditCard, name: ru ? 'Выберите пакет' : 'Choose a package', text: ru ? 'Выбранная сумма USDT становится балансом ключа.' : 'The selected USDT amount becomes your key balance.', to: '/#pricing' },
-    { icon: Cable, name: ru ? 'Подключите клиент' : 'Connect your client', text: ru ? 'Скопируйте настройки для Codex, Claude Code, OpenCode или SDK.' : 'Copy the settings for Codex, Claude Code, OpenCode, or an SDK.', to: '/setup' },
-    { icon: BarChart3, name: ru ? 'Управляйте балансом' : 'Manage your balance', text: ru ? 'Проверяйте списания и пополняйте тот же ключ.' : 'Review charges and top up the same key.', to: '/dashboard/usage' },
+    ? { headline: 'AI модели', accent: 'по доступным ценам', description: 'Один API-ключ для доступных моделей GPT, Claude, Gemini, Grok, DeepSeek и GPT Image. Подключите Codex, Claude Code, OpenCode или своё приложение.', choose: 'Купить API-ключ', setup: 'Как подключить', keyPrice: 'Пакеты API-ключей', packages: 'Выберите сумму. После разовой оплаты выбранная сумма USDT целиком поступит на баланс ключа. Баланс общий для всех доступных моделей.', calculation: 'Сколько стоит запрос?', calcNote: 'Сравните модели на своём контексте и подберите пакет.', models: 'Модели и ставки', rates: 'Розничные цены в USDT за 1 млн токенов или за изображение. Доступность обновляется автоматически.', how: 'Как использовать Ksapi?' }
+    : { headline: 'AI models', accent: 'at affordable prices', description: 'One API key for available GPT, Claude, Gemini, Grok, DeepSeek, and GPT Image models. Connect Codex, Claude Code, OpenCode, or your own app.', choose: 'Buy an API key', setup: 'Set up your client', keyPrice: 'API key packages', packages: 'Choose an amount. Your selected USDT amount goes in full to a balance shared across all available models.', calculation: 'What does a request cost?', calcNote: 'Compare models with your own context and choose a package.', models: 'Models and rates', rates: 'Retail rates in USDT per million tokens or per image. Model availability updates automatically.', how: 'How do I use Ksapi?' };
+  const guides = [
+    {
+      icon: SquareTerminal, title: ru ? 'Для разработки' : 'For development',
+      description: ru ? 'Подключайте AI-модели к своим приложениям, агентам и инструментам программирования.' : 'Connect AI models to your apps, agents, and coding tools.',
+      steps: ru ? ['Приобретите API-ключ.', 'Выберите среду для работы с AI.', 'Подключите ключ по инструкции для вашей среды.']
+        : ['Purchase an API key.', 'Choose your development environment.', 'Follow the setup guide for your environment.'],
+      action: ru ? 'Настроить подключение' : 'Set up a connection', to: '/setup',
+    },
+    {
+      icon: ChatIcon, title: ru ? 'Для повседневных задач' : 'For everyday tasks',
+      description: ru ? 'Общайтесь с GPT, Claude и Gemini в AI-чате. Разбирайте сложные темы, пишите тексты и обсуждайте идеи.' : 'Chat with GPT, Claude, and Gemini. Explore a tricky topic, draft a text, or talk through an idea.',
+      steps: ru ? ['Приобретите API-ключ.', 'Откройте AI-чат и добавьте ключ в настройках.', 'Выберите модель и отправьте первое сообщение.']
+        : ['Purchase an API key.', 'Open AI Chat and add your key in settings.', 'Choose a model and send your first message.'],
+      action: ru ? 'Перейти в AI-чат' : 'Open AI Chat', to: '/dashboard/chat?from=%2F',
+    },
   ];
 
   return <main className="storefront" id="main">
@@ -78,10 +90,23 @@ export function Storefront() {
 
     <div className="shell-width store-content">
       <ProviderBenefits/>
-      <ChatGptComparison products={products}/>
-      <section className="store-section" id="how">
-        <div className="store-section-heading centered"><h2>{copy.how}</h2></div>
-        <div className="store-steps">{steps.map(({ icon: Icon, name, text, to }) => <Link key={to} to={to}><Icon size={21}/><h3>{name}<ArrowRight size={17}/></h3><p>{text}</p></Link>)}</div>
+      <Capabilities/>
+      <section className="store-section" id="how" aria-labelledby="how-title">
+        <div className="store-section-heading centered"><div>
+          <h2 id="how-title">{copy.how}</h2>
+          <p>{ru ? 'Выберите подходящий для вас способ работы с AI.' : 'Choose how you want to work with AI.'}</p>
+        </div></div>
+        <div className="capabilities-grid">{guides.map(({ icon: Icon, title, description, steps, action, to }) => (
+          <article className="capability usage-guide" key={to}>
+            <span className="capability-icon"><Icon size={22}/></span>
+            <h3>{title}</h3><p>{description}</p>
+            <div className="guide-instructions">
+              <h4>{ru ? 'Как начать' : 'Getting started'}</h4>
+              <ol>{steps.map(step => <li key={step}>{step}</li>)}</ol>
+            </div>
+            <Link className="button wide" to={to}>{action}<ArrowRight size={16}/></Link>
+          </article>
+        ))}</div>
       </section>
 
       <section className="store-section" id="pricing">
