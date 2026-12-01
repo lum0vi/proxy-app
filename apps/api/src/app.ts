@@ -15,6 +15,7 @@ import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
 import { healthRoutes } from './routes/health.js';
 import { storeRoutes } from './routes/store.js';
+import { availablePaymentMethods } from './services/payment-options.js';
 import { webhookRoutes } from './routes/webhooks.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
@@ -78,7 +79,7 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   app.get('/api/config', async () => ({
     appName: config.APP_NAME,
-    paymentMethods: config.salesEnabled ? config.paymentMethods : [],
+    paymentMethods: config.salesEnabled ? availablePaymentMethods() : [],
     paymentCurrencies: config.salesEnabled ? config.paymentCurrencies : [],
   }));
 

@@ -36,12 +36,13 @@ export interface Product {
   unpricedModels: ModelOption[];
 }
 
-export type PaymentMethod = 'yookassa' | 'nowpayments' | 'ton' | 'mock';
+export type PaymentMethod = 'robokassa' | 'nowpayments' | 'ton' | 'mock';
 export type PaymentCurrency = 'RUB' | 'USDT';
 
 export interface StoreCatalog {
   products: Product[];
   paymentMethods: PaymentMethod[];
+  testPaymentMethods?: PaymentMethod[];
   paymentCurrencies: PaymentCurrency[];
   cryptoCurrency: string | null;
   cryptoNetwork: string | null;

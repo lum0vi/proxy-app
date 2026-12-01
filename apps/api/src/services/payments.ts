@@ -4,14 +4,15 @@ import Stripe from 'stripe';
 import { config } from '../config.js';
 import { AppError } from '../lib/errors.js';
 import { Decimal } from 'decimal.js';
-import { createYooKassaCheckout } from './yookassa.js';
+import { createRobokassaCheckout } from './robokassa.js';
 import { USDT_TON_MASTER, tonAddress } from '../lib/ton.js';
 import { Address } from '@ton/core';
 
-export type PaymentProviderName = 'stripe' | 'nowpayments' | 'yookassa' | 'mock' | 'ton';
+export type PaymentProviderName = 'stripe' | 'nowpayments' | 'robokassa' | 'mock' | 'ton';
 
 export interface CheckoutOrder {
   id: string;
+  invoiceId?: string | null;
   amount: string;
   currency: string;
   productName: string;
@@ -34,7 +35,7 @@ export async function createCheckout(
   provider: PaymentProviderName,
   order: CheckoutOrder,
 ): Promise<CheckoutResult> {
-  if (provider === 'yookassa') return createYooKassaCheckout(order);
+  if (provider === 'robokassa') return createRobokassaCheckout(order);
   if (provider === 'ton') {
     if (!config.TON_RECEIVER_ADDRESS) throw new AppError(503, 'PAYMENT_PROVIDER_UNAVAILABLE', 'TON payments are not configured');
     if (order.currency !== 'USDT') throw new AppError(400, 'INVALID_CURRENCY', 'TON checkout requires USDT');

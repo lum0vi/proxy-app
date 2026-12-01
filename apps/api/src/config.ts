@@ -76,13 +76,14 @@ const envSchema = z.object({
   TONCENTER_API_URL: z.string().url().default('https://toncenter.com/api/v3'),
   TON_AUTO_APPROVE: booleanString(true),
   TON_INVOICE_TTL_MINUTES: z.coerce.number().int().min(10).max(1440).default(15),
-  YOOKASSA_SHOP_ID: z.string().default(''),
-  YOOKASSA_SECRET_KEY: z.string().default(''),
-  YOOKASSA_API_URL: z.string().url().default('https://api.yookassa.ru/v3'),
-  YOOKASSA_TEST_MODE: booleanString(true),
-  YOOKASSA_RECEIPTS_ENABLED: booleanString(),
-  YOOKASSA_VAT_CODE: z.coerce.number().int().min(1).max(12).default(1),
-  YOOKASSA_TAX_SYSTEM_CODE: z.coerce.number().int().min(1).max(6).optional(),
+  ROBOKASSA_MERCHANT_LOGIN: z.string().trim().max(100).default(''),
+  ROBOKASSA_PASSWORD_1: z.string().default(''),
+  ROBOKASSA_PASSWORD_2: z.string().default(''),
+  ROBOKASSA_HASH_ALGORITHM: z.enum(['sha256', 'sha384', 'sha512', 'md5']).default('sha256'),
+  ROBOKASSA_TEST_MODE: booleanString(),
+  ROBOKASSA_RECEIPTS_ENABLED: booleanString(),
+  ROBOKASSA_RECEIPT_TAX: z.enum(['none', 'vat0', 'vat5', 'vat7', 'vat10', 'vat20', 'vat22']).default('none'),
+  ROBOKASSA_RECEIPT_SNO: z.enum(['osn', 'usn_income', 'usn_income_outcome', 'esn', 'patent']).optional(),
   SMTP_HOST: z.string().default(''),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
   SMTP_SECURE: booleanString(),
@@ -107,14 +108,14 @@ if (!allowedPaymentCurrencies.length || allowedPaymentCurrencies.some(value => !
   throw new Error('PAYMENT_CURRENCIES must contain USDT and/or RUB');
 }
 const paymentCurrencies = allowedPaymentCurrencies.filter(currency => paymentMethods.some(method => method === 'mock'
-  || (currency === 'RUB' ? method === 'yookassa' : ['nowpayments', 'ton'].includes(method))));
+  || (currency === 'RUB' ? method === 'robokassa' : ['nowpayments', 'ton'].includes(method))));
 
 if (!/[1-9]/.test(parsed.data.PRICE_MARKUP)) throw new Error('PRICE_MARKUP must be positive');
 if (!/[1-9]/.test(parsed.data.BILLING_USDT_PER_USD)) throw new Error('BILLING_USDT_PER_USD must be positive');
 if (parsed.data.USDT_RUB_RATE && !/[1-9]/.test(parsed.data.USDT_RUB_RATE)) throw new Error('USDT_RUB_RATE must be positive');
 
 for (const method of paymentMethods) {
-  if (!['yookassa', 'nowpayments', 'ton', 'mock'].includes(method)) {
+  if (!['robokassa', 'nowpayments', 'ton', 'mock'].includes(method)) {
     throw new Error(`Unsupported payment method: ${method}`);
   }
 }
@@ -144,10 +145,10 @@ if (parsed.data.NODE_ENV === 'production') {
     throw new Error('Configure TON_RECEIVER_ADDRESS and TONCENTER_API_KEY before enabling direct TON payments');
   }
   if (env.TONCENTER_API_URL !== 'https://toncenter.com/api/v3') throw new Error('Use the mainnet TON Center API in production');
-  if (paymentMethods.includes('yookassa') && (!env.YOOKASSA_SHOP_ID || !env.YOOKASSA_SECRET_KEY || env.YOOKASSA_TEST_MODE)) {
-    throw new Error('Configure live YooKassa credentials and disable YOOKASSA_TEST_MODE for production payments');
+  if (paymentMethods.includes('robokassa') && env.ROBOKASSA_MERCHANT_LOGIN
+    && env.ROBOKASSA_PASSWORD_1 && env.ROBOKASSA_PASSWORD_2 && env.ROBOKASSA_TEST_MODE) {
+    throw new Error('ROBOKASSA_TEST_MODE must be false in production; use a separate staging environment');
   }
-  if (env.YOOKASSA_API_URL !== 'https://api.yookassa.ru/v3') throw new Error('Use the official YooKassa API in production');
 }
 
 export const config = {

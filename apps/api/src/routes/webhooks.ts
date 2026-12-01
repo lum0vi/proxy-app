@@ -6,7 +6,8 @@ import { AppError } from '../lib/errors.js';
 import { paymentEvents } from '../observability/metrics.js';
 import { markOrderPaid, tryFulfillPaidOrder } from '../services/orders.js';
 import { parseStripeWebhook, verifyNowPaymentsWebhook, type PaymentProviderName } from '../services/payments.js';
-import { getYooKassaPayment } from '../services/yookassa.js';
+import { verifyRobokassaResult } from '../services/robokassa.js';
+import { config } from '../config.js';
 
 interface PaymentOrder {
   status: string;
@@ -22,7 +23,7 @@ interface PaymentConfirmation {
   amount: Decimal;
   currency: string;
   crypto?: { paid: Decimal; currency: string };
-  verifiedYooKassa?: { testPayment: boolean };
+  testPayment?: boolean;
 }
 
 const uuid = z.string().uuid();
@@ -42,6 +43,26 @@ async function processEvent(
 ): Promise<boolean> {
   const status = confirmation ? 'PROCESSED' : 'IGNORED';
   const processed = await sql.begin(async (transaction) => {
+    let order: PaymentOrder | undefined;
+    if (confirmation) {
+      [order] = await transaction<PaymentOrder[]>`
+        SELECT status, external_id, currency, amount::text, metadata
+        FROM orders WHERE id = ${confirmation.orderId} AND payment_provider = ${provider} FOR UPDATE
+      `;
+      if (!order) throw paymentMismatch();
+      if (!order.externalId) throw new AppError(503, 'CHECKOUT_NOT_RECORDED', 'Checkout is not recorded yet; retry this event');
+      const providerCurrency = String(order.metadata.providerPriceCurrency ?? order.currency).toLowerCase();
+      const providerAmount = decimal(order.metadata.providerPriceAmount ?? order.amount);
+      if (order.externalId !== confirmation.externalId || providerCurrency !== confirmation.currency
+        || !providerAmount || !confirmation.amount.eq(providerAmount)) throw paymentMismatch();
+      if (provider === 'robokassa' && (order.metadata.testPayment !== confirmation.testPayment
+        || order.metadata.merchantLogin !== config.ROBOKASSA_MERCHANT_LOGIN)) throw paymentMismatch();
+      if (confirmation.crypto) {
+        const expected = decimal(order.metadata.payAmount);
+        if (!expected || expected.lte(0) || confirmation.crypto.paid.lt(expected)
+          || confirmation.crypto.currency !== String(order.metadata.payCurrency ?? '').toLowerCase()) throw paymentMismatch();
+      }
+    }
     // Recording a verified event and transitioning its order must commit together.
     // Keep only the metadata needed to reconcile a delivery, not the provider's raw payload.
     const claimed = await transaction<{ id: string }[]>`
@@ -55,34 +76,7 @@ async function processEvent(
       RETURNING id
     `;
     if (claimed.length === 0) return { processed: false, fulfill: false };
-    if (!confirmation) return { processed: true, fulfill: false };
-
-    const [order] = await transaction<PaymentOrder[]>`
-      SELECT status, external_id, currency, amount::text, metadata
-      FROM orders WHERE id = ${confirmation.orderId} AND payment_provider = ${provider} FOR UPDATE
-    `;
-    if (!order) throw paymentMismatch();
-    const recovery = provider === 'yookassa' ? confirmation.verifiedYooKassa : undefined;
-    if (!order.externalId && !recovery) throw new AppError(503, 'CHECKOUT_NOT_RECORDED', 'Checkout is not recorded yet; retry this event');
-    const providerCurrency = String(order.metadata.providerPriceCurrency ?? order.currency).toLowerCase();
-    const providerAmount = decimal(order.metadata.providerPriceAmount ?? order.amount);
-    if ((order.externalId && order.externalId !== confirmation.externalId) || providerCurrency !== confirmation.currency
-      || !providerAmount || !confirmation.amount.eq(providerAmount)) throw paymentMismatch();
-    if (confirmation.crypto) {
-      const expected = decimal(order.metadata.payAmount);
-      if (!expected || expected.lte(0) || confirmation.crypto.paid.lt(expected)
-        || confirmation.crypto.currency !== String(order.metadata.payCurrency ?? '').toLowerCase()) {
-        throw paymentMismatch();
-      }
-    }
-    if (!order.externalId && recovery) {
-      // An invoice can be created before a network/DB failure loses its response.
-      // Only an authenticated YooKassa GET may recover its ID, after checking the
-      // shop, mode, metadata, currency and amount. The incoming notice is not proof.
-      await transaction`UPDATE orders SET external_id = ${confirmation.externalId},
-        metadata = metadata || ${sql.json({ testPayment: recovery.testPayment })}, updated_at = now()
-        WHERE id = ${confirmation.orderId}`;
-    }
+    if (!confirmation || !order) return { processed: true, fulfill: false };
     // A delayed confirmation must not re-open an order already refunded.
     if (order.status === 'REFUNDED') return { processed: true, fulfill: false };
     await markOrderPaid(confirmation.orderId, transaction);
@@ -96,17 +90,14 @@ async function processEvent(
 const payableStripeEvents = new Set(['checkout.session.completed', 'checkout.session.async_payment_succeeded']);
 
 export async function webhookRoutes(app: FastifyInstance): Promise<void> {
-  app.post('/api/webhooks/yookassa', async request => {
-    const notice = z.object({ type: z.literal('notification'), event: z.string(), object: z.object({ id: z.string().uuid() }) }).parse(request.body);
-    // Treat the webhook as a hint. Only our authenticated GET supplies payment facts.
-    const payment = await getYooKassaPayment(notice.object.id);
-    if (notice.event !== 'payment.succeeded' || payment.status !== 'succeeded' || !payment.paid) return { received: true };
-    const processed = await processEvent('yookassa', `${payment.id}:succeeded`, 'payment.succeeded', {
-      orderId: payment.metadata.orderId, externalId: payment.id,
-      currency: payment.amount.currency.toLowerCase(), amount: new Decimal(payment.amount.value),
-      verifiedYooKassa: { testPayment: payment.test },
-    });
-    return { received: true, ...(!processed && { duplicate: true }) };
+  app.route({
+    method: ['GET', 'POST'], url: '/api/webhooks/robokassa', bodyLimit: 16_384,
+    handler: async (request, reply) => {
+      const confirmation = verifyRobokassaResult(request.method === 'GET' ? request.query : request.body);
+      await processEvent('robokassa', `${confirmation.externalId}:succeeded`, 'payment.succeeded', confirmation);
+      // ACK only after the verified payment is durable; the worker retries fulfillment.
+      return reply.type('text/plain; charset=utf-8').send(`OK${confirmation.externalId}`);
+    },
   });
   app.post('/api/webhooks/stripe', { config: { rawBody: true } }, async (request) => {
     const signature = request.headers['stripe-signature'];

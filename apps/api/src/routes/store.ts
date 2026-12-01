@@ -1,3 +1,4 @@
+import { availablePaymentMethods } from '../services/payment-options.js';
 import { inspectTonTransaction } from '../services/ton-payments.js';
 import type { FastifyInstance } from 'fastify';
 import { Decimal } from 'decimal.js';
@@ -16,7 +17,7 @@ import type { AuthenticatedRequest } from '../types.js';
 
 const createOrderSchema = z.object({
   productId: z.string().uuid(),
-  paymentProvider: z.enum(['yookassa', 'nowpayments', 'ton', 'mock']),
+  paymentProvider: z.enum(['robokassa', 'nowpayments', 'ton', 'mock']),
   paymentCurrency: z.enum(['RUB', 'USDT']).optional(),
   topUpKeyId: z.string().uuid().optional(),
 });
@@ -102,7 +103,8 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
           })),
         };
       }),
-      paymentMethods: config.salesEnabled ? config.paymentMethods : [],
+      paymentMethods: config.salesEnabled ? availablePaymentMethods() : [],
+      testPaymentMethods: availablePaymentMethods().filter(method => method === 'mock' || (method === 'robokassa' && config.ROBOKASSA_TEST_MODE)),
       paymentCurrencies: config.salesEnabled ? config.paymentCurrencies : [],
       cryptoCurrency: config.paymentMethods.some(method => ['nowpayments', 'ton'].includes(method)) && config.salesEnabled ? 'USDT' : null,
       cryptoNetwork: config.paymentMethods.some(method => ['nowpayments', 'ton'].includes(method)) && config.salesEnabled ? 'TON' : null,
@@ -230,7 +232,8 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
     const keys = await sql<Record<string, unknown>[]>`
       SELECT ak.id, ak.label, ak.key_hint, ak.status, ak.credits_total::text, ak.credits_used::text, ak.currency,
         COALESCE((SELECT sum(l.retail_reserved_cost) FROM request_leases l WHERE l.api_key_id = ak.id AND l.expires_at > now()), 0)::text AS reserved_credits,
-        ak.concurrency_limit, ak.expires_at, ak.last_used_at, ak.created_at, o.payment_provider = 'mock' AS test_key,
+        ak.concurrency_limit, ak.expires_at, ak.last_used_at, ak.created_at,
+        (o.payment_provider = 'mock' OR COALESCE(o.metadata->>'testPayment' = 'true', false)) AS test_key,
         ARRAY(
           SELECT p.id FROM products p JOIN upstream_pools up ON up.id = p.pool_id
           WHERE p.pool_id = o.pool_id AND p.active AND up.active AND p.duration_days IS NULL

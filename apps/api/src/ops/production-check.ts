@@ -2,6 +2,7 @@ import { Decimal } from 'decimal.js';
 import { config } from '../config.js';
 import { closeDatabase, sql } from '../db/index.js';
 import { verifyPassword } from '../lib/crypto.js';
+import { availablePaymentMethods, robokassaConfigured } from '../services/payment-options.js';
 
 // Read-only preflight. Prints check names and aggregates, never credentials or user data.
 async function main() {
@@ -12,8 +13,15 @@ async function main() {
   };
   check(config.NODE_ENV === 'production', 'NODE_ENV=production');
   check(!config.ALLOW_MOCK_PAYMENTS && !config.paymentMethods.includes('mock'), 'Mock payments disabled');
-  check(config.paymentMethods.length > 0 && config.paymentMethods.every(method => ['ton', 'nowpayments'].includes(method))
-    && config.paymentCurrencies.length === 1 && config.paymentCurrencies[0] === 'USDT', 'Crypto-only checkout: USDT TON');
+  const methods = availablePaymentMethods();
+  check(methods.some(method => (method === 'robokassa' && config.paymentCurrencies.includes('RUB'))
+    || (['ton', 'nowpayments'].includes(method) && config.paymentCurrencies.includes('USDT'))), 'At least one configured live payment method and currency');
+  if (config.paymentMethods.includes('robokassa')) {
+    if (robokassaConfigured()) {
+      check(!config.ROBOKASSA_TEST_MODE && config.paymentCurrencies.includes('RUB'), 'Robokassa live SBP checkout in RUB');
+      console.info('INFO Verify SBP activation, matching hash algorithm and ResultURL delivery in the Robokassa merchant account.');
+    } else console.info('INFO Robokassa awaits credentials; the SBP button is disabled. Other configured methods remain available.');
+  }
   if (config.paymentMethods.includes('ton')) {
     check(Boolean(config.TON_RECEIVER_ADDRESS && config.TONCENTER_API_KEY), 'Direct TON wallet and indexer API key configured');
     const [scan] = await sql<{ healthy: boolean }[]>`SELECT count(*) > 0 AND bool_and(error_code IS NULL

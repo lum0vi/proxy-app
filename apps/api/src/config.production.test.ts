@@ -8,8 +8,9 @@ const valid = {
   SESSION_SECRET: 'production-guard-synthetic-secret-32-characters', KEY_ENCRYPTION_SECRET: 'ab'.repeat(32),
   ADMIN_PASSWORD: 'SyntheticProductionAdminPassword!', PAYMENT_METHODS: 'nowpayments', PAYMENT_CURRENCIES: 'USDT',
   ALLOW_MOCK_PAYMENTS: 'false', NOWPAYMENTS_API_KEY: 'synthetic-api-key', NOWPAYMENTS_IPN_SECRET: 'synthetic-ipn-secret',
-  NOWPAYMENTS_API_URL: 'https://api.nowpayments.io/v1', YOOKASSA_API_URL: 'https://api.yookassa.ru/v3',
+  NOWPAYMENTS_API_URL: 'https://api.nowpayments.io/v1',
   TONCENTER_API_URL: 'https://toncenter.com/api/v3', TON_RECEIVER_ADDRESS: `0:${'11'.repeat(32)}`, TONCENTER_API_KEY: 'synthetic-key',
+  ROBOKASSA_MERCHANT_LOGIN: '', ROBOKASSA_PASSWORD_1: '', ROBOKASSA_PASSWORD_2: '', ROBOKASSA_TEST_MODE: 'false',
   UPSTREAM_BASE_URL: 'https://provider.example', SALES_ENABLED: 'false',
 };
 function run(overrides: Record<string, string>) {
@@ -24,7 +25,16 @@ describe('production configuration', () => {
   it('accepts direct TON payments without a payment processor', () => {
     expect(run({ PAYMENT_METHODS: 'ton', NOWPAYMENTS_API_KEY: '', NOWPAYMENTS_IPN_SECRET: '' }).status).toBe(0);
   });
+  it('keeps crypto available while Robokassa awaits credentials', () => {
+    expect(run({ PAYMENT_METHODS: 'ton,robokassa', PAYMENT_CURRENCIES: 'USDT,RUB', SALES_ENABLED: 'true' }).status).toBe(0);
+  });
+  it('accepts a configured live SBP shop', () => {
+    expect(run({ PAYMENT_METHODS: 'robokassa', PAYMENT_CURRENCIES: 'RUB', ROBOKASSA_MERCHANT_LOGIN: 'shop',
+      ROBOKASSA_PASSWORD_1: 'synthetic-one', ROBOKASSA_PASSWORD_2: 'synthetic-two' }).status).toBe(0);
+  });
   it.each([
+    [{ PAYMENT_METHODS: 'robokassa', PAYMENT_CURRENCIES: 'RUB', ROBOKASSA_MERCHANT_LOGIN: 'shop',
+      ROBOKASSA_PASSWORD_1: 'synthetic-one', ROBOKASSA_PASSWORD_2: 'synthetic-two', ROBOKASSA_TEST_MODE: 'true' }, 'ROBOKASSA_TEST_MODE must be false'],
     [{ PAYMENT_METHODS: 'mock' }, 'Mock payments cannot be enabled'],
     [{ ALLOW_MOCK_PAYMENTS: 'true' }, 'ALLOW_MOCK_PAYMENTS must be false'],
     [{ NOWPAYMENTS_IPN_SECRET: '' }, 'API key or IPN secret is missing'],

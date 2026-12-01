@@ -3,7 +3,7 @@ info:
   title: Ksapi API
   version: 0.1.0
   description: |
-    Store API and inference gateway for prepaid API keys. The selected package amount becomes the key's USDT balance. Pay in RUB through YooKassa or in USDT on TON through NOWPayments.
+    Store API and inference gateway for prepaid API keys. The selected package amount becomes the key's USDT balance. Pay in RUB through Robokassa or in USDT on TON through NOWPayments.
     OpenAI-compatible, Anthropic Messages, and Gemini requests draw from this shared balance.
     The gateway does not store prompt or response bodies and accepts stateless requests.
 servers:
@@ -90,10 +90,10 @@ paths:
                   paymentCurrencies:
                     type: array
                     items: { enum: [USDT, RUB] }
-                    description: Enabled checkout currencies. The initial production release enables USDT only.
+                    description: Enabled checkout currencies; a method also needs complete provider credentials.
                   paymentMethods:
                     type: array
-                    items: { enum: [yookassa, nowpayments, ton, mock] }
+                    items: { enum: [robokassa, nowpayments, ton, mock] }
   /api/auth/register:
     post:
       tags: [Authentication]
@@ -193,7 +193,11 @@ paths:
                     items: { enum: [USDT, RUB] }
                   paymentMethods:
                     type: array
-                    items: { enum: [yookassa, nowpayments, ton, mock] }
+                    items: { enum: [robokassa, nowpayments, ton, mock] }
+                  testPaymentMethods:
+                    type: array
+                    items: { enum: [mock, robokassa] }
+                    description: Methods currently issuing test keys; test funds cannot top up live keys.
                   cryptoCurrency:
                     type: [string, 'null']
                     description: USDT when crypto checkout is enabled.
@@ -278,7 +282,7 @@ paths:
       summary: Create a one-time checkout for a new key or an existing key top-up
       description: >-
         Omit topUpKeyId to buy a new API key. Include the ID of an owned, eligible key
-        to add the selected USDT amount to its balance after payment confirmation. YooKassa charges RUB at a locked exchange rate; NOWPayments charges USDT on TON. Key IDs
+        to add the selected USDT amount to its balance after payment confirmation. Robokassa charges RUB at a locked exchange rate; NOWPayments charges USDT on TON. Key IDs
         are available from GET /api/keys. The key secret and existing usage stay attached to the same key.
       operationId: createOrder
       security: [{ sessionCookie: [] }]
@@ -291,11 +295,11 @@ paths:
               required: [productId, paymentProvider]
               properties:
                 productId: { type: string, format: uuid }
-                paymentProvider: { enum: [yookassa, nowpayments, ton, mock] }
+                paymentProvider: { enum: [robokassa, nowpayments, ton, mock] }
                 paymentCurrency:
                   type: string
                   enum: [RUB, USDT]
-                  description: Payment currency. YooKassa supports RUB, NOWPayments supports USDT, and local mock payments support both. If omitted, defaults to RUB for YooKassa and USDT otherwise. The server locks the RUB exchange rate when creating the invoice; the key balance is always credited in USDT.
+                  description: Payment currency. Robokassa supports RUB, NOWPayments supports USDT, and local mock payments support both. If omitted, defaults to RUB for Robokassa and USDT otherwise. The server locks the RUB exchange rate when creating the invoice; the key balance is always credited in USDT.
                 topUpKeyId: { type: string, format: uuid }
       responses:
         '201':
@@ -916,32 +920,52 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
-  /api/webhooks/yookassa:
+  /api/webhooks/robokassa:
     post:
       tags: [Store]
-      operationId: confirmYooKassaPayment
-      summary: Reconcile a YooKassa payment notification against the authenticated provider API
+      operationId: confirmRobokassaPayment
+      summary: Confirm a signed Robokassa ResultURL notification
+      description: >-
+        Configure this URL as ResultURL with POST in the merchant account.
+        SignatureValue uses the configured hash (SHA256 by default) over the exact
+        OutSum string, InvId, Password 2, and alphabetically sorted Shp_* parameters.
+        The saved invoice, RUB amount, order, merchant and test mode must match.
+        Duplicate confirmations return the same plain-text ACK without crediting again.
+        Browser SuccessURL/FailURL redirects never confirm a payment.
       security: []
       requestBody:
         required: true
         content:
-          application/json:
+          application/x-www-form-urlencoded:
             schema:
-              type: object
-              required: [type, event, object]
-              properties:
-                type: { const: notification }
-                event: { type: string, example: payment.succeeded }
-                object:
-                  type: object
-                  required: [id]
-                  properties:
-                    id: { type: string, format: uuid }
+              $ref: '#/components/schemas/RobokassaResult'
       responses:
-        '200': { description: Payment verified or notification ignored; repeats are idempotent. }
-        '400': { description: Invalid notification or payment does not match the saved order. }
-        '502': { description: Provider unavailable or returned invalid payment data; retry delivery. }
-        '503': { description: Payment API unavailable or checkout not saved yet; retry delivery. }
+        '200':
+          description: Verified payment durably recorded; fulfillment may be retried by the worker.
+          content:
+            text/plain:
+              schema: { type: string, example: OK12345 }
+        '400': { description: Invalid signature, malformed fields or order mismatch. }
+        '503': { description: Payment configuration or database unavailable; retry delivery. }
+    get:
+      tags: [Store]
+      operationId: confirmRobokassaPaymentByGet
+      summary: Alternative GET delivery of the same signed ResultURL notification
+      security: []
+      parameters:
+        - { in: query, name: OutSum, required: true, schema: { type: string, example: '100.000000' } }
+        - { in: query, name: InvId, required: true, schema: { type: string, pattern: '^[1-9][0-9]{0,18}$' } }
+        - { in: query, name: SignatureValue, required: true, schema: { type: string } }
+        - { in: query, name: Shp_order, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: Shp_test, required: true, schema: { type: string, enum: ['0', '1'] } }
+      responses:
+        '200':
+          description: Same idempotent ACK as POST; additional Shp_* parameters must also be signed.
+          content:
+            text/plain:
+              schema: { type: string, example: OK12345 }
+        '400': { description: Invalid confirmation. }
+        '503': { description: Configuration or database unavailable; retry delivery. }
   /api/orders/{id}/payment-claim:
     post:
       tags: [Store]
@@ -1313,6 +1337,15 @@ components:
         text/event-stream:
           schema: { type: string }
   schemas:
+    RobokassaResult:
+      type: object
+      required: [OutSum, InvId, SignatureValue, Shp_order, Shp_test]
+      properties:
+        OutSum: { type: string, pattern: '^[0-9]+(\.[0-9]{1,6})?$', example: '100.000000' }
+        InvId: { type: string, pattern: '^[1-9][0-9]{0,18}$', description: Positive signed 64-bit invoice number stored before checkout. }
+        SignatureValue: { type: string, description: Hex hash using Password 2 and the merchant hash algorithm. }
+        Shp_order: { type: string, format: uuid }
+        Shp_test: { type: string, enum: ['0', '1'] }
     VideoCreate:
       type: object
       required: [model, prompt, seconds]
@@ -1521,7 +1554,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         status: { enum: [PENDING, PAID, FULFILLED, FAILED, EXPIRED, REFUNDED] }
-        paymentProvider: { enum: [yookassa, nowpayments, ton, mock, stripe], description: Stripe is supported only for historical orders. }
+        paymentProvider: { enum: [robokassa, nowpayments, ton, mock, stripe, yookassa], description: Stripe and YooKassa are supported only as historical order records; new checkout uses Robokassa, TON or NOWPayments. }
         amount: { type: string, description: Amount charged in the payment currency. }
         currency: { type: string, description: RUB or USDT for new orders; original currency for historical orders. }
         creditAmount: { type: string, description: USDT credited exactly once after payment confirmation. }
@@ -1536,7 +1569,7 @@ components:
             payAmount: { type: [string, number] }
             payAddress: { type: string }
             payinExtraId: { type: [string, 'null'] }
-            testPayment: { type: boolean, description: YooKassa test-mode payment. }
+            testPayment: { type: boolean, description: Test-mode payment; never usable for production inference. }
         checkoutUrl: { type: [string, 'null'], format: uri }
         reservedUntil: { type: string, format: date-time }
         topUpKeyId: { type: [string, 'null'], format: uuid }

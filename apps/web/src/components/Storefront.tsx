@@ -115,7 +115,7 @@ export function Storefront() {
           ? <div className="store-notice" role="status"><span>{ru ? 'Не удалось загрузить пакеты.' : 'Could not load packages.'}</span><button type="button" className="button small ghost" onClick={() => void catalog.reload()}>{ru ? 'Повторить' : 'Retry'}</button></div>
           : products.length > 0 ? <>
             <div className="store-packages">{products.map((product) => <PackageCard key={product.id} product={product} rates={rates} loadingRates={exchange.loading}/>)}</div>
-            <p className="store-price-note">{ru ? 'Баланс, цены и списания — в USDT. Оплата — USDT в сети TON. После подтверждения перевода ключ выдаётся автоматически.' : 'Prices, balances and usage are in USDT. Pay with USDT on TON. Your key is issued automatically after the transfer is confirmed.'}</p>
+            <p className="store-price-note">{ru ? 'Баланс, цены и списания — в USDT. При покупке показаны доступные способы: СБП в рублях или USDT в сети TON. После подтверждения оплаты ключ выдаётся автоматически.' : 'Prices, balances and usage are in USDT. Checkout shows available methods: SBP in RUB or USDT on TON. Your key is issued automatically after payment is confirmed.'}</p>
           </> : <p className="store-muted">{ru ? 'Пакеты пока не опубликованы.' : 'Packages have not been published yet.'}</p>}
       </section>
 

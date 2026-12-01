@@ -94,7 +94,7 @@ export async function resolveKey(db: postgres.Sql | postgres.TransactionSql, has
   `;
   if (!key) throw new AppError(401, 'INVALID_API_KEY', 'Invalid API key');
   if (key.testPayment && (config.NODE_ENV === 'production'
-    || (key.paymentProvider === 'mock' ? !config.ALLOW_MOCK_PAYMENTS : !config.YOOKASSA_TEST_MODE))) {
+    || (key.paymentProvider === 'mock' ? !config.ALLOW_MOCK_PAYMENTS : !(key.paymentProvider === 'robokassa' && config.ROBOKASSA_TEST_MODE)))) {
     throw new AppError(403, 'TEST_KEY_DISABLED', 'Test payment keys are not enabled in this environment');
   }
   if (key.userStatus !== 'ACTIVE') throw new AppError(403, 'USER_INACTIVE', 'This account is suspended');

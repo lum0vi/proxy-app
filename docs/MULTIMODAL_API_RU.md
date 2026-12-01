@@ -64,7 +64,7 @@ JSON generation; JSON с HTTPS/data-URI изображениями или multip
 
 Стандартные пакеты при наценке ×2,5 стоят **1,25 / 2,50 / 6,25 / 25 / 62,50 USDT**. Они подходят для нового ключа и пополнения действующего. Ставки для новых ключей одинаковы для всех пакетов. Количество одновременных запросов зависит от пакета.
 
-Рублёвый эквивалент загружается по курсу USDT/RUB из CoinGecko, отображается с временем обновления даже при оплате только в USDT. Можно задать `USDT_RUB_RATE` вручную. Курс не зашит в интерфейс. Для настоящей оплаты рублями настройте `YOOKASSA_SHOP_ID`, `YOOKASSA_SECRET_KEY`, добавьте `yookassa` в `PAYMENT_METHODS` и `RUB` в `PAYMENT_CURRENCIES`; сумма и курс сохраняются при создании счёта, баланс зачисляется в USDT.
+Рублёвый эквивалент загружается по курсу USDT/RUB из CoinGecko, отображается с временем обновления даже при оплате только в USDT. Можно задать `USDT_RUB_RATE` вручную. Курс не зашит в интерфейс. Для настоящей оплаты рублями настройте `ROBOKASSA_MERCHANT_LOGIN`, `ROBOKASSA_PASSWORD_1`, `ROBOKASSA_PASSWORD_2`, добавьте `robokassa` в `PAYMENT_METHODS` и `RUB` в `PAYMENT_CURRENCIES`; сумма и курс сохраняются при создании счёта, баланс зачисляется в USDT.
 
 ## Проверка и границы доказательств
 
@@ -73,3 +73,5 @@ JSON generation; JSON с HTTPS/data-URI изображениями или multip
 Контракты сверены 25.11.2026: [Nodule API setup](https://nodule-provider.store/setup), [Anthropic API](https://platform.claude.com/docs/en/api/overview), [Gemini token counting](https://aistudio.google.com/api-reference/tokens/count-tokens), [xAI Chat Completions](https://docs.x.ai/developers/rest-api-reference/inference/chat-completions). Историческая схема OpenAI Videos использована только как форма совместимости; доступность конкретных видео-моделей определяется фактическим поставщиком.
 
 Это подтверждает работу нашего кода с описанными контрактами, но не доступность реальных платных моделей. Перед включением каждого канала нужна проверка небольшого настоящего запроса и закупочного списания у выбранного поставщика. Postman CLI на этой машине завершился ошибкой macOS Keychain (`SecItemCopyMatching -50`); использованы повторяемые HTTP-интеграционные тесты в репозитории, удалённые коллекции/моки не публиковались.
+
+Настройка СБП и уведомлений Robokassa: [инструкция](ROBOKASSA_RU.md).
