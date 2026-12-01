@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowRight, BarChart3, ChevronDown, Clock3, Code2, SquareTerminal, KeyRound, Terminal, Zap } from 'lucide-react';
+import { ArrowRight, BarChart3, ChevronDown, Clock3, Code2, SquareTerminal, KeyRound, Terminal, Zap } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -76,7 +76,7 @@ export function Storefront() {
           <h1>{copy.headline}{' '}<span>{copy.accent}</span></h1>
           <p>{copy.description}</p>
           <div className="store-actions">
-            <Link className="button large" to="/#pricing">{copy.choose}<ArrowDown size={18}/></Link>
+            <Link className="button large" to="/#pricing">{copy.choose}<ArrowRight size={24} aria-hidden="true"/></Link>
             <Link className="button large ghost" to="/setup"><Code2 size={18}/>{copy.setup}</Link>
           </div>
           <div className="store-hero-benefits"><span><KeyRound size={16}/>{ru ? 'Разовая оплата' : 'One-time purchase'}</span><span><BarChart3 size={16}/>{ru ? 'Учёт по запросам' : 'Per-request usage'}</span></div>
@@ -104,7 +104,7 @@ export function Storefront() {
               <h4>{ru ? 'Как начать' : 'Getting started'}</h4>
               <ol>{steps.map(step => <li key={step}>{step}</li>)}</ol>
             </div>
-            <Link className="button wide" to={to}>{action}<ArrowRight size={16}/></Link>
+            <Link className="button wide ghost" to={to}>{action}<ArrowRight size={16}/></Link>
           </article>
         ))}</div>
       </section>
