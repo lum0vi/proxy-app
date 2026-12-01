@@ -33,6 +33,7 @@
 .public-header .brand-mark { border-radius: 8px; }
 .public-footer { flex-wrap: wrap; padding-block: 26px; }
 .public-footer > div { flex-wrap: wrap; row-gap: 12px; }
+.public-footer-owner { width: 100%; font-size: 11px; }
 .store-hero {
   --hero-accent: var(--primary-strong);
   --hero-tint: color-mix(in srgb, var(--hero-accent) 12%, var(--bg));

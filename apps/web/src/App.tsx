@@ -104,6 +104,7 @@ function PublicFooter() {
     <Brand />
     <p>© {new Date().getFullYear()} Ksapi</p>
     <div><Link to="/docs">{t('docs')}</Link><a href="/openapi.yaml" target="_blank" rel="noreferrer">OpenAPI</a><a href="/health/serving" target="_blank" rel="noreferrer">{locale === 'ru' ? 'Статус API' : 'API status'}</a><Link to="/#faq">FAQ</Link><a href={supportTelegram.href} target="_blank" rel="noopener noreferrer">{locale === 'ru' ? 'Поддержка' : 'Support'} · {supportTelegram.handle}</a></div>
+    <small className="public-footer-owner" lang="ru">самозанятый Колесников Иван Дмитриевич ИНН: 772609381173</small>
   </footer>;
 }
 
