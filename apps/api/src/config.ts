@@ -56,6 +56,7 @@ const envSchema = z.object({
   VIDEO_JOB_TIMEOUT_MS: z.coerce.number().int().min(60_000).max(604_800_000).default(86_400_000),
   PROXY_ASSUMED_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(1).max(1_000_000).default(128_000),
   PROXY_UNCONFIRMED_COOLDOWN_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(60_000),
+  PROXY_CONCURRENCY_WAIT_MS: z.coerce.number().int().min(0).max(60_000).default(10_000),
   FORCE_STREAM_USAGE: booleanString(true),
   AFFINITY_TTL_HOURS: z.coerce.number().int().positive().default(24),
   PROXY_ALLOWED_PATHS: z.string().default('/v1/models,/v1/responses,/v1/responses/compact,/v1/chat/completions,/v1/images/generations,/v1/images/edits,/v1/videos,/v1/messages,/v1/messages/count_tokens,/v1beta/models,/v1beta/generateContent,/v1beta/streamGenerateContent,/v1beta/countTokens'),

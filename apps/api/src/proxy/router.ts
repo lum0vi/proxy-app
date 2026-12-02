@@ -9,7 +9,8 @@ import { enabledEndpoint, nativeHeaders, prepareInference, upstreamHeaders } fro
 import type { Protocol } from './protocols.js';
 import { PublicEventStream } from './public-stream.js';
 import { StreamUsageTracker, extractUsage } from './usage.js';
-import { acquireLease, emptyUsage, finalizeUsage, keyHash, resolveKey, unavailable, type CredentialContext } from './accounting.js';
+import { emptyUsage, finalizeUsage, keyHash, resolveKey, unavailable, type CredentialContext, type LeaseContext } from './accounting.js';
+import { acquireLeaseWithWait } from './admission.js';
 import { prepareMedia } from './media.js';
 import { videoRoutes } from './videos.js';
 
@@ -102,7 +103,18 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
 
     const key = await resolveKey(sql, hash);
     const body = endpoint.startsWith('/v1/images/') ? await prepareMedia(request) : prepareInference(request, endpoint, key.id);
-    const lease = await acquireLease(hash, endpoint, body);
+    let clientClosed = false;
+    const disconnect = new AbortController();
+    const close = () => { clientClosed = true; disconnect.abort(); };
+    reply.raw.once('close', close);
+    if (reply.raw.destroyed) close();
+    let lease: LeaseContext;
+    try { lease = await acquireLeaseWithWait(hash, endpoint, body, disconnect.signal); }
+    catch (error) {
+      reply.raw.off('close', close);
+      if (clientClosed) return;
+      throw error;
+    }
     const { credential } = lease;
     const provider = credential.providerSlug;
     const started = performance.now();
@@ -111,16 +123,11 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
     let bytesSeen = false;
     let tracker: StreamUsageTracker | undefined;
     let finalized = false;
-    let clientClosed = false;
     let streamOpened = false;
     let shouldDegrade: string | undefined;
     let upstreamAttempted = false;
     const timeout = AbortSignal.timeout(config.UPSTREAM_REQUEST_TIMEOUT_MS);
-    const disconnect = new AbortController();
     const signal = AbortSignal.any([timeout, disconnect.signal]);
-    const close = () => { clientClosed = true; disconnect.abort(); };
-    reply.raw.once('close', close);
-    if (reply.raw.destroyed) close();
     activeProxyRequests.inc({ provider });
 
     const finalize = async (result: Parameters<typeof finalizeUsage>[2]) => {
@@ -128,10 +135,11 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
       finalized = true;
     };
     try {
+      signal.throwIfAborted();
       const upstreamSecret = decryptSecret(credential.encryptedKey);
-      upstreamAttempted = true;
       const headers = nativeHeaders(upstreamHeaders(request, lease.key.id, upstreamSecret, lease.requestId), request, endpoint, upstreamSecret);
       headers.set('content-type', body.contentType);
+      upstreamAttempted = true;
       const response = await fetch(`${credential.baseUrl.replace(/\/+$/, '')}${body.upstreamPath}`, {
         method: 'POST', headers,
         body: new Uint8Array(body.buffer), redirect: 'manual', signal,

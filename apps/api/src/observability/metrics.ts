@@ -43,6 +43,12 @@ export const proxyDuration = new Histogram({
   registers: [metricsRegistry],
 });
 
+export const queuedProxyRequests = new Gauge({
+  name: 'proxiapp_proxy_queued_requests',
+  help: 'Requests waiting for a concurrency slot in this API process',
+  registers: [metricsRegistry],
+});
+
 export const upstreamTimeToFirstByte = new Histogram({
   name: 'proxiapp_upstream_first_body_byte_seconds',
   help: 'Time from upstream request start to first response body byte',

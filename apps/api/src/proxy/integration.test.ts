@@ -200,6 +200,9 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
   }, 30_000);
 
   afterAll(async () => {
+    // fetch can preconnect a replacement TCP socket after an aborted stream.
+    // No requests remain; close fixture sockets so that shutdown cannot hang.
+    app?.server.closeAllConnections(); upstream?.server.closeAllConnections();
     if (app) await app.close();
     if (upstream) await upstream.close();
     if (credentialId) {

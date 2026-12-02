@@ -39,6 +39,7 @@ export default defineConfig({
       ADMIN_EMAIL: 'admin@example.test',
       ADMIN_PASSWORD: 'TestAdminPassword123!',
       LOG_LEVEL: 'silent',
+      PROXY_CONCURRENCY_WAIT_MS: '0',
       CE_AUTO_PROVISION_KEYS: 'false',
       CE_KEY_SYNC_ENABLED: 'true',
       CE_BALANCE_MONITOR_ENABLED: 'true',

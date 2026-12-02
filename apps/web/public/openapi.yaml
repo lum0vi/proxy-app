@@ -6,6 +6,9 @@ info:
     Store API and inference gateway for prepaid API keys. The selected package amount becomes the key's USDT balance. Pay in RUB through Robokassa or in USDT on TON through NOWPayments.
     OpenAI-compatible, Anthropic Messages, and Gemini requests draw from this shared balance.
     The gateway does not store prompt or response bodies and accepts stateless requests.
+    Synchronous inference briefly waits for a concurrency slot (10 seconds by default).
+    Waiting requests do not reserve balance or call the provider; disconnecting cancels waiting.
+    Interrupted requests release execution capacity after settlement while an unconfirmed spending hold may remain.
 servers:
   - url: http://localhost:8080
     description: Local Colima/Docker Compose
@@ -693,7 +696,17 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/OpenAIProxyResponse' }
         '402': { $ref: '#/components/responses/OpenAIError' }
-        '429': { $ref: '#/components/responses/OpenAIError' }
+        '429':
+          description: >-
+            KEY_CONCURRENCY_LIMIT or UPSTREAM_BUSY after bounded waiting or when the queue is full.
+            MODEL_BUSY means the provider itself returned 429. Provider inference is not automatically replayed.
+          headers:
+            Retry-After:
+              description: Provider retry delay when supplied; otherwise 1 second.
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
         '502': { $ref: '#/components/responses/OpenAIError' }
         '503': { $ref: '#/components/responses/OpenAIError' }
   /v1/responses/compact:

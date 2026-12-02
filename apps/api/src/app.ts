@@ -56,6 +56,7 @@ export async function buildApp(): Promise<FastifyInstance> {
         ?? { error: { code: 'VALIDATION_ERROR', message: 'Invalid request', details: error.issues } });
     }
     if (error instanceof AppError) {
+      if (error.statusCode === 429 && !reply.hasHeader('retry-after')) reply.header('retry-after', '1');
       const type = error.statusCode === 429 ? 'rate_limit_error'
         : error.statusCode === 401 ? 'authentication_error' : error.statusCode >= 500 ? 'upstream_error' : 'invalid_request_error';
       return reply.code(error.statusCode).send(nativeError(request.url, error.statusCode, error.code, error.message) ?? { error: { code: error.code, message: error.message,

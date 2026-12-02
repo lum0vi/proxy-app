@@ -193,8 +193,8 @@ export async function acquireLease(hash: string, endpoint: string, requestBody: 
           const customerEstimate = retailUsageCost(estimatedCost, multiplier);
           const credential = await activeCredential(attempt, key, rate, model, estimate.toFixed(8));
           const [leases] = await attempt<{ keyCount: number; credentialCount: number; keyReserved: string; credentialReserved: string }[]>`
-            SELECT count(*) FILTER (WHERE api_key_id = ${key.id})::int AS key_count,
-              count(*) FILTER (WHERE upstream_credential_id = ${credential.id})::int AS credential_count,
+            SELECT count(*) FILTER (WHERE api_key_id = ${key.id} AND in_flight)::int AS key_count,
+              count(*) FILTER (WHERE upstream_credential_id = ${credential.id} AND in_flight)::int AS credential_count,
               COALESCE(sum(retail_reserved_cost) FILTER (WHERE api_key_id = ${key.id}), 0)::text AS key_reserved,
               COALESCE(sum(reserved_cost) FILTER (WHERE upstream_credential_id = ${credential.id}), 0)::text AS credential_reserved
             FROM request_leases WHERE expires_at > now() AND (api_key_id = ${key.id} OR upstream_credential_id = ${credential.id})
@@ -261,7 +261,9 @@ export async function finalizeUsage(lease: LeaseContext, model: string, result: 
         error_code = ${errorCode ?? (accounting.estimated ? 'ESTIMATED_USAGE' : null)}, completed_at = now()
       WHERE request_id = ${lease.requestId} AND status = 'STARTED' RETURNING id
     `;
-    if (updated.length && (cost.gt(0) || charge.gt(0))) {
+    // A replay must neither charge twice nor release/extend an existing hold.
+    if (!updated.length) return false;
+    if (cost.gt(0) || charge.gt(0)) {
       await transaction`
         UPDATE api_keys SET credits_used = credits_used + ${charge.toFixed(8)}, last_used_at = now(),
           status = CASE WHEN status = 'ACTIVE' AND credits_used + ${charge.toFixed(8)} >= credits_total THEN 'EXHAUSTED' ELSE status END,
@@ -274,10 +276,11 @@ export async function finalizeUsage(lease: LeaseContext, model: string, result: 
           last_used_at = now(), updated_at = now() WHERE id = ${lease.credential.id}
       `;
     }
-    if (updated.length && errorCode?.includes('UNCONFIRMED')) {
-      // Keep the reservation briefly after an unconfirmed request. A client cannot
-      // continuously cancel streams and immediately reuse the same reserved balance.
-      await transaction`UPDATE request_leases SET expires_at = ${new Date(Date.now() + config.PROXY_UNCONFIRMED_COOLDOWN_MS)}
+    if (errorCode?.includes('UNCONFIRMED')) {
+      // The HTTP request has ended, but its final bill is unknown. Release its
+      // execution slot while keeping money reserved against repeated cancellations.
+      await transaction`UPDATE request_leases SET in_flight = false,
+        expires_at = ${new Date(Date.now() + config.PROXY_UNCONFIRMED_COOLDOWN_MS)}
         WHERE id = ${lease.id}`;
     } else await transaction`DELETE FROM request_leases WHERE id = ${lease.id}`;
     return updated.length > 0;
