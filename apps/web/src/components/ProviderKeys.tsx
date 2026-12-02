@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { usePreferences } from '../lib/preferences';
 import { money } from '../lib/store';
 import { useRemote } from '../lib/useRemote';
+import { AdminTrialKeyForm } from './AdminTrialKeyForm';
 
 interface ProviderKey {
   externalId: string; name: string; keyHint: string; groupId: string | null; groupName: string | null;
@@ -73,12 +74,12 @@ export function ProviderKeys() {
 
 interface UserKey {
   id: string; label: string; keyHint: string; status: string; active: boolean; creditsTotal: string; creditsUsed: string;
-  remainingUsdt: string; expiresAt: string | null;
+  remainingUsdt: string; expiresAt: string | null; trialKey: boolean;
   upstreams: { id: string; label: string; keyHint: string; status: string; providerName: string;
     localRemainingUsd: string | null; externalId: string | null; remoteStatus: string | null; remotePresent: boolean | null;
     remoteQuotaUsd: string | null; remoteRemainingUsd: string | null; remoteStale: boolean; remoteCheckedAt: string | null; sharedKeyCount: number }[];
 }
-interface UserKeys { user: { id: string; email: string; name: string | null }; keys: UserKey[]; total: number; pageSize: number }
+interface UserKeys { user: { id: string; email: string; name: string | null; status: string }; keys: UserKey[]; total: number; pageSize: number }
 
 export function AdminUserKeys() {
   const { id } = useParams();
@@ -86,8 +87,19 @@ export function AdminUserKeys() {
   const [activeOnly, setActiveOnly] = useState(true), [page, setPage] = useState(1);
   const remote = useRemote(() => api<UserKeys>(`/api/admin/users/${id}/keys?activeOnly=${activeOnly}&page=${page}`), [id, activeOnly, page]);
   const data = remote.data?.user.id === id ? remote.data : null;
+  const [revoking, setRevoking] = useState<string | null>(null), [actionError, setActionError] = useState('');
+  async function revoke(keyId: string) {
+    if (revoking) return;
+    setRevoking(keyId); setActionError('');
+    try { await api(`/api/admin/users/${id}/trial-keys/${keyId}/revoke`, { method: 'POST' }); await remote.reload(); }
+    catch (cause) { setActionError(cause instanceof Error ? cause.message : String(cause)); }
+    finally { setRevoking(null); }
+  }
   return <>
     <div className="page-title"><div><p>{data?.user.email}</p><h1>{ru ? 'Ключи пользователя' : 'User keys'}</h1></div><Link className="button ghost" to="/admin/users">{ru ? 'Пользователи' : 'Users'}</Link></div>
+    {data?.user.status === 'ACTIVE' && <AdminTrialKeyForm key={id} userId={data.user.id} onCreated={async () => { setPage(1); await remote.reload(); }}/>}
+    {data?.user.status === 'SUSPENDED' && <p className="form-hint">{ru ? 'Чтобы выдать пробный ключ, сначала разблокируйте пользователя.' : 'Activate this user before issuing a trial key.'}</p>}
+    {actionError && <p className="form-error" role="alert">{actionError}</p>}
     <section className="panel">
       <div className="panel-head"><label className="inventory-filter"><input type="checkbox" checked={activeOnly} onChange={event => { setActiveOnly(event.target.checked); setPage(1); }}/>{ru ? 'Только активные с остатком' : 'Only active keys with a balance'}</label>
         <button className="button ghost small" disabled={remote.loading} onClick={() => void remote.reload()}><RefreshCw size={15}/>{ru ? 'Обновить' : 'Refresh'}</button></div>
@@ -96,7 +108,10 @@ export function AdminUserKeys() {
       <div className="table-scroll"><table><thead><tr>{(ru ? ['Ключ', 'Статус', 'Зачислено', 'Потрачено', 'Осталось', 'Ключи провайдера']
         : ['Key', 'Status', 'Credited', 'Used', 'Remaining', 'Provider keys']).map(label => <th key={label}>{label}</th>)}</tr></thead>
         <tbody>{data?.keys.map(key => <tr key={key.id}>
-          <td><b>{key.label}</b><small className="catalog-status"><code>{key.keyHint}</code></small>{key.expiresAt && <small>{new Date(key.expiresAt).toLocaleString(locale)}</small>}</td>
+          <td><b>{key.label}</b><small className="catalog-status"><code>{key.keyHint}</code></small>{key.expiresAt && <small>{new Date(key.expiresAt).toLocaleString(locale)}</small>}
+            {key.trialKey && <small className="catalog-status">{ru ? 'Бесплатный пробный ключ' : 'Free trial key'}</small>}
+            {key.trialKey && key.status !== 'REVOKED' && <button className="text-button" disabled={!!revoking} onClick={() => void revoke(key.id)}>{ru ? 'Отозвать пробный ключ' : 'Revoke trial key'}</button>}
+          </td>
           <td><span className={`status-pill ${key.active ? 'active' : 'disabled'}`}><i/>{key.status}</span></td>
           <td>{money(key.creditsTotal, locale)}</td><td>{money(key.creditsUsed, locale, 'USDT', 8)}</td><td>{money(key.remainingUsdt, locale, 'USDT', 8)}</td>
           <td>{key.upstreams.map(upstream => <div className="provider-key-customer" key={upstream.id}>

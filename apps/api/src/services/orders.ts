@@ -56,7 +56,7 @@ async function lockTopUpKey(transaction: postgres.TransactionSql, keyId: string,
     upstreamCredentialId: string;
     poolId: string;
     label: string;
-    paymentProvider: PaymentProviderName;
+    paymentProvider: PaymentProviderName | 'admin_grant';
     testPayment: boolean;
     creditsTotal: string;
     creditsUsed: string;
@@ -76,7 +76,7 @@ async function lockTopUpKey(transaction: postgres.TransactionSql, keyId: string,
     || (owned.paymentProvider === 'mock' ? !config.ALLOW_MOCK_PAYMENTS : !(owned.paymentProvider === 'robokassa' && config.ROBOKASSA_TEST_MODE)))) {
     throw new AppError(409, 'KEY_TOP_UP_UNAVAILABLE', 'Test payment keys cannot be topped up in this environment');
   }
-  if (owned.expiresAt !== null || !['ACTIVE', 'EXHAUSTED'].includes(owned.status)) {
+  if (owned.paymentProvider === 'admin_grant' || owned.expiresAt !== null || !['ACTIVE', 'EXHAUSTED'].includes(owned.status)) {
     throw new AppError(409, 'KEY_TOP_UP_UNAVAILABLE', 'This key cannot be topped up');
   }
   return owned;

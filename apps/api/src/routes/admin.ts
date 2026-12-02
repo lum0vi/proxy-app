@@ -15,6 +15,7 @@ import { providerBalanceStatus } from '../services/provider-balances.js';
 import { listProviderKeys, listUserKeys, requestProviderKeyRefresh } from '../services/provider-keys.js';
 import type { AuthenticatedRequest } from '../types.js';
 import { inspectTonTransaction, reviewTonPayment, tonPaymentOverview } from '../services/ton-payments.js';
+import { createTrialKey, revokeTrialKey, trialKeySchema } from '../services/trial-keys.js';
 
 const poolSchema = z.object({
   name: z.string().trim().min(2).max(100),
@@ -118,6 +119,18 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     return assertFound(await listUserKeys(id, keyListQuery.parse(request.query)), 'USER_NOT_FOUND', 'User not found');
   });
 
+  app.post('/api/admin/users/:id/trial-keys', async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const result = await createTrialKey({ userId: id, actorId: (request as AuthenticatedRequest).authUser.id, ip: request.ip }, trialKeySchema.parse(request.body));
+    return reply.header('cache-control', 'private, no-store').code(result.created ? 201 : 200).send(result);
+  });
+
+  app.post('/api/admin/users/:id/trial-keys/:keyId/revoke', async (request, reply) => {
+    const { id, keyId } = z.object({ id: z.string().uuid(), keyId: z.string().uuid() }).parse(request.params);
+    await revokeTrialKey({ userId: id, actorId: (request as AuthenticatedRequest).authUser.id, ip: request.ip }, keyId);
+    return reply.code(204).send();
+  });
+
   app.get('/api/admin/provider-balances', async () => ({
     monitoring: { ceEnabled: config.ceBalanceMonitorEnabled, intervalMs: config.PROVIDER_BALANCE_CHECK_INTERVAL_MS,
       smtpConfigured: Boolean(config.SMTP_HOST), lowThresholdUsd: config.PROVIDER_BALANCE_LOW_USD },
@@ -131,11 +144,13 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         (SELECT count(*)::int FROM api_keys WHERE status = 'ACTIVE') AS active_keys,
         (SELECT count(*)::int FROM upstream_credentials WHERE status IN ('ACTIVE', 'DEGRADED')) AS upstream_keys,
         (SELECT COALESCE(sum(COALESCE(credit_amount, amount)), 0)::text FROM orders WHERE status IN ('PAID', 'FULFILLED')
-          AND payment_provider <> 'mock' AND COALESCE(metadata->>'testPayment', 'false') <> 'true') AS gross_revenue,
+          AND payment_provider NOT IN ('mock', 'admin_grant') AND COALESCE(metadata->>'testPayment', 'false') <> 'true') AS gross_revenue,
         (SELECT COALESCE(sum(ur.cost), 0)::text FROM usage_records ur JOIN api_keys ak ON ak.id = ur.api_key_id
           JOIN orders o ON o.id = ak.order_id WHERE o.payment_provider <> 'mock' AND COALESCE(o.metadata->>'testPayment', 'false') <> 'true') AS wholesale_cost,
         (SELECT COALESCE(sum(ur.retail_cost), 0)::text FROM usage_records ur JOIN api_keys ak ON ak.id = ur.api_key_id
-          JOIN orders o ON o.id = ak.order_id WHERE o.payment_provider <> 'mock' AND COALESCE(o.metadata->>'testPayment', 'false') <> 'true') AS usage_revenue,
+          JOIN orders o ON o.id = ak.order_id WHERE o.payment_provider NOT IN ('mock', 'admin_grant') AND COALESCE(o.metadata->>'testPayment', 'false') <> 'true') AS usage_revenue,
+        (SELECT COALESCE(sum(ur.cost), 0)::text FROM usage_records ur JOIN api_keys ak ON ak.id = ur.api_key_id
+          JOIN orders o ON o.id = ak.order_id WHERE o.payment_provider = 'admin_grant') AS trial_wholesale_cost,
         (SELECT count(*)::int FROM usage_records WHERE error_code LIKE '%UNCONFIRMED%' OR status = 'STARTED') AS unsettled_usage,
         (SELECT count(*)::int FROM orders WHERE status = 'PENDING') AS pending_orders,
         (SELECT count(*)::int FROM orders WHERE status = 'PAID') AS paid_orders
@@ -421,7 +436,8 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         u.created_at,
         (SELECT count(*)::int FROM api_keys ak WHERE ak.user_id = u.id) AS key_count,
         (SELECT COALESCE(sum(o.credit_amount), 0)::text FROM orders o
-          WHERE o.user_id = u.id AND o.status = 'FULFILLED') AS spent
+          WHERE o.user_id = u.id AND o.status = 'FULFILLED' AND o.payment_provider NOT IN ('mock', 'admin_grant')
+            AND COALESCE(o.metadata->>'testPayment', 'false') <> 'true') AS spent
       FROM users u
       ORDER BY u.created_at DESC LIMIT 500
     `;

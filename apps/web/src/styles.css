@@ -203,3 +203,5 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .admin-table-editor .field, .admin-table-editor .form-error, .admin-table-editor .form-hint { margin: 0; }
 .admin-wide-field { grid-column: 1 / -1; }
 @media (max-width: 1050px) { .admin-form-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.trial-key-panel{margin-bottom:24px}.trial-key-panel h2{display:flex;align-items:center;gap:8px}.trial-key-panel .form-hint{max-width:900px;line-height:1.6}.trial-key-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;border:0;padding:0;margin:20px 0}.trial-key-fields .field{margin:0;min-width:0}.trial-key-fields select{width:100%}.trial-key-panel .secret-banner code{overflow-wrap:anywhere;white-space:normal}@media(max-width:640px){.trial-key-fields{grid-template-columns:1fr}.trial-key-panel .secret-banner{flex-wrap:wrap}}

@@ -93,13 +93,14 @@ export async function listProviderKeys(options: { activeOnly: boolean; page: num
 }
 
 export async function listUserKeys(userId: string, options: { activeOnly: boolean; page: number; pageSize: number }) {
-  const [user] = await sql<{ id: string; email: string; name: string | null }[]>`SELECT id, email::text, name FROM users WHERE id = ${userId}`;
+  const [user] = await sql<{ id: string; email: string; name: string | null; status: string }[]>`SELECT id, email::text, name, status FROM users WHERE id = ${userId}`;
   if (!user) return null;
   const active = sql`ak.status = 'ACTIVE' AND ak.credits_used < ak.credits_total AND (ak.expires_at IS NULL OR ak.expires_at > now())`;
   const filter = sql`ak.user_id = ${userId} AND (${!options.activeOnly} OR (${active}))`;
   const [count] = await sql<{ total: number }[]>`SELECT count(*)::int AS total FROM api_keys ak WHERE ${filter}`;
   const keys = await sql<Record<string, unknown>[]>`
     SELECT ak.id, ak.label, ak.key_hint, ak.status, (${active}) AS active, ak.credits_total::text, ak.credits_used::text,
+      EXISTS (SELECT 1 FROM orders o WHERE o.id = ak.order_id AND o.payment_provider = 'admin_grant') AS trial_key,
       GREATEST(0, ak.credits_total - ak.credits_used)::text AS remaining_usdt, ak.currency, ak.expires_at, ak.last_used_at,
       COALESCE((SELECT jsonb_agg(jsonb_build_object(
         'id', uc.id, 'label', uc.label, 'keyHint', uc.key_hint, 'status', uc.status, 'providerName', p.name,

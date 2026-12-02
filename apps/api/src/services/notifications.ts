@@ -89,7 +89,7 @@ function message(notice: NoticeRow): { subject: string; text: string } {
   }
   const remaining = new Decimal(notice.detail || 0).toFixed(4);
   return ru
-    ? { subject: 'На API-ключе мало средств', text: `На ключе «${notice.label}» осталось не более ${notice.threshold}% оплаченного баланса (примерно ${remaining} USDT).` }
+    ? { subject: 'На API-ключе мало средств', text: `На ключе «${notice.label}» осталось не более ${notice.threshold}% выделенного баланса (примерно ${remaining} USDT).` }
     : { subject: 'API key balance is running low', text: `Key “${notice.label}” has no more than ${notice.threshold}% of its balance remaining (about ${remaining} USDT).` };
 }
 

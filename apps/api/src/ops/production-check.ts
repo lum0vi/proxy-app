@@ -52,7 +52,7 @@ async function main() {
   const [products] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM products WHERE active AND wholesale_credits > 0 AND currency = 'USDT'`;
   check((products?.count ?? 0) > 0, 'Active USDT packages configured');
   const [keys] = await sql<{ unprofitable: number; test: number }[]>`SELECT
-    count(*) FILTER (WHERE o.payment_provider <> 'mock' AND COALESCE(o.metadata->>'testPayment', 'false') <> 'true'
+    count(*) FILTER (WHERE o.payment_provider NOT IN ('mock', 'admin_grant') AND COALESCE(o.metadata->>'testPayment', 'false') <> 'true'
       AND o.credit_amount <= o.wholesale_credits * ${config.BILLING_USDT_PER_USD}::numeric)::int AS unprofitable,
     count(*) FILTER (WHERE o.payment_provider = 'mock' OR o.metadata->>'testPayment' = 'true')::int AS test
     FROM api_keys ak JOIN orders o ON o.id = ak.order_id WHERE ak.status = 'ACTIVE'`;

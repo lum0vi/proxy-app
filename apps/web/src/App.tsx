@@ -13,7 +13,7 @@ import { api, ApiError } from './lib/api';
 import { useAuth, type User } from './lib/auth';
 import { usePreferences, type Locale, type Theme } from './lib/preferences';
 import { useRemote } from './lib/useRemote';
-import { money, type CustomerKey, type ModelOption, type PriceRates, type PaymentMethod, type PaymentCurrency, type StoreCatalog } from './lib/store';
+import { money, paymentMethodLabel, type CustomerKey, type ModelOption, type PriceRates, type PaymentMethod, type PaymentCurrency, type StoreCatalog } from './lib/store';
 import { connectionSnippets, exampleKey } from './lib/setup';
 import { CodeBlock, CopyButton } from './components/CodeBlock';
 import { ChatIcon } from './components/ChatIcon';
@@ -597,6 +597,7 @@ function KeysPage() {
     {remote.loading ? <Loading/> : remote.error ? <ErrorState message={remote.error} retry={remote.reload}/> : <div className="key-grid">{remote.data?.keys.map((key) => {
       const total = Number(key.creditsTotal), used = Number(key.creditsUsed);
       return <article className="api-key-card" key={key.id}><div className="api-key-top"><span className="key-logo"><KeyRound/></span><div><h3>{key.label}</h3></div><StatusPill status={key.status}/></div>
+        {key.trialKey && <p className="form-hint">{locale === 'ru' ? 'Бесплатный пробный ключ · без пополнения' : 'Free trial key · no top-ups'}</p>}
         <code className="key-hint">{key.keyHint}</code><UsageBar used={used} total={total}/><div className="usage-label"><span>{t('used')} {money(used, locale, 'USDT', 4)}</span><b>{money(Math.max(0,total-used), locale, 'USDT', 4)}</b></div>
         <PriceCurrencies usdt={Math.max(0, total-used)} rates={exchange.data?.rates ?? null} loading={exchange.loading}/>
         {Number(key.reservedCredits) > 0 && <p className="form-hint">{locale === 'ru' ? 'В работе: ' : 'Reserved: '}{money(key.reservedCredits, locale, 'USDT', 4)} · {locale === 'ru' ? 'Доступно: ' : 'Available: '}{money(Math.max(0, total - used - Number(key.reservedCredits)), locale, 'USDT', 4)}</p>}
@@ -865,7 +866,7 @@ function OrdersPage() {
     {remote.loading ? <Loading/> : remote.error ? <ErrorState message={remote.error} retry={remote.reload}/> : <section className="panel">
       <DataTable headers={[t('order'), t('paymentMethod'), t('amount'), t('status'), t('created')]} rows={(remote.data?.orders ?? []).map((order) => [
         <Link to={`/dashboard/orders/${order.id}`}>{order.topUpKeyId ? `${t('topUp')} · ${order.productName}` : order.productName}</Link>,
-        order.paymentProvider, money(order.amount, locale, order.currency),
+        paymentMethodLabel(order.paymentProvider, locale), money(order.amount, locale, order.currency),
         <StatusPill status={orderDisplayStatus(order)} topUp={!!order.topUpKeyId}/>, formatDate(order.createdAt, locale),
       ])}/>
     </section>}
@@ -912,11 +913,12 @@ function OrderPage() {
           <div><dt>{t('amount')}</dt><dd>{money(order.amount, locale, order.currency)}</dd></div>
           <div><dt>{ru ? 'На баланс ключа' : 'Key balance credit'}</dt><dd>{money(order.creditAmount, locale)}</dd></div>
           {order.usdtRubRate && <div><dt>{ru ? 'Курс счёта' : 'Invoice exchange rate'}</dt><dd>1 USDT = {money(order.usdtRubRate, locale, 'RUB', 8)}</dd></div>}
-          <div><dt>{t('paymentMethod')}</dt><dd>{crypto ? 'USDT · TON' : order.paymentProvider === 'robokassa' ? 'СБП · Robokassa' : order.paymentProvider}</dd></div>
+          <div><dt>{t('paymentMethod')}</dt><dd>{paymentMethodLabel(order.paymentProvider, locale)}</dd></div>
           <div><dt>{t('created')}</dt><dd>{formatDate(order.createdAt, locale)}</dd></div>
         </dl>
         {order.paymentProvider === 'mock' ? <div className="info-box"><p>{ru ? 'Локальный тестовый счёт. Реальные деньги не списываются.' : 'Local test invoice. No real money is charged.'}</p></div>
           : meta.testPayment === true && <div className="info-box"><p>{ru ? 'Тестовый платёж — реальные деньги не списываются.' : 'Test payment — no real money is charged.'}</p></div>}
+        {order.paymentProvider === 'admin_grant' && <div className="info-box"><p>{ru ? 'Бесплатный пробный ключ выдан администратором. Оплата не требуется. Лимит и срок действия указаны в разделе «API-ключи».' : 'An administrator issued this free trial key. No payment is required. See API keys for its allowance and expiration.'}</p></div>}
         {order.paymentProvider === 'robokassa' && order.status === 'PENDING' && <div className="info-box"><p>{ru ? 'Ожидаем подтверждение платежа от Robokassa. Если вы уже оплатили, не оплачивайте повторно: статус обновится автоматически.' : 'Waiting for payment confirmation from Robokassa. If you have already paid, do not pay again: the status updates automatically.'}</p></div>}
         {order.status === 'PAID' && <div className="info-box"><Activity/><p>{t(toppingUp ? 'paidAwaitingTopUpHint' : 'paidAwaitingKeyHint')}</p></div>}
         {actionError && <div className="form-error">{actionError}</div>}
@@ -1009,12 +1011,13 @@ function AdminOverview() {
       <StatCard icon={KeyRound} label={t('activeKeys')} value={String(stats?.activeKeys ?? 0)} accent="violet"/>
       <StatCard icon={CircleDollarSign} label={locale === 'ru' ? 'Получено оплат · USDT' : 'Payments received · USDT'} value={money(stats?.grossRevenue ?? 0, locale)} accent="green"/>
       <StatCard icon={Gauge} label={t('upstreamCost')} value={money(stats?.wholesaleCost ?? 0, locale, 'USD')} accent="orange"/>
+      <StatCard icon={KeyRound} label={locale === 'ru' ? 'Из них пробные ключи · USD' : 'Of which trial keys · USD'} value={money(stats?.trialWholesaleCost ?? 0, locale, 'USD', 6)} accent="orange"/>
       <StatCard icon={BarChart3} label={locale === 'ru' ? 'Валовая прибыль по расходу' : 'Usage gross profit'} value={money(stats?.usageGrossProfit ?? 0, locale, 'USDT', 6)} accent="violet"/>
       <StatCard icon={Package} label={t('pending')} value={String(stats?.pendingOrders ?? 0)} accent="blue"/>
     </div>}
     {remote.data?.economics && <section className="panel economics-panel"><div><span className="checkout-kicker">UNIT ECONOMICS</span>
       <h2>{locale === 'ru' ? 'Экономика новых продаж' : 'New-sale economics'}</h2>
-      <p>{locale === 'ru' ? 'Тестовые оплаты исключены. Полученная предоплата не равна прибыли: часть баланса клиент ещё не потратил.' : 'Test payments are excluded. Prepaid receipts are not profit: customers still have unused balances.'}</p></div>
+      <p>{locale === 'ru' ? 'Бесплатные выдачи и тестовые оплаты не увеличивают выручку. Реальный расход пробных ключей включён в себестоимость. Полученная предоплата не равна прибыли: часть баланса клиент ещё не потратил.' : 'Free grants and test payments do not increase revenue. Actual trial usage is included in provider cost. Prepaid receipts are not profit: customers still have unused balances.'}</p></div>
       <div className="economics-equation"><span><small>{locale === 'ru' ? 'Оплата' : 'Payment'}</small><b>20 USDT</b></span><i>−</i>
         <span><small>{locale === 'ru' ? 'Себестоимость' : 'Provider cost'}</small><b>{remote.data.economics.exampleCost} USDT</b></span><i>=</i>
         <span className="economics-result"><small>{locale === 'ru' ? 'До расходов' : 'Before expenses'}</small><b>{remote.data.economics.exampleGrossProfit} USDT</b></span></div>
@@ -1378,6 +1381,7 @@ function AdminUsers() {
           <Link to={`/admin/users/${u.id}/keys`}>{u.email}</Link>, u.name ?? '—', <StatusPill status={u.role}/>,
           <StatusPill status={String(u.status)}/>, String(u.keyCount), formatDate(String(u.createdAt), locale),
           <div className="row-actions">
+            {u.status === 'ACTIVE' && <Link className="text-button" to={`/admin/users/${u.id}/keys`}>{locale === 'ru' ? 'Выдать пробный ключ' : 'Issue trial key'}</Link>}
             <button className="text-button" disabled={!!busy} onClick={() => void update(u.id, { status: u.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE' })}>
               {u.status === 'ACTIVE' ? (locale === 'ru' ? 'Заблокировать' : 'Suspend') : (locale === 'ru' ? 'Разблокировать' : 'Activate')}
             </button>
@@ -1400,7 +1404,7 @@ function AdminOrders() {
       <DataTable headers={[t('email'), t('order'), t('provider'), t('paymentMethod'), t('amount'), t('status'), t('created')]}
         rows={(remote.data?.orders ?? []).map(order => [
           String(order.userEmail), order.topUpKeyId ? `${t('topUp')} · ${String(order.productName)}` : String(order.productName),
-          String(order.providerName), String(order.paymentProvider), money(String(order.amount), locale, String(order.currency)),
+          String(order.providerName), paymentMethodLabel(String(order.paymentProvider), locale), money(String(order.amount), locale, String(order.currency)),
           <StatusPill status={String(order.status)} topUp={!!order.topUpKeyId}/>, formatDate(String(order.createdAt), locale),
         ])}/>
     </section>}

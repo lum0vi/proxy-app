@@ -234,10 +234,12 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
         COALESCE((SELECT sum(l.retail_reserved_cost) FROM request_leases l WHERE l.api_key_id = ak.id AND l.expires_at > now()), 0)::text AS reserved_credits,
         ak.concurrency_limit, ak.expires_at, ak.last_used_at, ak.created_at,
         (o.payment_provider = 'mock' OR COALESCE(o.metadata->>'testPayment' = 'true', false)) AS test_key,
+        o.payment_provider = 'admin_grant' AS trial_key,
         ARRAY(
           SELECT p.id FROM products p JOIN upstream_pools up ON up.id = p.pool_id
           WHERE p.pool_id = o.pool_id AND p.active AND up.active AND p.duration_days IS NULL
             AND ak.status IN ('ACTIVE', 'EXHAUSTED') AND ak.expires_at IS NULL
+            AND o.payment_provider <> 'admin_grant'
         ) AS top_up_product_ids,
         ARRAY(SELECT DISTINCT m.model FROM usable_key_models m WHERE m.api_key_id = ak.id ORDER BY m.model) AS models,
         COALESCE((SELECT jsonb_agg(jsonb_build_object('model', m.model, 'protocol', m.protocol, 'mediaOptions', r.media_options) ORDER BY m.model, m.protocol)

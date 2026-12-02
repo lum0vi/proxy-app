@@ -67,6 +67,7 @@ export interface CustomerKey {
   concurrencyLimit: number;
   expiresAt: string | null;
   testKey: boolean;
+  trialKey?: boolean;
   topUpProductIds: string[];
   lastUsedAt: string | null;
   createdAt: string;
@@ -77,6 +78,13 @@ export interface CustomerKey {
 export function money(value: string | number, locale: Locale, currency = 'USDT', maximumFractionDigits = 2) {
   if (currency === 'USDT') return `${new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits }).format(Number(value))} USDT`;
   return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits }).format(Number(value));
+}
+
+export function paymentMethodLabel(method: string, locale: Locale) {
+  if (method === 'admin_grant') return locale === 'ru' ? 'Бесплатный пробный ключ' : 'Free trial key';
+  if (method === 'robokassa') return locale === 'ru' ? 'СБП · Robokassa' : 'SBP · Robokassa';
+  if (['nowpayments', 'ton'].includes(method)) return 'USDT · TON';
+  return method;
 }
 
 export function concurrentRequestSummary(limit: number, locale: Locale) {

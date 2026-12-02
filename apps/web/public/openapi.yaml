@@ -910,13 +910,76 @@ paths:
               schema:
                 type: object
                 properties:
-                  user: { type: object, properties: { id: { type: string, format: uuid }, email: { type: string }, name: { type: [string, 'null'] } } }
+                  user: { type: object, properties: { id: { type: string, format: uuid }, email: { type: string }, name: { type: [string, 'null'] }, status: { enum: [ACTIVE, SUSPENDED] } } }
                   total: { type: integer }
                   page: { type: integer }
                   pageSize: { type: integer }
                   keys:
                     type: array
                     items: { $ref: '#/components/schemas/AdminCustomerKey' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/admin/users/{id}/trial-keys:
+    parameters:
+      - $ref: '#/components/parameters/UuidId'
+    post:
+      tags: [Admin]
+      operationId: createAdminTrialKey
+      summary: Issue a free, expiring API key to an active user
+      description: >-
+        Requires an active ADMIN session and an allowed browser Origin. The grant,
+        key and audit entry are created atomically. Requires an active product and
+        a verified provider key with capacity and sufficient balance; test-only
+        provider keys cannot be used. Works in production even when sales are closed.
+        The user pays zero; the key's USDT allowance is spent at the product's retail
+        model rates fixed at issuance, while provider usage is a cost to the service.
+        Trial keys cannot be topped up. Retry with the same requestId, admin, user and
+        parameters to retrieve the existing key without issuing a second grant.
+        Reusing requestId with different terms returns IDEMPOTENCY_CONFLICT.
+        Responses containing the secret use Cache-Control private, no-store.
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TrialKeyInput' }
+      responses:
+        '201':
+          description: A free key was issued; created is true. Keep apiKey secret.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrialKeyGrant' }
+        '200':
+          description: An identical request was already completed; created is false and the existing key is returned.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrialKeyGrant' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409':
+          description: USER_INACTIVE, PRODUCT_DISABLED, PRODUCT_PRICE_INVALID, NO_UPSTREAM_CAPACITY or IDEMPOTENCY_CONFLICT.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+  /api/admin/users/{id}/trial-keys/{keyId}/revoke:
+    parameters:
+      - $ref: '#/components/parameters/UuidId'
+      - { in: path, name: keyId, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [Admin]
+      operationId: revokeAdminTrialKey
+      summary: Revoke a user's free trial key
+      description: >-
+        Requires an active ADMIN session and an allowed browser Origin. Only trial
+        keys owned by the specified user are accepted. Repeated revocations are
+        idempotent. New requests are blocked; usage already in flight is still accounted.
+      security: [{ sessionCookie: [] }]
+      responses:
+        '204': { description: The key is revoked. }
+        '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
@@ -1409,6 +1472,7 @@ components:
         keyHint: { type: string }
         status: { type: string }
         active: { type: boolean }
+        trialKey: { type: boolean, description: Free production trial issued by an administrator. }
         currency: { const: USDT }
         creditsTotal: { type: string }
         creditsUsed: { type: string }
@@ -1548,16 +1612,46 @@ components:
         longContextThreshold: { type: [integer, 'null'] }
         longContextMultiplier: { type: string }
         peakMultiplier: { type: string, description: 'Multiplier for token charges on weekdays 01:00–04:00 and 06:00–10:00 UTC.' }
+    TrialKeyInput:
+      type: object
+      additionalProperties: false
+      required: [requestId, productId]
+      properties:
+        requestId: { type: string, format: uuid, description: Client-generated idempotency ID; reuse for retries of the same grant. }
+        productId: { type: string, format: uuid, description: Active product defining the provider pool and retail usage rates. }
+        label: { type: string, minLength: 2, maxLength: 100, default: Trial key }
+        credits: { type: string, pattern: '^\d{1,4}(?:\.\d{1,2})?$', default: '1', description: 'USDT allowance from 0.01 to 1000 inclusive, with at most two decimal places. This is not a payment.' }
+        durationDays: { type: integer, minimum: 1, maximum: 365, default: 7 }
+        concurrencyLimit: { type: integer, minimum: 1, maximum: 1000, default: 1 }
+    TrialKeyGrant:
+      type: object
+      required: [key, apiKey, orderId, created]
+      properties:
+        apiKey: { type: string, description: Secret returned only when creating or retrying the grant; never logged or included in key lists. }
+        orderId: { type: string, format: uuid }
+        created: { type: boolean }
+        key:
+          type: object
+          required: [id, label, keyHint, status, creditsTotal, expiresAt, concurrencyLimit, trialKey]
+          properties:
+            id: { type: string, format: uuid }
+            label: { type: string }
+            keyHint: { type: string }
+            status: { enum: [ACTIVE, PAUSED, EXHAUSTED, EXPIRED, REVOKED] }
+            creditsTotal: { type: string, description: Free USDT usage allowance. }
+            expiresAt: { type: string, format: date-time }
+            concurrencyLimit: { type: integer }
+            trialKey: { const: true }
     Order:
       type: object
       additionalProperties: true
       properties:
         id: { type: string, format: uuid }
         status: { enum: [PENDING, PAID, FULFILLED, FAILED, EXPIRED, REFUNDED] }
-        paymentProvider: { enum: [robokassa, nowpayments, ton, mock, stripe, yookassa], description: Stripe and YooKassa are supported only as historical order records; new checkout uses Robokassa, TON or NOWPayments. }
-        amount: { type: string, description: Amount charged in the payment currency. }
+        paymentProvider: { enum: [robokassa, nowpayments, ton, mock, stripe, yookassa, admin_grant], description: 'admin_grant is an administrator-issued free trial and is never accepted at checkout. Stripe and YooKassa are historical providers.' }
+        amount: { type: string, description: Amount charged in the payment currency; zero for admin_grant. }
         currency: { type: string, description: RUB or USDT for new orders; original currency for historical orders. }
-        creditAmount: { type: string, description: USDT credited exactly once after payment confirmation. }
+        creditAmount: { type: string, description: USDT credited exactly once after payment confirmation or administrative grant. }
         usdtRubRate: { type: [string, 'null'], description: RUB per USDT locked when a RUB invoice is created. }
         exchangeRateAt: { type: [string, 'null'], format: date-time }
         metadata:
@@ -1570,6 +1664,7 @@ components:
             payAddress: { type: string }
             payinExtraId: { type: [string, 'null'] }
             testPayment: { type: boolean, description: Test-mode payment; never usable for production inference. }
+            freeTrial: { type: boolean, description: An administrator-issued grant that permits production inference. }
         checkoutUrl: { type: [string, 'null'], format: uri }
         reservedUntil: { type: string, format: date-time }
         topUpKeyId: { type: [string, 'null'], format: uuid }
@@ -1582,11 +1677,12 @@ components:
         keyHint: { type: string }
         status: { enum: [ACTIVE, PAUSED, EXHAUSTED, EXPIRED, REVOKED] }
         currency: { const: USDT }
-        creditsTotal: { type: string, description: Total USDT credited by the purchase and confirmed top-ups. }
+        creditsTotal: { type: string, description: Total USDT credited by the purchase and confirmed top-ups, or the free trial allowance. }
         creditsUsed: { type: string, description: Total USDT charged to the key. }
         concurrencyLimit: { type: integer }
         expiresAt: { type: [string, 'null'], format: date-time, description: Null for a key that does not expire. }
-        testKey: { type: boolean }
+        testKey: { type: boolean, description: Payment testing key; blocked for production inference. }
+        trialKey: { type: boolean, description: Free expiring key issued by an administrator; usable in production and cannot be topped up. }
         topUpProductIds:
           type: array
           description: Package IDs that are compatible with this key.
