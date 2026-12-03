@@ -1,8 +1,8 @@
 import {
   Activity, ArrowRight, BarChart3, CircleDollarSign,
-  CreditCard, Eye, Gauge, KeyRound, Languages, LayoutDashboard,
-  LockKeyhole, LogOut, Menu, MessageCircle, Moon, Package, Plus, RefreshCw, Server,
-  Settings2, ShieldCheck, ShoppingBag, Sun, TerminalSquare, UserRound, Users, Wallet,
+  CreditCard, Eye, Gauge, KeyRound, LayoutDashboard,
+  LockKeyhole, LogOut, Menu, MessageCircle, Package, Plus, RefreshCw, Server,
+  ShieldCheck, ShoppingBag, TerminalSquare, UserRound, Users, Wallet,
   X, Zap,
 } from 'lucide-react';
 import { Fragment, lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -11,12 +11,13 @@ import {
 } from 'react-router-dom';
 import { api, ApiError } from './lib/api';
 import { useAuth, type User } from './lib/auth';
-import { usePreferences, type Locale, type Theme } from './lib/preferences';
+import { usePreferences, type Locale } from './lib/preferences';
 import { useRemote } from './lib/useRemote';
 import { money, paymentMethodLabel, type CustomerKey, type ModelOption, type PriceRates, type PaymentMethod, type PaymentCurrency, type StoreCatalog } from './lib/store';
 import { connectionSnippets, exampleKey } from './lib/setup';
 import { CodeBlock, CopyButton } from './components/CodeBlock';
 import { ChatIcon } from './components/ChatIcon';
+import { PreferenceControls } from './components/PreferenceControls';
 import { AdminVideos } from './components/AdminVideos';
 import { MediaDocs } from './components/MediaDocs';
 import { Storefront } from './components/Storefront';
@@ -60,20 +61,6 @@ function Brand({ compact = false }: { compact?: boolean }) {
   </Link>;
 }
 
-function PreferenceControls({ minimal = false }: { minimal?: boolean }) {
-  const { locale, setLocale, theme, setTheme, t } = usePreferences();
-  const nextTheme: Record<Theme, Theme> = { SYSTEM: 'LIGHT', LIGHT: 'DARK', DARK: 'SYSTEM' };
-  const ThemeIcon = theme === 'DARK' ? Moon : theme === 'LIGHT' ? Sun : Settings2;
-  return <div className="preference-controls">
-    <button className="icon-button labelled" onClick={() => setLocale(locale === 'ru' ? 'en' : 'ru')} title={t('language')}>
-      <Languages size={17} /><span>{locale.toUpperCase()}</span>
-    </button>
-    <button className="icon-button" onClick={() => setTheme(nextTheme[theme])} title={`${t('theme')}: ${t(theme.toLowerCase())}`}>
-      <ThemeIcon size={17} />{!minimal && <span className="sr-only">{t('theme')}</span>}
-    </button>
-  </div>;
-}
-
 function PublicHeader() {
   const { user, loading } = useAuth();
   const { t, locale } = usePreferences();
@@ -89,7 +76,7 @@ function PublicHeader() {
       {links.map(([to, label]) => <Link key={to} to={to}>{label}</Link>)}
     </nav>
     <div className="header-actions">
-      <PreferenceControls minimal />
+      <PreferenceControls />
       <Link className="button small public-chat-link" to={{ pathname: '/dashboard/chat', search: `?${new URLSearchParams({ from: pathname })}` }} aria-label={t('modelChat')}>
         <ChatIcon size={18}/>{t('modelChat')}
       </Link>
@@ -287,7 +274,7 @@ function DocsPage() {
 
 function AuthLayout({ children }: { children: ReactNode }) {
   return <div className="auth-page">
-    <div className="auth-panel"><div className="auth-top"><Brand/><PreferenceControls minimal/></div>{children}</div>
+    <div className="auth-panel"><div className="auth-top"><Brand/><PreferenceControls/></div>{children}</div>
     <div className="auth-art"><div className="orb one"/><div className="orb two"/><blockquote>“OpenAI-compatible routing with billing you can actually audit.”</blockquote></div>
   </div>;
 }
@@ -306,8 +293,9 @@ function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const resetLink = requested ? `/password-reset?${new URLSearchParams({ next })}` : '/password-reset';
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [showValidation, setShowValidation] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setError('');
+    event.preventDefault(); setShowValidation(false); setBusy(true); setError('');
     const form = new FormData(event.currentTarget);
     try {
       if (mode === 'login') await login(String(form.get('email')), String(form.get('password')));
@@ -321,8 +309,9 @@ function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     finally { setBusy(false); }
   }
   return <AuthLayout>
-      <form className="auth-card" onSubmit={submit}>
-        <div className="auth-icon"><KeyRound/></div><h1>{t(mode)}</h1><p>{mode === 'login' ? t('noAccount') : t('haveAccount')} <Link to={authLink}>{t(mode === 'login' ? 'register' : 'login')}</Link></p>
+      <form className="auth-card" data-show-validation={showValidation} onInvalid={() => setShowValidation(true)} onSubmit={submit}>
+        <h1>{t(mode)}</h1>
+        <p>{mode === 'login' ? t('noAccount') : t('haveAccount')} <Link className="auth-link" to={authLink}>{t(mode === 'login' ? 'register' : 'login')}</Link></p>
         {error && <div className="form-error">{error}</div>}
         {mode === 'register' && <Field label={t('name')} name="name" autoComplete="name" required minLength={2}/>}
         <Field label={t('email')} name="email" type="email" autoComplete="email" readOnly={mode === 'register' && codeSent} required/>
@@ -331,7 +320,9 @@ function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         {mode === 'register' && codeSent && <>
           <p>{ru ? 'Мы отправили код на указанную почту. Он действует 10 минут.' : 'We emailed you a code. It expires in 10 minutes.'}</p>
           <Field label={ru ? 'Код из письма' : 'Email verification code'} name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required autoFocus/>
-          <button type="button" className="button" disabled={busy} onClick={() => { setCodeSent(false); setError(''); }}>{ru ? 'Изменить почту или запросить новый код' : 'Change email or request another code'}</button>
+          <div className="auth-actions">
+            <button type="button" className="auth-link" disabled={busy} onClick={() => { setCodeSent(false); setShowValidation(false); setError(''); }}>{ru ? 'Изменить почту или запросить новый код' : 'Change email or request another code'}</button>
+          </div>
         </>}
         <button className="button wide large" disabled={busy}>{busy ? t('loading') : mode === 'register' && !codeSent ? (ru ? 'Получить код' : 'Send verification code') : t(mode)} <ArrowRight size={17}/></button>
       </form>
@@ -409,7 +400,6 @@ function PasswordResetPage() {
       <p role="status">{ru ? 'Теперь вы можете войти с новым паролем.' : 'You can now sign in with your new password.'}</p>
       <Link className="button wide large" to={loginLink}>{t('login')} <ArrowRight size={17}/></Link>
     </section> : <form className="auth-card" onSubmit={submit}>
-      <div className="auth-icon"><KeyRound/></div>
       <h1>{ru ? 'Восстановление пароля' : 'Reset password'}</h1>
       <p>{step === 'email'
         ? (ru ? 'Укажите почту, которую использовали при регистрации.' : 'Enter the email address you signed up with.')
@@ -949,7 +939,7 @@ function OrderPage() {
 }
 
 function ProfilePage() {
-  const { t, locale, setLocale, theme, setTheme } = usePreferences();
+  const { t, locale, theme } = usePreferences();
   const { user, refresh } = useAuth();
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -981,14 +971,6 @@ function ProfilePage() {
       <section className="panel"><h2>{t('profile')}</h2>
         <Field label={t('name')} name="name" defaultValue={user?.name ?? ''} required minLength={2} maxLength={100}/>
         <Field label={t('email')} name="email" defaultValue={user?.email ?? ''} disabled/>
-        <h3>{t('language')}</h3><div className="segmented">
-          <button type="button" className={locale === 'ru' ? 'active' : ''} onClick={() => { setLocale('ru'); setMessage(''); }}>Русский</button>
-          <button type="button" className={locale === 'en' ? 'active' : ''} onClick={() => { setLocale('en'); setMessage(''); }}>English</button>
-        </div>
-        <h3>{t('theme')}</h3><div className="segmented">{(['SYSTEM','LIGHT','DARK'] as Theme[]).map(value =>
-          <button type="button" className={theme === value ? 'active' : ''} onClick={() => { setTheme(value); setMessage(''); }} key={value}>
-            {value === 'SYSTEM' ? <Settings2/> : value === 'LIGHT' ? <Sun/> : <Moon/>}{t(value.toLowerCase())}
-          </button>)}</div>
       </section>
       <section className="panel"><h2>{t('wallet')}</h2><div className="info-box"><ShieldCheck/><p>{t('walletHint')}</p></div>
         <Field label={t('network')} name="walletNetwork" defaultValue={user?.walletNetwork ?? ''} placeholder="TON (USDT)" maxLength={50}/>
