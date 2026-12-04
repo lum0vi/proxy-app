@@ -21,12 +21,10 @@
   --primary: #a3c8ff;
   --primary-strong: #285db1;
   --primary-ink: #102a50;
-  --button-gradient: linear-gradient(120deg, #376dcc, #4074d2);
+  --button-gradient: linear-gradient(90deg, #5c8ae3, #527FD9);
   --button-ink: #fff;
-  --button-shadow: 0 5px 14px rgb(34 84 166 / .23);
   --violet: #7e66ff;
   --blue: #3f89ff;
-  --auth-link: #0057e7;
   --orange: #ff9d42;
   --danger: #e84855;
   --shadow: 0 18px 55px rgba(24, 35, 24, .08);
@@ -48,8 +46,8 @@
   --primary: #a3c8ff;
   --primary-strong: #adcfff;
   --primary-ink: #102a50;
-  --auth-link: #70aaff;
-  --button-shadow: 0 5px 14px rgb(0 0 0 / .32);
+  --button-gradient: linear-gradient(90deg, #B3D1F5, #9CC1EF);
+  --button-ink: var(--primary-ink);
   --shadow: 0 20px 60px rgba(0, 0, 0, .3);
 }
 
@@ -91,39 +89,17 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .public-header { height: 84px; display: flex; align-items: center; justify-content: space-between; gap: 32px; }
 .public-nav { display: flex; align-items: center; gap: 30px; color: var(--text-soft); font-size: 14px; }
 .public-nav a:hover { color: var(--text); }
-.header-actions { position: relative; display: flex; align-items: center; gap: 8px; }
-.preference-controls { position: relative; flex: none; }
-.header-actions .preference-controls { position: static; }
-.preference-panel {
-  position: absolute;
-  z-index: 60;
-  inset-block-start: calc(100% + 8px);
-  inset-inline-end: 0;
-  width: min(268px, calc(100vw - 32px));
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow);
-}
-.preference-panel [role="group"] + [role="group"] { margin-top: 12px; }
-.preference-panel p { margin: 0 0 6px; color: var(--text-soft); font-size: 13px; font-weight: 700; }
-.preference-panel .segmented button { font-size: 12px; }
+.header-actions, .preference-controls { display: flex; align-items: center; gap: 8px; }
 .text-button { border: 0; background: transparent; cursor: pointer; font-weight: 700; color: var(--text-soft); padding: 8px; }
 .text-button:hover { color: var(--text); }
 .auth-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 16px; margin: 0 0 16px; }
 .auth-actions.auth-back { justify-content: center; margin: 16px 0 0; }
-.auth-link { border: 0; padding: 0; background: transparent; color: var(--auth-link); font-size: 13px; font-weight: 700; cursor: pointer; }
-.auth-card > p .auth-link { color: var(--auth-link); font-size: inherit; }
+.auth-link { border: 0; padding: 0; background: transparent; color: var(--primary-strong); font-size: 13px; font-weight: 700; cursor: pointer; }
 .auth-link:hover:not(:disabled) { text-decoration: underline; }
 .auth-link:disabled { opacity: .6; cursor: default; }
-.auth-card h1:first-child { margin-top: 0; }
-.auth-card[data-show-validation="true"] .field input:invalid {
-  border-color: var(--danger);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 15%, transparent);
-}
 .icon-button { width: 38px; height: 38px; border: 1px solid var(--line); background: var(--bg-elevated); border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .icon-button:hover { border-color: var(--line-strong); background: var(--bg-soft); }
+.icon-button.labelled { width: auto; padding: 0 10px; gap: 6px; font-size: 12px; font-weight: 800; }
 .icon-button.danger { color: var(--danger); }
 .button {
   min-height: 42px; padding: 0 17px; border: 1px solid transparent; border-radius: 12px;
@@ -138,27 +114,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .button.ghost { background: transparent; border-color: var(--line-strong); color: var(--text); }
 .button.ghost:hover { background: var(--bg-soft); box-shadow: none; }
 .button.wide { width: 100%; }
-.button:not(.ghost, .public-chat-link) {
-  --button-arrow-size: 30px;
-  border-radius: 13px;
-  box-shadow: var(--button-shadow);
-}
-.button.small:not(.ghost, .public-chat-link) { --button-arrow-size: 24px; border-radius: 11px; }
-.button.large:not(.ghost) { --button-arrow-size: 36px; border-radius: 17px; }
-.button:not(.ghost, .public-chat-link):has(> .lucide-arrow-right:last-child) {
-  gap: 12px;
-  padding-inline-end: 6px;
-  text-align: start;
-}
-.button:not(.ghost, .public-chat-link) > .lucide-arrow-right:last-child {
-  width: var(--button-arrow-size);
-  height: var(--button-arrow-size);
-  margin-inline-start: auto;
-  padding: calc(var(--button-arrow-size) * .22);
-  border-radius: 32%;
-  background: rgb(255 255 255 / .17);
-  stroke-width: 2;
-}
 
 .eyebrow { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: color-mix(in srgb, var(--bg-elevated) 75%, transparent); border-radius: 999px; padding: 8px 12px; font-size: 12px; font-weight: 800; color: var(--text-soft); }
 .eyebrow svg { color: var(--primary-strong); }

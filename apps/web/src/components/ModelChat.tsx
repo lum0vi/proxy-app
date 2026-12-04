@@ -10,7 +10,6 @@ import type { CustomerKey } from '../lib/store';
 import { useRemote } from '../lib/useRemote';
 import { CopyButton } from './CodeBlock';
 import { ChatGptIcon, ClaudeIcon, GeminiIcon } from './ModelIcons';
-import { PreferenceControls } from './PreferenceControls';
 import '@fontsource-variable/google-sans';
 import '@fontsource-variable/google-sans/wght-italic.css';
 import '@fontsource-variable/source-serif-4';
@@ -375,7 +374,6 @@ function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
           title={key ? `${settingsTitle}: ${keyLabel}` : pasteKeyTitle} data-connected={!!key} onClick={openSettings}>
           <KeyRound size={17} aria-hidden="true"/><span>{keyLabel}</span>
         </button>
-        <PreferenceControls/>
       </div>
     </header>
 

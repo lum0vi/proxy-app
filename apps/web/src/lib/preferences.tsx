@@ -8,7 +8,6 @@ type Dictionary = Record<string, string>;
 const dictionaries: Record<Locale, Dictionary> = {
   ru: {
     modelChat: 'AI Chat',
-    siteSettings: 'Настройки сайта',
     usageHistory: 'Расход', connectKey: 'Подключить', refresh: 'Обновить', openMenu: 'Открыть меню',
     home: 'Главная', docs: 'Документация', login: 'Войти', register: 'Создать аккаунт', dashboard: 'Кабинет',
     buyKey: 'Купить ключ', topUp: 'Пополнить ключ', keys: 'API-ключи', orders: 'Заказы', profile: 'Профиль', admin: 'Админка', logout: 'Выйти',
@@ -44,7 +43,6 @@ const dictionaries: Record<Locale, Dictionary> = {
   },
   en: {
     modelChat: 'AI Chat',
-    siteSettings: 'Site settings',
     usageHistory: 'Usage', connectKey: 'Connect', refresh: 'Refresh', openMenu: 'Open menu',
     home: 'Home', docs: 'Documentation', login: 'Sign in', register: 'Create account', dashboard: 'Dashboard',
     buyKey: 'Buy a key', topUp: 'Top up key', keys: 'API keys', orders: 'Orders', profile: 'Profile', admin: 'Admin', logout: 'Sign out',
