@@ -1,0 +1,187 @@
+name: ksapi-load
+
+x-api: &api
+  image: ksapi-load-api:local
+  pull_policy: never
+  networks: [isolated]
+  volumes: ["./:/load:ro"]
+  environment: &environment
+    NODE_ENV: development
+    DATABASE_URL: postgres://ksapi_load:load-db-only@postgres:5432/ksapi_load
+    PGAPPNAME: ksapi-load-api
+    PUBLIC_APP_URL: http://127.0.0.1:18080
+    TRUST_PROXY: "true"
+    SESSION_SECRET: ksapi-load-only-session-secret-never-production
+    KEY_ENCRYPTION_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    API_KEY_PREFIX: pk_load_
+    PAYMENT_METHODS: mock,nowpayments
+    NOWPAYMENTS_API_KEY: ksapi-load-only-checkout
+    NOWPAYMENTS_IPN_SECRET: ksapi-load-only-webhook
+    NOWPAYMENTS_API_URL: http://mock:8081/nowpayments
+    ALLOW_MOCK_PAYMENTS: "true"
+    SALES_ENABLED: "true"
+    UPSTREAM_BASE_URL: http://mock:8081
+    PRICE_RATES_URL: http://mock:8081/rates
+    USDT_RUB_RATE: "100"
+    UPSTREAM_KEY_SLOT_LIMIT: "0"
+    PROXY_CONCURRENCY_WAIT_MS: "${KSAPI_LOAD_WAIT_MS:-10000}"
+  logging:
+    driver: json-file
+    options: { max-size: "100m", max-file: "3" }
+
+services:
+  postgres:
+    image: postgres:16.16-alpine
+    networks: [isolated]
+    environment:
+      POSTGRES_DB: ksapi_load
+      POSTGRES_USER: ksapi_load
+      POSTGRES_PASSWORD: load-db-only
+    volumes: [load_db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "ksapi_load", "-d", "ksapi_load"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  seed:
+    <<: *api
+    build:
+      context: ../..
+      target: api
+    environment:
+      <<: *environment
+      PGAPPNAME: ksapi-load-seed
+      KSAPI_LOAD_CREDENTIAL_SHARDS: "${KSAPI_LOAD_CREDENTIAL_SHARDS:-16}"
+    command: ["sh", "-ec", "node apps/api/dist/db/migrate.js && node /load/seed.mjs"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  mock:
+    image: node:24.22.3-bookworm-slim
+    user: node
+    networks: [isolated]
+    volumes: ["./:/load:ro"]
+    command: ["node", "/load/mock.mjs"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/identity').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  api:
+    <<: *api
+    depends_on:
+      seed: { condition: service_completed_successfully }
+      mock: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  worker:
+    <<: *api
+    environment:
+      <<: *environment
+      PGAPPNAME: ksapi-load-worker
+    command: ["node", "apps/api/dist/worker.js"]
+    depends_on:
+      api: { condition: service_healthy }
+
+  observer:
+    <<: *api
+    environment:
+      <<: *environment
+      PGAPPNAME: ksapi-load-observer
+    command: ["node", "/load/observer.mjs"]
+    depends_on:
+      api: { condition: service_healthy }
+
+  nginx:
+    build:
+      context: ../..
+      target: gateway
+    image: ksapi-load-nginx:local
+    networks: [isolated, ingress]
+    ports: ["127.0.0.1:18080:80"]
+    volumes:
+      - ./nginx-http.conf:/etc/nginx/conf.d/00-load-http.conf:ro
+      - ./nginx-routes.conf:/load/routes.conf:ro
+      - ./nginx-init.sh:/load/nginx-init.sh:ro
+    command: ["sh", "/load/nginx-init.sh"]
+    depends_on:
+      api: { condition: service_healthy }
+      prometheus: { condition: service_started }
+      grafana: { condition: service_started }
+    logging:
+      driver: json-file
+      options: { max-size: "100m", max-file: "3" }
+
+  nginx-exporter:
+    image: nginx/nginx-prometheus-exporter:1.4.0
+    networks: [isolated]
+    command: ["--nginx.scrape-uri=http://nginx/nginx_status"]
+    depends_on: [nginx]
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.17.1
+    networks: [isolated]
+    environment:
+      DATA_SOURCE_NAME: postgres://ksapi_load:load-db-only@postgres:5432/ksapi_load?sslmode=disable
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    networks: [isolated]
+    volumes: ["/proc:/host/proc:ro"]
+    command:
+      - --path.procfs=/host/proc
+      - --collector.disable-defaults
+      - --collector.cpu
+      - --collector.meminfo
+      - --collector.loadavg
+      - --collector.diskstats
+      - --collector.stat
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    networks: [isolated]
+    command:
+      - --config.file=/etc/prometheus/load.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=3GB
+      - --web.enable-remote-write-receiver
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/load.yml:ro
+      - ./guard.rules.yml:/etc/prometheus/load.rules.yml:ro
+      - ../../observability/prometheus/alerts.yml:/etc/prometheus/app.rules.yml:ro
+      - load_metrics:/prometheus
+
+  grafana:
+    image: grafana/grafana:11.5.1
+    networks: [isolated]
+    environment:
+      GF_SERVER_ROOT_URL: http://127.0.0.1:18080/grafana/
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_SECURITY_ADMIN_PASSWORD: ksapi-load-local-only
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ../../observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../../observability/grafana/dashboards:/var/lib/grafana/dashboards/app:ro
+      - ./grafana-dashboard.json:/var/lib/grafana/dashboards/ksapi-load.json:ro
+      - load_grafana:/var/lib/grafana
+
+networks:
+  isolated:
+    internal: true
+  ingress: {}
+
+volumes:
+  load_db: {}
+  load_metrics: {}
+  load_grafana: {}

@@ -13,7 +13,7 @@ import { api, ApiError } from './lib/api';
 import { useAuth, type User } from './lib/auth';
 import { usePreferences, type Locale } from './lib/preferences';
 import { useRemote } from './lib/useRemote';
-import { money, paymentMethodLabel, type CustomerKey, type ModelOption, type PriceRates, type PaymentMethod, type PaymentCurrency, type StoreCatalog } from './lib/store';
+import { money, paymentMethodLabel, type CustomerKey, type CustomerKeySummary, type ModelOption, type PriceRates, type PaymentMethod, type PaymentCurrency, type StoreCatalog } from './lib/store';
 import { connectionSnippets, exampleKey } from './lib/setup';
 import { CodeBlock, CopyButton } from './components/CodeBlock';
 import { ChatIcon } from './components/ChatIcon';
@@ -506,7 +506,7 @@ function orderDisplayStatus(order: Order): string {
 
 function DashboardOverview() {
   const { t, locale } = usePreferences();
-  const keys = useRemote(() => api<{ keys: CustomerKey[] }>('/api/keys'), []);
+  const keys = useRemote(() => api<{ keys: CustomerKeySummary[] }>('/api/keys/summary'), []);
   const orders = useRemote(() => api<{ orders: Order[] }>('/api/orders'), []);
   const exchange = useRemote(() => api<{ rates: PriceRates | null }>('/api/price-rates'));
   const active = keys.data?.keys.filter((key) => key.status === 'ACTIVE') ?? [];
@@ -550,7 +550,7 @@ function DataTable({ headers, rows, detail }: { headers: string[]; rows: ReactNo
   </Fragment>) : <tr><td colSpan={headers.length}>—</td></tr>}</tbody></table></div>;
 }
 
-function TopUpLink({ apiKey }: { apiKey: CustomerKey }) {
+function TopUpLink({ apiKey }: { apiKey: CustomerKeySummary }) {
   const { t } = usePreferences();
   if (!apiKey.topUpProductIds?.length) return null;
   return <Link className="button small ghost" to={`/dashboard/buy?${new URLSearchParams({ key: apiKey.id })}`}><Plus size={15}/>{t('topUp')}</Link>;
@@ -559,8 +559,8 @@ function TopUpLink({ apiKey }: { apiKey: CustomerKey }) {
 function KeysPage() {
   const { t, locale } = usePreferences();
   const exchange = useRemote(() => api<{ rates: PriceRates | null }>('/api/price-rates'));
-  const remote = useRemote(() => api<{ keys: CustomerKey[] }>('/api/keys'), []);
-  const [action, setAction] = useState<{ key: CustomerKey; type: 'reveal' | 'rotate' } | null>(null);
+  const remote = useRemote(() => api<{ keys: CustomerKeySummary[] }>('/api/keys/summary'), []);
+  const [action, setAction] = useState<{ key: CustomerKeySummary; type: 'reveal' | 'rotate' } | null>(null);
   const [secret, setSecret] = useState('');
   const [keyError, setKeyError] = useState('');
   async function secretAction(password: string) {
@@ -568,7 +568,7 @@ function KeysPage() {
     const result = await api<{ apiKey: string }>(`/api/keys/${action.key.id}/${action.type}`, { method: 'POST', body: JSON.stringify({ password }) });
     setSecret(result.apiKey); setAction(null); await remote.reload();
   }
-  async function revokeKey(key: CustomerKey) {
+  async function revokeKey(key: CustomerKeySummary) {
     if (!confirm(t('revoke'))) return;
     setKeyError('');
     try {
@@ -615,10 +615,17 @@ function KeySetupPage() {
   const { id } = useParams();
   const { t, locale } = usePreferences();
   const ru = locale === 'ru';
-  const remote = useRemote(() => api<{ keys: CustomerKey[] }>('/api/keys'));
+  const remote = useRemote(async () => {
+    if (!id) return null;
+    try { return await api<{ key: CustomerKey }>(`/api/keys/${encodeURIComponent(id)}/catalog`); }
+    catch (cause) {
+      if (cause instanceof ApiError && cause.status === 404) return null;
+      throw cause;
+    }
+  }, [id]);
   if (remote.loading) return <Loading/>;
   if (remote.error) return <ErrorState message={remote.error} retry={remote.reload}/>;
-  const key = remote.data?.keys.find((item) => item.id === id);
+  const key = remote.data?.key.id === id ? remote.data?.key : undefined;
   if (!key) return <ErrorState message={ru ? 'Ключ не найден' : 'Key not found'}/>;
   return <>
     <PageTitle title={`${t('connectKey')} · ${key.label}`} action={<Link className="button ghost" to="/dashboard/keys">{t('keys')}</Link>}/>
@@ -687,7 +694,7 @@ function UsagePage() {
   const navigate = useNavigate();
   const { search } = useLocation();
   const selection = new URLSearchParams(search);
-  const remote = useRemote(() => api<{ keys: CustomerKey[] }>('/api/keys'));
+  const remote = useRemote(() => api<{ keys: CustomerKeySummary[] }>('/api/keys/summary'));
   const key = remote.data?.keys.find((item) => item.id === selection.get('key')) ?? remote.data?.keys[0];
   const before = key?.id === selection.get('key') ? selection.get('before') : null;
   return <>
@@ -715,7 +722,7 @@ function BuyPage() {
   const toppingUp = topUpKeyId !== null;
   const catalog = useRemote(() => api<StoreCatalog>('/api/products'));
   const exchange = useRemote(() => api<{ rates: PriceRates | null }>('/api/price-rates'));
-  const keys = useRemote(() => toppingUp ? api<{ keys: CustomerKey[] }>('/api/keys') : Promise.resolve({ keys: [] }), [toppingUp]);
+  const keys = useRemote(() => toppingUp ? api<{ keys: CustomerKeySummary[] }>('/api/keys/summary') : Promise.resolve({ keys: [] }), [toppingUp]);
   const key = keys.data?.keys.find((item) => item.id === topUpKeyId);
   const products = (catalog.data?.products ?? []).filter((item) => !toppingUp || key?.topUpProductIds?.includes(item.id));
   const testMethods = catalog.data?.testPaymentMethods ?? ['mock'];

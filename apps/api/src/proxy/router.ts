@@ -19,8 +19,8 @@ const bearerBlocked = new Set([401, 402, 403]);
 async function listModels(hash: string, gemini: boolean, anthropic = false) {
   const key = await resolveKey(sql, hash);
   const rows = await sql<{ model: string; protocol: Protocol }[]>`
-    SELECT model, protocol FROM usable_key_models
-    WHERE api_key_id = ${key.id} AND (${!gemini} OR protocol = 'GEMINI') AND (${!anthropic} OR protocol = 'ANTHROPIC') ORDER BY model
+    SELECT model, protocol FROM key_model_catalog(ARRAY[${key.id}::uuid])
+    WHERE (${!gemini} OR protocol = 'GEMINI') AND (${!anthropic} OR protocol = 'ANTHROPIC') ORDER BY model
   `;
   if (gemini) return { models: rows.map(({ model }) => ({
     name: `models/${model}`, displayName: model, supportedGenerationMethods: ['generateContent', 'streamGenerateContent', 'countTokens'],

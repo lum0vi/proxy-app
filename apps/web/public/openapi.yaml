@@ -369,6 +369,44 @@ paths:
                   keys:
                     type: array
                     items: { $ref: '#/components/schemas/ApiKey' }
+  /api/keys/summary:
+    get:
+      tags: [Keys]
+      summary: List the current user's API keys and balances
+      description: Returns key metadata and balances without calculating model availability.
+      operationId: listKeySummaries
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200':
+          description: Key summaries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  keys:
+                    type: array
+                    items: { $ref: '#/components/schemas/ApiKeySummary' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/keys/{id}/catalog:
+    parameters:
+      - $ref: '#/components/parameters/UuidId'
+    get:
+      tags: [Keys]
+      summary: Get the model catalog for one of the signed-in user's keys
+      operationId: getKeyCatalog
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200':
+          description: The requested key and its current catalog
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key: { $ref: '#/components/schemas/ApiKey' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
   /api/keys/{id}/usage:
     parameters:
       - $ref: '#/components/parameters/UuidId'
@@ -1682,7 +1720,7 @@ components:
         reservedUntil: { type: string, format: date-time }
         topUpKeyId: { type: [string, 'null'], format: uuid }
         apiKeyId: { type: [string, 'null'], format: uuid, description: Issued or topped-up key after fulfillment. }
-    ApiKey:
+    ApiKeySummary:
       type: object
       properties:
         id: { type: string, format: uuid }
@@ -1692,6 +1730,7 @@ components:
         currency: { const: USDT }
         creditsTotal: { type: string, description: Total USDT credited by the purchase and confirmed top-ups, or the free trial allowance. }
         creditsUsed: { type: string, description: Total USDT charged to the key. }
+        reservedCredits: { type: string, description: Total USDT held by unexpired reservations. }
         concurrencyLimit: { type: integer }
         expiresAt: { type: [string, 'null'], format: date-time, description: Null for a key that does not expire. }
         testKey: { type: boolean, description: Payment testing key; blocked for production inference. }
@@ -1700,13 +1739,18 @@ components:
           type: array
           description: Package IDs that are compatible with this key.
           items: { type: string, format: uuid }
-        models:
-          type: array
-          description: Currently verified and priced models with a compatible channel available to this key.
-          items: { type: string }
-        modelOptions:
-          type: array
-          items: { $ref: '#/components/schemas/ModelOption' }
+    ApiKey:
+      allOf:
+        - $ref: '#/components/schemas/ApiKeySummary'
+        - type: object
+          properties:
+            models:
+              type: array
+              description: Currently verified and priced models with a compatible channel available to this key.
+              items: { type: string }
+            modelOptions:
+              type: array
+              items: { $ref: '#/components/schemas/ModelOption' }
     UsageRecord:
       type: object
       required: [id, requestId, endpoint, inputTokens, outputTokens, cachedInputTokens, cost, status, startedAt]

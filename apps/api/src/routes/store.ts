@@ -9,6 +9,7 @@ import { config } from '../config.js';
 import { sql } from '../db/index.js';
 import { decryptSecret, encryptSecret, generateApiKey, keyHint, sha256, verifyPassword } from '../lib/crypto.js';
 import { AppError, assertFound } from '../lib/errors.js';
+import { customerKeys } from '../services/customer-keys.js';
 import { createOrder, markOrderPaid, tryFulfillPaidOrder } from '../services/orders.js';
 import { activePeakMultiplier, calculateUsageCost, moneyString, retailMultiplier, retailPrice, retailUsageCost } from '../services/pricing.js';
 import type { Protocol } from '../proxy/protocols.js';
@@ -229,27 +230,21 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/api/keys', { preHandler: requireAuth }, async (request, reply) => {
     const userId = (request as AuthenticatedRequest).authUser.id;
-    const keys = await sql<Record<string, unknown>[]>`
-      SELECT ak.id, ak.label, ak.key_hint, ak.status, ak.credits_total::text, ak.credits_used::text, ak.currency,
-        COALESCE((SELECT sum(l.retail_reserved_cost) FROM request_leases l WHERE l.api_key_id = ak.id AND l.expires_at > now()), 0)::text AS reserved_credits,
-        ak.concurrency_limit, ak.expires_at, ak.last_used_at, ak.created_at,
-        (o.payment_provider = 'mock' OR COALESCE(o.metadata->>'testPayment' = 'true', false)) AS test_key,
-        o.payment_provider = 'admin_grant' AS trial_key,
-        ARRAY(
-          SELECT p.id FROM products p JOIN upstream_pools up ON up.id = p.pool_id
-          WHERE p.pool_id = o.pool_id AND p.active AND up.active AND p.duration_days IS NULL
-            AND ak.status IN ('ACTIVE', 'EXHAUSTED') AND ak.expires_at IS NULL
-            AND o.payment_provider <> 'admin_grant'
-        ) AS top_up_product_ids,
-        ARRAY(SELECT DISTINCT m.model FROM usable_key_models m WHERE m.api_key_id = ak.id ORDER BY m.model) AS models,
-        COALESCE((SELECT jsonb_agg(jsonb_build_object('model', m.model, 'protocol', m.protocol, 'mediaOptions', r.media_options) ORDER BY m.model, m.protocol)
-          FROM usable_key_models m JOIN public_pool_models r ON r.root_pool_id = o.pool_id AND r.model = m.model AND r.protocol = m.protocol
-          WHERE m.api_key_id = ak.id), '[]'::jsonb) AS model_options
-      FROM api_keys ak JOIN orders o ON o.id = ak.order_id
-      WHERE ak.user_id = ${userId}
-      ORDER BY ak.created_at DESC
-    `;
+    const keys = await customerKeys(userId, true);
     return reply.header('cache-control', 'private, no-store').send({ keys });
+  });
+
+  app.get('/api/keys/summary', { preHandler: requireAuth }, async (request, reply) => {
+    const { id } = (request as AuthenticatedRequest).authUser;
+    const keys = await customerKeys(id, false);
+    return reply.header('cache-control', 'private, no-store').send({ keys });
+  });
+
+  app.get('/api/keys/:id/catalog', { preHandler: requireAuth }, async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const { authUser } = request as AuthenticatedRequest;
+    const [key] = await customerKeys(authUser.id, true, id);
+    return reply.header('cache-control', 'private, no-store').send({ key: assertFound(key, 'KEY_NOT_FOUND', 'API key not found') });
   });
 
   app.get('/api/keys/:id/usage', { preHandler: requireAuth }, async (request, reply) => {
