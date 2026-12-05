@@ -9,6 +9,7 @@ import { sessionCookieName } from './auth/session.js';
 import { config } from './config.js';
 import { AppError } from './lib/errors.js';
 import { metricsRoutes } from './observability/metrics.js';
+import { installModelIngress } from './proxy/ingress.js';
 import { nativeError } from './proxy/protocols.js';
 import { proxyRoutes } from './proxy/router.js';
 import { adminRoutes } from './routes/admin.js';
@@ -26,6 +27,8 @@ export async function buildApp(): Promise<FastifyInstance> {
     bodyLimit: 2 * 1024 * 1024,
   });
 
+  await app.register(rawBody, { field: 'rawBody', global: false, encoding: false, runFirst: true });
+  installModelIngress(app);
   await app.register(cookie);
   await app.register(cors, {
     origin: config.browserOrigins,
@@ -36,7 +39,6 @@ export async function buildApp(): Promise<FastifyInstance> {
     crossOriginResourcePolicy: { policy: 'same-site' },
   });
   await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
-  await app.register(rawBody, { field: 'rawBody', global: false, encoding: false, runFirst: true });
 
   app.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
 

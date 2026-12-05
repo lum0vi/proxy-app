@@ -45,7 +45,33 @@ export const proxyDuration = new Histogram({
 
 export const queuedProxyRequests = new Gauge({
   name: 'proxiapp_proxy_queued_requests',
-  help: 'Requests waiting for a concurrency slot in this API process',
+  help: 'Model requests waiting for global slots or body bytes in this API process',
+  registers: [metricsRegistry],
+});
+
+export const proxyAdmissionSlots = new Gauge({
+  name: 'proxiapp_proxy_admission_active_slots',
+  help: 'Global model request slots from admission through completion',
+  registers: [metricsRegistry],
+});
+
+export const proxyAdmissionBodyBytes = new Gauge({
+  name: 'proxiapp_proxy_admission_body_reserved_bytes',
+  help: 'Request body bytes reserved by the global model admission gate',
+  labelNames: ['state'] as const,
+  registers: [metricsRegistry],
+});
+
+export const proxyAdmissionRejections = new Counter({
+  name: 'proxiapp_proxy_admission_rejections_total',
+  help: 'Global model API rejections by admission failure code',
+  labelNames: ['reason'] as const,
+  registers: [metricsRegistry],
+});
+
+export const proxyIngressBodyBytes = new Counter({
+  name: 'proxiapp_proxy_ingress_body_bytes_total',
+  help: 'Model request body bytes admitted by the shared bandwidth limiter',
   registers: [metricsRegistry],
 });
 

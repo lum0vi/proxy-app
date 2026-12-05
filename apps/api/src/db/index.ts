@@ -1,7 +1,7 @@
 import postgres, { type Sql } from 'postgres';
 import { config } from '../config.js';
 
-export const sql = postgres(config.DATABASE_URL, {
+const databaseOptions = {
   max: config.NODE_ENV === 'test' ? 5 : 20,
   idle_timeout: 20,
   connect_timeout: 10,
@@ -11,7 +11,20 @@ export const sql = postgres(config.DATABASE_URL, {
   ].join(' ') },
   transform: postgres.camel,
   onnotice: () => undefined,
-});
+};
+
+export const sql = postgres(config.DATABASE_URL, databaseOptions);
+
+export function createModelDatabase(timeoutMs: number) {
+  return postgres(config.DATABASE_URL, {
+    ...databaseOptions,
+    max: 1,
+    connection: {
+      options: [databaseOptions.connection.options, `-c lock_timeout=${Math.min(3000, timeoutMs)}`,
+        `-c statement_timeout=${Math.min(10000, timeoutMs)}`, `-c idle_in_transaction_session_timeout=${timeoutMs}`].join(' '),
+    },
+  });
+}
 
 export type Database = Sql;
 

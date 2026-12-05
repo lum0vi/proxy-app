@@ -3,13 +3,15 @@ import { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { config } from '../config.js';
-import { sql } from '../db/index.js';
+import { sql, type Database } from '../db/index.js';
 import { decryptSecret, sha256 } from '../lib/crypto.js';
 import { AppError } from '../lib/errors.js';
 import { proxyRequests } from '../observability/metrics.js';
 import type { AuthenticatedRequest } from '../types.js';
 import { acquireLease, emptyUsage, finalizeUsage, keyHash, resolveKey, type LeaseContext } from './accounting.js';
 import { prepareMedia } from './media.js';
+import { isJsonMediaType, mediaType } from './response-type.js';
+import { withModelDatabase } from './database.js';
 
 interface VideoJob {
   id: string;
@@ -43,14 +45,14 @@ function publicJob(job: VideoJob) {
     error: job.state === 'FAILED' ? { code: 'VIDEO_GENERATION_FAILED', message: 'The video could not be generated. No balance was charged.' } : null };
 }
 
-async function jobRow(id: string) {
-  const [job] = await sql<VideoJob[]>`SELECT * FROM video_jobs WHERE id = ${id}`;
+async function jobRow(id: string, db: Database = sql) {
+  const [job] = await db<VideoJob[]>`SELECT * FROM video_jobs WHERE id = ${id}`;
   if (!job) throw notFound();
   return job;
 }
 
-async function credential(job: VideoJob) {
-  const [row] = await sql<{ encryptedKey: string }[]>`SELECT encrypted_key FROM upstream_credentials WHERE id = ${job.upstreamCredentialId}`;
+async function credential(job: VideoJob, db: Database = sql) {
+  const [row] = await db<{ encryptedKey: string }[]>`SELECT encrypted_key FROM upstream_credentials WHERE id = ${job.upstreamCredentialId}`;
   if (!row) throw new Error('Video credential unavailable');
   return decryptSecret(row.encryptedKey);
 }
@@ -61,7 +63,7 @@ function upstreamUrl(job: VideoJob, suffix = '') {
 }
 
 async function jsonResponse(response: Response) {
-  if (!response.body || !response.headers.get('content-type')?.includes('json')) {
+  if (!response.body || !isJsonMediaType(mediaType(response.headers.get('content-type')))) {
     await response.body?.cancel(); throw new Error('Invalid video response');
   }
   const reader = response.body.getReader();
@@ -81,8 +83,8 @@ async function jsonResponse(response: Response) {
   } finally { await reader.cancel().catch(() => undefined); }
 }
 
-async function review(id: string, reason: string) {
-  await sql.begin(async tx => {
+async function review(id: string, reason: string, db: Database = sql) {
+  await db.begin(async tx => {
     const [job] = await tx<VideoJob[]>`UPDATE video_jobs SET state = 'REVIEW', last_error = ${reason},
       poll_locked_until = NULL, updated_at = now() WHERE id = ${id} AND state NOT IN ('COMPLETED','FAILED') RETURNING *`;
     if (job) await tx`UPDATE usage_records SET error_code = ${reason} WHERE request_id = ${job.requestId} AND status = 'STARTED'`;
@@ -90,8 +92,8 @@ async function review(id: string, reason: string) {
 }
 
 async function applyResult(id: string, value: Record<string, unknown>, release = false,
-  audit?: { actorId: string; action: string; metadata: Record<string, string>; ip: string }) {
-  await sql.begin(async tx => {
+  audit?: { actorId: string; action: string; metadata: Record<string, string>; ip: string }, db: Database = sql) {
+  await db.begin(async tx => {
     const [job] = await tx<VideoJob[]>`SELECT * FROM video_jobs WHERE id = ${id} FOR UPDATE`;
     if (!job || ['COMPLETED', 'FAILED'].includes(job.state)) {
       if (audit) throw new AppError(409, 'VIDEO_ALREADY_SETTLED', 'This video is already settled');
@@ -126,25 +128,27 @@ async function applyResult(id: string, value: Record<string, unknown>, release =
   });
 }
 
-export async function refreshVideoJob(id: string, force = false): Promise<void> {
-  const [job] = await sql<VideoJob[]>`UPDATE video_jobs SET poll_locked_until = now() + interval '45 seconds'
+export async function refreshVideoJob(id: string, force = false, run: typeof withModelDatabase = work => work(sql)): Promise<void> {
+  const [job] = await run(async db => db<VideoJob[]>`UPDATE video_jobs SET poll_locked_until = now() + interval '45 seconds'
     WHERE id = ${id} AND state IN ('QUEUED','IN_PROGRESS') AND upstream_id IS NOT NULL
-      AND (${force} OR poll_after <= now()) AND (poll_locked_until IS NULL OR poll_locked_until < now()) RETURNING *`;
+      AND (${force} OR poll_after <= now()) AND (poll_locked_until IS NULL OR poll_locked_until < now()) RETURNING *`);
   if (!job) return;
-  if (Date.now() - job.createdAt.getTime() > config.VIDEO_JOB_TIMEOUT_MS) return review(id, 'VIDEO_TIMEOUT_UNCONFIRMED');
+  if (Date.now() - job.createdAt.getTime() > config.VIDEO_JOB_TIMEOUT_MS) return run(db => review(id, 'VIDEO_TIMEOUT_UNCONFIRMED', db));
   try {
-    const response = await fetch(upstreamUrl(job), { headers: { authorization: `Bearer ${await credential(job)}` },
+    const secret = await run(db => credential(job, db));
+    const response = await fetch(upstreamUrl(job), { headers: { authorization: `Bearer ${secret}` },
       redirect: 'manual', signal: AbortSignal.timeout(20_000) });
     if (!response.ok) {
       await response.body?.cancel();
       // A missing/expired job is not evidence that generation failed.
-      if ([400, 401, 402, 403, 404, 410].includes(response.status)) return review(id, 'VIDEO_STATUS_UNCONFIRMED');
+      if ([400, 401, 402, 403, 404, 410].includes(response.status)) return run(db => review(id, 'VIDEO_STATUS_UNCONFIRMED', db));
       throw new Error('Video status unavailable');
     }
-    await applyResult(id, await jsonResponse(response));
+    const value = await jsonResponse(response);
+    await run(db => applyResult(id, value, false, undefined, db));
   } catch {
-    await sql`UPDATE video_jobs SET poll_locked_until = NULL, poll_after = now() + interval '30 seconds',
-      last_error = 'VIDEO_POLL_RETRY', updated_at = now() WHERE id = ${id} AND state IN ('QUEUED','IN_PROGRESS')`;
+    await run(async db => db`UPDATE video_jobs SET poll_locked_until = NULL, poll_after = now() + interval '30 seconds',
+      last_error = 'VIDEO_POLL_RETRY', updated_at = now() WHERE id = ${id} AND state IN ('QUEUED','IN_PROGRESS')`);
   }
 }
 
@@ -156,28 +160,28 @@ export async function processVideoJobs(): Promise<void> {
   for (let index = 0; index < jobs.length; index += 4) await Promise.all(jobs.slice(index, index + 4).map(job => refreshVideoJob(job.id)));
 }
 
-async function owner(request: FastifyRequest) {
+async function owner(request: FastifyRequest, db: Database) {
   if (!config.proxyAllowedPaths.includes('/v1/videos')) throw new AppError(404, 'ENDPOINT_NOT_ALLOWED', 'Videos API is not enabled');
-  return resolveKey(sql, keyHash(request), false, true);
+  return resolveKey(db, keyHash(request), false, true);
 }
 
-async function ownedJob(request: FastifyRequest) {
-  const key = await owner(request);
+async function ownedJob(request: FastifyRequest, db: Database) {
+  const key = await owner(request, db);
   const { id } = request.params as { id: string };
-  const job = await jobRow(jobId(id));
+  const job = await jobRow(jobId(id), db);
   if (job.apiKeyId !== key.id) throw notFound();
   return job;
 }
 
 export async function videoRoutes(app: FastifyInstance) {
-  app.post('/v1/videos', { bodyLimit: 32 * 1024 * 1024 }, async (request, reply) => {
-    const key = await owner(request);
+  app.post('/v1/videos', { bodyLimit: config.PROXY_MAX_BODY_BYTES }, async (request, reply) => {
+    const key = await withModelDatabase(db => owner(request, db));
     if (request.url.includes('?')) throw new AppError(400, 'QUERY_NOT_SUPPORTED', 'Use the request body');
     const body = await prepareMedia(request, true);
     const supplied = request.headers['idempotency-key'];
     if (supplied !== undefined && (typeof supplied !== 'string' || !/^[\x21-\x7e]{1,200}$/.test(supplied))) throw new AppError(400, 'INVALID_IDEMPOTENCY_KEY', 'Invalid Idempotency-Key');
     const idempotency = supplied ? sha256(String(supplied)) : null;
-    const created = await sql.begin(async tx => {
+    const created = await withModelDatabase(db => db.begin(async tx => {
       if (idempotency) {
         await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`video:${key.id}:${idempotency}`}, 0))`;
         const [previous] = await tx<VideoJob[]>`SELECT * FROM video_jobs WHERE api_key_id = ${key.id} AND idempotency_key = ${idempotency}`;
@@ -195,7 +199,7 @@ export async function videoRoutes(app: FastifyInstance) {
         VALUES (${id}, ${key.id}, ${lease.credential.id}, ${lease.id}, ${lease.requestId}, ${body.model}, ${body.videoSeconds!},
           ${typeof body.media?.size === 'string' ? body.media.size : null}, ${idempotency}, ${body.inputHash!}, ${tx.json(JSON.parse(JSON.stringify(snapshot)))})`;
       return { id, fresh: true, lease };
-    });
+    }));
     reply.header('cache-control', 'no-store').header('x-proxy-request-id', created.lease.requestId);
     if (created.fresh) {
       let status = '502';
@@ -206,40 +210,44 @@ export async function videoRoutes(app: FastifyInstance) {
           body: new Uint8Array(body.buffer), redirect: 'manual', signal: AbortSignal.timeout(Math.min(60_000, config.UPSTREAM_REQUEST_TIMEOUT_MS)),
         });
         status = String(response.status);
-        if (response.ok) await applyResult(created.id, await jsonResponse(response));
+        if (response.ok) {
+          const value = await jsonResponse(response);
+          await withModelDatabase(db => applyResult(created.id, value, false, undefined, db));
+        }
         else {
           await response.body?.cancel();
-          if ([400, 401, 402, 403, 404, 413, 415, 422, 429].includes(response.status)) await applyResult(created.id, {}, true);
-          else await review(created.id, 'VIDEO_SUBMISSION_UNCONFIRMED');
+          if ([400, 401, 402, 403, 404, 413, 415, 422, 429].includes(response.status)) {
+            await withModelDatabase(db => applyResult(created.id, {}, true, undefined, db));
+          } else await withModelDatabase(db => review(created.id, 'VIDEO_SUBMISSION_UNCONFIRMED', db));
         }
-      } catch { await review(created.id, 'VIDEO_SUBMISSION_UNCONFIRMED'); }
+      } catch { await withModelDatabase(db => review(created.id, 'VIDEO_SUBMISSION_UNCONFIRMED', db)); }
       finally { proxyRequests.inc({ provider: created.lease.credential.providerSlug, endpoint: '/v1/videos', status }); }
     }
-    return publicJob(await jobRow(created.id));
+    return publicJob(await withModelDatabase(db => jobRow(created.id, db)));
   });
 
-  app.get('/v1/videos', async (request, reply) => {
-    const key = await owner(request);
+  app.get('/v1/videos', (request, reply) => withModelDatabase(async sql => {
+    const key = await owner(request, sql);
     const query = z.object({ limit: z.coerce.number().int().min(1).max(100).default(20), after: z.string().optional(), order: z.enum(['asc', 'desc']).default('desc') }).strict().parse(request.query);
     const after = query.after ? jobId(query.after) : null;
-    if (after && (await jobRow(after)).apiKeyId !== key.id) throw notFound();
+    if (after && (await jobRow(after, sql)).apiKeyId !== key.id) throw notFound();
     const jobs = await sql<VideoJob[]>`SELECT * FROM video_jobs WHERE api_key_id = ${key.id}
       ${after ? sql`AND (created_at, id) ${query.order === 'asc' ? sql`>` : sql`<`} (SELECT created_at, id FROM video_jobs WHERE id = ${after})` : sql``}
       ORDER BY created_at ${query.order === 'asc' ? sql`ASC` : sql`DESC`}, id ${query.order === 'asc' ? sql`ASC` : sql`DESC`} LIMIT ${query.limit + 1}`;
     reply.header('cache-control', 'no-store');
     return { object: 'list', data: jobs.slice(0, query.limit).map(publicJob), has_more: jobs.length > query.limit,
       first_id: jobs[0] ? publicId(jobs[0].id) : null, last_id: jobs.slice(0, query.limit).at(-1) ? publicId(jobs.slice(0, query.limit).at(-1)!.id) : null };
-  });
+  }));
 
   app.get('/v1/videos/:id', async (request, reply) => {
-    const job = await ownedJob(request);
-    await refreshVideoJob(job.id);
+    const job = await withModelDatabase(db => ownedJob(request, db));
+    await refreshVideoJob(job.id, false, withModelDatabase);
     reply.header('cache-control', 'no-store');
-    return publicJob(await jobRow(job.id));
+    return publicJob(await withModelDatabase(db => jobRow(job.id, db)));
   });
 
   app.get('/v1/videos/:id/content', async (request, reply) => {
-    const job = await ownedJob(request);
+    const job = await withModelDatabase(db => ownedJob(request, db));
     const { variant } = z.object({ variant: z.enum(['video', 'thumbnail', 'spritesheet']).default('video') }).strict().parse(request.query);
     if (job.state !== 'COMPLETED') throw new AppError(409, 'VIDEO_NOT_READY', 'Video is not completed');
     if (job.expiresAt && job.expiresAt.getTime() <= Date.now()) throw new AppError(410, 'VIDEO_EXPIRED', 'Video download has expired');
@@ -247,7 +255,7 @@ export async function videoRoutes(app: FastifyInstance) {
     const close = () => disconnect.abort();
     reply.raw.once('close', close);
     try {
-      const headers = new Headers({ authorization: `Bearer ${await credential(job)}` });
+      const headers = new Headers({ authorization: `Bearer ${await withModelDatabase(db => credential(job, db))}` });
       const range = request.headers.range;
       if (range !== undefined) {
         if (!/^bytes=(?:\d+-\d*|-\d+)$/.test(range)) throw new AppError(400, 'INVALID_RANGE', 'Use a single byte range');
@@ -260,7 +268,7 @@ export async function videoRoutes(app: FastifyInstance) {
         throw new AppError(response.status === 404 || response.status === 410 ? 410 : response.status === 416 ? 416 : 502,
           'VIDEO_DOWNLOAD_UNAVAILABLE', 'Video download is unavailable');
       }
-      const type = response.headers.get('content-type')?.split(';')[0];
+      const type = mediaType(response.headers.get('content-type'));
       if (!type || !['video/mp4', 'video/webm', 'image/jpeg', 'image/png', 'image/webp', 'application/octet-stream'].includes(type)) {
         await response.body.cancel(); throw new AppError(502, 'INVALID_VIDEO_CONTENT', 'Invalid video content type');
       }

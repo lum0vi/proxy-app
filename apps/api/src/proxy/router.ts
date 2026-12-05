@@ -1,26 +1,27 @@
 import { once } from 'node:events';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { config } from '../config.js';
-import { sql } from '../db/index.js';
+import type { Database } from '../db/index.js';
 import { decryptSecret } from '../lib/crypto.js';
 import { AppError } from '../lib/errors.js';
 import { activeProxyRequests, proxyAccountingAnomalies, proxyDuration, proxyRequests, upstreamTimeToFirstByte } from '../observability/metrics.js';
 import { enabledEndpoint, nativeHeaders, prepareInference, upstreamHeaders } from './request.js';
 import type { Protocol } from './protocols.js';
 import { PublicEventStream } from './public-stream.js';
+import { isJsonMediaType, mediaType } from './response-type.js';
+import { withModelDatabase } from './database.js';
 import { StreamUsageTracker, extractUsage } from './usage.js';
-import { emptyUsage, finalizeUsage, keyHash, resolveKey, unavailable, type CredentialContext, type LeaseContext } from './accounting.js';
-import { acquireLeaseWithWait } from './admission.js';
+import { acquireLease, emptyUsage, finalizeUsage, keyHash, resolveKey, unavailable, type CredentialContext, type LeaseContext } from './accounting.js';
 import { prepareMedia } from './media.js';
 import { videoRoutes } from './videos.js';
 
 const bearerBlocked = new Set([401, 402, 403]);
 
-async function listModels(hash: string, gemini: boolean, anthropic = false) {
+async function listModels(sql: Database, hash: string, gemini: boolean, anthropic = false) {
   const key = await resolveKey(sql, hash);
   const rows = await sql<{ model: string; protocol: Protocol }[]>`
-    SELECT model, protocol FROM usable_key_models
-    WHERE api_key_id = ${key.id} AND (${!gemini} OR protocol = 'GEMINI') AND (${!anthropic} OR protocol = 'ANTHROPIC') ORDER BY model
+    SELECT model, protocol FROM key_model_catalog(ARRAY[${key.id}::uuid])
+    WHERE (${!gemini} OR protocol = 'GEMINI') AND (${!anthropic} OR protocol = 'ANTHROPIC') ORDER BY model
   `;
   if (gemini) return { models: rows.map(({ model }) => ({
     name: `models/${model}`, displayName: model, supportedGenerationMethods: ['generateContent', 'streamGenerateContent', 'countTokens'],
@@ -38,7 +39,7 @@ async function listModels(hash: string, gemini: boolean, anthropic = false) {
   return { object: 'list', data: [...models].map(([id, protocols]) => ({ id, object: 'model', created: 0, owned_by: 'unknown', protocols })) };
 }
 
-async function markDegraded(credential: CredentialContext, reason: string): Promise<void> {
+async function markDegraded(sql: Database, credential: CredentialContext, reason: string): Promise<void> {
   await sql`
     UPDATE upstream_credentials SET status = 'DEGRADED', catalog_valid_until = NULL,
       last_error = ${reason}, updated_at = now()
@@ -47,10 +48,8 @@ async function markDegraded(credential: CredentialContext, reason: string): Prom
 }
 
 function updateClientHeaders(response: Response, reply: FastifyReply, requestId: string) {
-  for (const name of ['content-type', 'retry-after']) {
-    const value = response.headers.get(name);
-    if (value) reply.header(name, value);
-  }
+  const retryAfter = response.headers.get('retry-after');
+  if (retryAfter) reply.header('retry-after', retryAfter);
   reply.header('cache-control', 'no-store');
   reply.header('x-proxy-request-id', requestId);
 }
@@ -74,13 +73,14 @@ async function readBody(response: Response, limit: number, onFirstByte?: () => v
 
 export async function proxyRoutes(app: FastifyInstance): Promise<void> {
   await videoRoutes(app);
-  for (const prefix of ['/v1/*', '/v1beta/*']) app.all(prefix, { bodyLimit: 32 * 1024 * 1024 }, async (request, reply) => {
+  for (const prefix of ['/v1/*', '/v1beta/*']) app.all(prefix, { bodyLimit: config.PROXY_MAX_BODY_BYTES }, async (request, reply) => {
     const endpoint = enabledEndpoint(request);
     const hash = keyHash(request);
     if (endpoint === '/v1/models' || endpoint === '/v1beta/models' || endpoint.endsWith('/models/:model')) {
       reply.header('cache-control', 'no-store');
       const gemini = endpoint.startsWith('/v1beta/');
-      const catalog = await listModels(hash, gemini, !gemini && !!(request.headers['anthropic-version'] || request.headers['x-api-key']));
+      const catalog = await withModelDatabase(db =>
+        listModels(db, hash, gemini, !gemini && !!(request.headers['anthropic-version'] || request.headers['x-api-key'])));
       const items = 'models' in catalog ? catalog.models! : catalog.data!;
       if (endpoint.endsWith('/:model')) {
         const id = request.url.split('?', 1)[0]!.split('/').at(-1);
@@ -101,7 +101,7 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
         last_id: (page.at(-1) as { id: string } | undefined)?.id ?? null }) };
     }
 
-    const key = await resolveKey(sql, hash);
+    const key = await withModelDatabase(db => resolveKey(db, hash));
     const body = endpoint.startsWith('/v1/images/') ? await prepareMedia(request) : prepareInference(request, endpoint, key.id);
     let clientClosed = false;
     const disconnect = new AbortController();
@@ -109,7 +109,13 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
     reply.raw.once('close', close);
     if (reply.raw.destroyed) close();
     let lease: LeaseContext;
-    try { lease = await acquireLeaseWithWait(hash, endpoint, body, disconnect.signal); }
+    try {
+      disconnect.signal.throwIfAborted();
+      lease = await withModelDatabase(db => {
+        disconnect.signal.throwIfAborted();
+        return acquireLease(hash, endpoint, body, db);
+      });
+    }
     catch (error) {
       reply.raw.off('close', close);
       if (clientClosed) return;
@@ -130,8 +136,10 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
     const signal = AbortSignal.any([timeout, disconnect.signal]);
     activeProxyRequests.inc({ provider });
 
+    let settlement: Parameters<typeof finalizeUsage>[2] | undefined;
     const finalize = async (result: Parameters<typeof finalizeUsage>[2]) => {
-      await finalizeUsage(lease, body.model, result);
+      const intended = settlement ??= result;
+      await withModelDatabase(db => finalizeUsage(lease, body.model, intended, db));
       finalized = true;
     };
     try {
@@ -151,7 +159,7 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
         bytesSeen = true;
         upstreamTimeToFirstByte.observe({ provider, endpoint }, (performance.now() - started) / 1000);
       };
-      const contentType = response.headers.get('content-type') ?? '';
+      const contentType = mediaType(response.headers.get('content-type'));
       if (!response.ok) {
         if (bearerBlocked.has(response.status)) shouldDegrade = `Inference returned HTTP ${response.status}`;
         await response.body?.cancel().catch(() => undefined);
@@ -171,7 +179,8 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
 
       updateClientHeaders(response, reply, lease.requestId);
       reply.code(response.status);
-      if (!body.countOnly && contentType.includes('text/event-stream') && response.body) {
+      if (!body.countOnly && contentType === 'text/event-stream' && response.body) {
+        reply.type('text/event-stream; charset=utf-8');
         tracker = new StreamUsageTracker(lease.rate.protocol);
         reply.hijack();
         streamOpened = true;
@@ -180,23 +189,28 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
           if (value !== undefined) reply.raw.setHeader(name, value);
         }
         const reader = response.body.getReader();
-        const events = new PublicEventStream(lease.rate.protocol);
+        const events = new PublicEventStream(lease.rate.protocol, frame => {
+          for (let offset = 0; offset < frame.length; offset += 64 * 1024) {
+            tracker!.push(frame.subarray(offset, offset + 64 * 1024));
+          }
+        });
         reply.raw.flushHeaders();
         try {
           for (;;) {
             const { done, value } = await reader.read();
             if (done) break;
             observeFirstByte();
-            tracker.push(value);
             for (const event of events.push(value)) {
               if (!reply.raw.write(event)) await once(reply.raw, 'drain', { signal });
             }
           }
+          for (const event of events.finish()) {
+            if (!reply.raw.write(event)) await once(reply.raw, 'drain', { signal });
+          }
         } finally {
+          events.close();
           await reader.cancel().catch(() => undefined);
         }
-        const tail = events.finish();
-        if (tail && !reply.raw.write(tail)) await once(reply.raw, 'drain', { signal });
         if (!tracker.terminal || tracker.terminal === 'failed') statusLabel = '502';
         const ok = statusLabel !== '502';
         const hasUsage = tracker.observedUsage();
@@ -212,10 +226,11 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
         return;
       }
 
-      if (!contentType.includes('json')) {
+      if (!isJsonMediaType(contentType)) {
         await response.body?.cancel();
         throw new AppError(502, 'UPSTREAM_INVALID_RESPONSE', 'Expected a JSON or event-stream response');
       }
+      reply.type('application/json; charset=utf-8');
       const payload = await readBody(response, 32 * 1024 * 1024, observeFirstByte);
       let parsed: { status?: string; error?: unknown; data?: unknown[]; input_tokens?: unknown; totalTokens?: unknown };
       try { parsed = JSON.parse(payload.toString('utf8')); } catch { throw new AppError(502, 'UPSTREAM_INVALID_RESPONSE', 'Provider returned invalid JSON'); }
@@ -267,7 +282,7 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
       }
     } finally {
       reply.raw.off('close', close);
-      if (shouldDegrade) await markDegraded(credential, shouldDegrade).catch(() => {
+      if (shouldDegrade) await withModelDatabase(db => markDegraded(db, credential, shouldDegrade!)).catch(() => {
         request.log.error({ requestId: lease.requestId }, 'Could not update upstream credential health');
       });
       activeProxyRequests.dec({ provider });

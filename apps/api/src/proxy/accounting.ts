@@ -161,7 +161,7 @@ async function activeCredential(transaction: postgres.TransactionSql, key: KeyCo
   return credential;
 }
 
-export async function acquireLease(hash: string, endpoint: string, requestBody: Inference, db?: postgres.TransactionSql): Promise<LeaseContext> {
+export async function acquireLease(hash: string, endpoint: string, requestBody: Inference, db: postgres.Sql | postgres.TransactionSql = sql): Promise<LeaseContext> {
   const { model, buffer, outputBudget, images } = requestBody;
   const acquire = async (transaction: postgres.TransactionSql) => {
     const key = await resolveKey(transaction, hash, true);
@@ -236,12 +236,12 @@ export async function acquireLease(hash: string, endpoint: string, requestBody: 
     `;
     return { id: lease.id, requestId, key, credential, rate };
   };
-  return db ? acquire(db) : sql.begin(acquire);
+  return 'savepoint' in db ? acquire(db) : db.begin(acquire);
 }
 
 export async function finalizeUsage(lease: LeaseContext, model: string, result: {
   usage: Usage | null; status: Outcome; httpStatus?: number | undefined; errorCode?: string | undefined;
-}, db?: postgres.TransactionSql): Promise<void> {
+}, db: postgres.Sql | postgres.TransactionSql = sql): Promise<void> {
   const { usage, status, httpStatus, errorCode } = result;
   const accounting = usage ?? emptyUsage;
   const measuredCost = usage ? calculateUsageCost({ ...usage, ...lease.rate }) : new Decimal(0);
@@ -285,7 +285,7 @@ export async function finalizeUsage(lease: LeaseContext, model: string, result: 
     } else await transaction`DELETE FROM request_leases WHERE id = ${lease.id}`;
     return updated.length > 0;
   };
-  const posted = db ? await settle(db) : await sql.begin(settle);
+  const posted = 'savepoint' in db ? await settle(db) : await db.begin(settle);
   if (posted && cost.gt(0)) usageCost.inc({ provider: lease.credential.providerSlug, model }, cost.toNumber());
   if (posted && (accounting.estimated || errorCode?.includes('UNCONFIRMED'))) {
     proxyAccountingAnomalies.inc({ provider: lease.credential.providerSlug, kind: accounting.estimated ? 'estimated' : 'unconfirmed' });

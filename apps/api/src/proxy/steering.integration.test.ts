@@ -5,11 +5,12 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import { config } from '../config.js';
-import { sql } from '../db/index.js';
+import { createModelDatabase, sql } from '../db/index.js';
 import { decryptSecret, encryptSecret, upstreamKeyFingerprint, sha256 } from '../lib/crypto.js';
 import { createOrder, markOrderPaid, tryFulfillPaidOrder } from '../services/orders.js';
-import { queuedProxyRequests } from '../observability/metrics.js';
+import { proxyAdmissionSlots, queuedProxyRequests } from '../observability/metrics.js';
 import { acquireLease, finalizeUsage } from './accounting.js';
+import { ModelDatabasePool } from './database.js';
 
 const integration = process.env.RUN_INTEGRATION_TESTS === 'true' ? describe : describe.skip;
 
@@ -17,8 +18,8 @@ integration('Codex steering and request admission', () => {
   let app: FastifyInstance, upstream: FastifyInstance, origin = '';
   let poolId = '', credentialId = '', productId = '', userId = '', keyId = '', secret = '';
   const seen: string[] = [], streams = new Map<string, ServerResponse>();
-  const originalWait = config.PROXY_CONCURRENCY_WAIT_MS;
-  const setWait = (ms: number) => Object.assign(config, { PROXY_CONCURRENCY_WAIT_MS: ms });
+  const originalLimits = { PROXY_CONCURRENCY_WAIT_MS: config.PROXY_CONCURRENCY_WAIT_MS,
+    PROXY_MAX_ACTIVE_REQUESTS: config.PROXY_MAX_ACTIVE_REQUESTS, PROXY_MAX_QUEUED_REQUESTS: config.PROXY_MAX_QUEUED_REQUESTS };
   const queued = async () => (await queuedProxyRequests.get()).values[0]?.value ?? 0;
   const body = (input: string, stream = false) => ({ model: 'steering-model', input, stream, max_output_tokens: 100 });
   const headers = () => ({ authorization: `Bearer ${secret}`, 'content-type': 'application/json' });
@@ -44,6 +45,7 @@ integration('Codex steering and request admission', () => {
     upstream.post('/v1/responses', async (request, reply) => {
       const input = (request.body as { input: string }).input; seen.push(input);
       if (input === 'reject-429') return reply.code(429).header('retry-after', '3').send({ error: { message: 'Provider capacity' } });
+      if (input === 'unexpected-mime') return reply.type('text/html').send('upstream output');
       if ((request.body as { stream?: boolean }).stream) {
         reply.hijack(); streams.set(input, reply.raw);
         reply.raw.once('close', () => streams.delete(input));
@@ -75,10 +77,11 @@ integration('Codex steering and request admission', () => {
     await sql.begin(tx => markOrderPaid(String(order.id), tx)); await tryFulfillPaidOrder(String(order.id));
     const [key] = await sql<{ id: string; encryptedKey: string }[]>`SELECT id, encrypted_key FROM api_keys WHERE user_id = ${userId}`;
     keyId = key!.id; secret = decryptSecret(key!.encryptedKey);
+    Object.assign(config, { PROXY_CONCURRENCY_WAIT_MS: 1500, PROXY_MAX_ACTIVE_REQUESTS: 1, PROXY_MAX_QUEUED_REQUESTS: 4 });
     app = await buildApp(); origin = await app.listen({ host: '127.0.0.1', port: 0 });
   });
   afterAll(async () => {
-    setWait(originalWait);
+    Object.assign(config, originalLimits);
     for (const stream of streams.values()) stream.destroy();
     app?.server.closeAllConnections(); upstream?.server.closeAllConnections();
     await app?.close(); await upstream?.close();
@@ -120,8 +123,7 @@ integration('Codex steering and request admission', () => {
     } finally { await sql`UPDATE api_keys SET credits_total = 20 WHERE id = ${keyId}`; }
   });
 
-  it.each([1, 2])('waits for the previous stream before a follow-up (key concurrency %s, provider concurrency 1)', async limit => {
-    setWait(2000);
+  it.each([1, 2])('waits for a global slot before acquiring a lease (key concurrency %s, provider concurrency 1)', async limit => {
     await sql`UPDATE api_keys SET concurrency_limit = ${limit} WHERE id = ${keyId}`;
     const name = `overlap-${limit}`, next = `${name}-followup`;
     const first = await request(name, true);
@@ -140,14 +142,13 @@ integration('Codex steering and request admission', () => {
   });
 
   it('bounds the queue and removes disconnected waiters without sending or charging them', async () => {
-    setWait(2000);
     const first = await request('queue-held', true);
     const controllers = Array.from({ length: 4 }, () => new AbortController());
     const pending = controllers.map((controller, index) => request(`queued-${index}`, false, controller.signal).catch(() => null));
     try {
       await until(async () => await queued() === 4, 'Queue did not fill');
       const overflow = await request('queue-overflow');
-      expect((await overflow.json() as { error: { code: string } }).error.code).toBe('KEY_CONCURRENCY_LIMIT');
+      expect((await overflow.json() as { error: { code: string } }).error.code).toBe('AI_QUEUE_FULL');
       expect(overflow.status).toBe(429); expect(overflow.headers.get('retry-after')).toBe('1');
       controllers[0]!.abort(); expect(await pending[0]).toBeNull();
       await until(async () => await queued() === 3, 'Cancelled waiter was not removed');
@@ -162,31 +163,32 @@ integration('Codex steering and request admission', () => {
     expect(await queued()).toBe(0);
   });
 
-  it('returns a retryable 429 after bounded waiting instead of exceeding a real concurrency limit', async () => {
-    setWait(100);
+  it('returns a retryable 429 after the global wait deadline', async () => {
     const first = await request('timeout-held', true);
     try {
-      const response = await request('queue-timeout'); await response.text();
+      const response = await request('queue-timeout');
+      expect((await response.json() as { error: { code: string } }).error.code).toBe('AI_QUEUE_TIMEOUT');
       expect(response.status).toBe(429); expect(response.headers.get('retry-after')).toBe('1');
       expect(seen).not.toContain('queue-timeout'); expect(await queued()).toBe(0);
     } finally { finish('timeout-held'); await first.text(); }
     await settled(first.headers.get('x-proxy-request-id')!);
   });
 
-  it('rechecks account access while queued', async () => {
-    setWait(2000);
+  it('checks account access when a queued request is promoted', async () => {
     const first = await request('suspension-held', true);
     const pending = request('suspended-followup');
     try {
       await until(async () => await queued() === 1, 'Follow-up was not queued');
       await sql`UPDATE users SET status = 'SUSPENDED' WHERE id = ${userId}`;
+      finish('suspension-held'); await first.text();
       const response = await pending;
       expect((await response.json() as { error: { code: string } }).error.code).toBe('USER_INACTIVE');
       expect(response.status).toBe(403); expect(seen).not.toContain('suspended-followup');
       expect(await queued()).toBe(0);
     } finally {
       await sql`UPDATE users SET status = 'ACTIVE' WHERE id = ${userId}`;
-      finish('suspension-held'); await first.text();
+      finish('suspension-held');
+      if (!first.bodyUsed) await first.text();
     }
     await settled(first.headers.get('x-proxy-request-id')!);
   });
@@ -199,6 +201,81 @@ integration('Codex steering and request admission', () => {
     const [record] = await sql`SELECT status, retail_cost::text FROM usage_records WHERE request_id = ${response.headers.get('x-proxy-request-id')}`;
     expect(record).toMatchObject({ status: 'FAILED', retailCost: '0.00000000' });
     expect(await queued()).toBe(0);
+  });
+
+  it('does not forward an unacceptable upstream media type to the client', async () => {
+    const response = await request('unexpected-mime');
+    expect(response.status).toBe(502);
+    expect(response.headers.get('content-type')).toMatch(/^application\/json/);
+    expect((await response.json() as { error: { code: string } }).error.code).toBe('UPSTREAM_INVALID_RESPONSE');
+  });
+
+  it('releases the HTTP slot after a database lock timeout without running or charging the model', async () => {
+    const original = config.PROXY_DATABASE_TIMEOUT_MS;
+    Object.assign(config, { PROXY_DATABASE_TIMEOUT_MS: 1000 });
+    try {
+      await sql.begin(async tx => {
+        await tx`SELECT id FROM api_keys WHERE id = ${keyId} FOR UPDATE`;
+        const [before] = await tx`SELECT credits_used FROM api_keys WHERE id = ${keyId}`;
+        const response = await request('db-timeout', false, AbortSignal.timeout(4000));
+        expect(response.status).toBe(503);
+        expect((await response.json() as { error: { code: string } }).error.code).toBe('MODEL_DATABASE_TIMEOUT');
+        expect(seen).not.toContain('db-timeout');
+        const [after] = await tx`SELECT credits_used FROM api_keys WHERE id = ${keyId}`;
+        expect(after).toEqual(before);
+        const [leases] = await tx`SELECT count(*)::int AS count FROM request_leases WHERE api_key_id = ${keyId} AND in_flight`;
+        expect(leases?.count).toBe(0);
+        expect((await proxyAdmissionSlots.get()).values[0]?.value).toBe(0);
+      });
+    } finally { Object.assign(config, { PROXY_DATABASE_TIMEOUT_MS: original }); }
+    const recovered = await request('db-recovered');
+    expect(recovered.status).toBe(200);
+    await recovered.text();
+  });
+
+  it('cancels a database pool waiter before any SQL starts', async () => {
+    const pool = new ModelDatabasePool(1, createModelDatabase);
+    try {
+      const first = pool.run(1000, async db => db`SELECT pg_sleep(0.25)`);
+      let ran = false;
+      const second = pool.run(50, async db => {
+        ran = true;
+        return db`SELECT 1`;
+      });
+      await expect(second).rejects.toMatchObject({ code: 'MODEL_DATABASE_TIMEOUT' });
+      await first;
+      expect(ran).toBe(false);
+      await expect(pool.run(1000, async db => db`SELECT 1 AS ok`)).resolves.toMatchObject([{ ok: 1 }]);
+    } finally { await pool.close(); }
+  });
+
+  it('retries the same settlement after a lock timeout and charges a completed stream once', async () => {
+    const [before] = await sql`SELECT credits_used::text FROM api_keys WHERE id = ${keyId}`;
+    const stream = await request('db-settlement', true);
+    expect(stream.status).toBe(200);
+    const id = stream.headers.get('x-proxy-request-id')!;
+    const drained = stream.text().catch(() => undefined);
+    const original = config.PROXY_DATABASE_TIMEOUT_MS;
+    Object.assign(config, { PROXY_DATABASE_TIMEOUT_MS: 1000 });
+    try {
+      await sql.begin(async tx => {
+        await tx`SELECT id FROM api_keys WHERE id = ${keyId} FOR UPDATE`;
+        finish('db-settlement');
+        await delay(1300);
+      });
+      await drained;
+      await settled(id);
+      const [record] = await sql`
+        SELECT u.status, u.retail_cost > 0 AS charged,
+          ak.credits_used = ${before!.creditsUsed}::numeric + u.retail_cost AS charged_once
+        FROM usage_records u JOIN api_keys ak ON ak.id = u.api_key_id WHERE u.request_id = ${id}
+      `;
+      expect(record).toMatchObject({ status: 'SUCCEEDED', charged: true, chargedOnce: true });
+      expect(seen.filter(input => input === 'db-settlement')).toHaveLength(1);
+    } finally {
+      Object.assign(config, { PROXY_DATABASE_TIMEOUT_MS: original });
+      finish('db-settlement');
+    }
   });
 
   it('settles an interrupted request only once, preserving its financial hold on repeated finalization', async () => {

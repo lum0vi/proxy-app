@@ -1,0 +1,13 @@
+groups:
+  - name: load-safety
+    rules:
+      - record: ksapi_load_guard_target
+        expr: (sum(up{job=~"proxiapp|observer|mock|postgres|nginx|host"}) != bool 6) or on() vector(1)
+      - record: ksapi_load_guard_memory
+        expr: (node_memory_MemAvailable_bytes < bool clamp_min(node_memory_MemTotal_bytes * 0.10, 536870912)) or on() vector(1)
+      - record: ksapi_load_guard_disk
+        expr: (ksapi_load_docker_available_bytes < bool clamp_min(ksapi_load_docker_total_bytes * 0.05, 2147483648)) or on() vector(1)
+      - record: ksapi_load_guard_cpu
+        expr: ((1 - avg(rate(node_cpu_seconds_total{mode="idle"}[30s]))) > bool 0.95) or on() vector(1)
+      - record: ksapi_load_guard_event_loop
+        expr: (max(avg_over_time(proxiapp_nodejs_eventloop_lag_p99_seconds[30s])) > bool 0.5) or on() vector(1)

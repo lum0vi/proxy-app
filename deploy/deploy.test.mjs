@@ -222,7 +222,10 @@ test('release upload contains only deploy configuration, pins host identity and 
   const keyPath = commands[0][commands[0].indexOf('-i') + 1];
   assert.ok(!existsSync(keyPath), 'temporary SSH credentials must be removed');
   const unpacked = join(f.root, 'unpacked'); mkdirSync(unpacked);
-  assert.equal(spawnSync('tar', ['-xzf', f.archive, '-C', unpacked]).status, 0);
+  const uploadCommand = commands[0].at(-1);
+  assert.match(uploadCommand, /umask 077/);
+  const tarFlags = uploadCommand.match(/tar ((?:--[a-z-]+ )+)-xzf/)[1].trim().split(' ');
+  assert.equal(spawnSync('bash', ['-c', 'umask 077; tar "$@"', '--', ...tarFlags, '-xzf', f.archive, '-C', unpacked]).status, 0);
   assert.equal(readFileSync(join(unpacked, 'images.env'), 'utf8'), `PROXI_API_IMAGE=${apiImage}\nPROXI_GATEWAY_IMAGE=${gatewayImage}\n`);
   assert.equal(statSync(join(unpacked, 'observability/prometheus/prometheus.yml')).mode & 0o777, 0o644);
   assert.equal(statSync(join(unpacked, 'observability/prometheus')).mode & 0o777, 0o755);

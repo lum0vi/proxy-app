@@ -132,7 +132,18 @@ export class StreamUsageTracker {
       }
       if (this.protocol === 'ANTHROPIC') {
         const partial = type === 'message_start' ? body?.message?.usage : body?.usage;
-        if (partial) this.anthropic = { ...this.anthropic, ...partial };
+        if (partial && typeof partial === 'object') {
+          for (const key of ['input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens']) {
+            if (Object.hasOwn(partial, key)) this.anthropic[key] = numberAt(partial[key]);
+          }
+          if (Object.hasOwn(partial, 'cache_creation')) {
+            const cache = partial.cache_creation as Record<string, unknown> | undefined;
+            this.anthropic.cache_creation = {
+              ephemeral_5m_input_tokens: numberAt(cache?.ephemeral_5m_input_tokens),
+              ephemeral_1h_input_tokens: numberAt(cache?.ephemeral_1h_input_tokens),
+            };
+          }
+        }
       }
       const candidate = this.protocol === 'ANTHROPIC' ? anthropicUsage(this.anthropic) : extractUsage(body, this.protocol);
       if (candidate) this.usage = candidate;

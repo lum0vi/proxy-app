@@ -6,7 +6,7 @@ import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { chatKeyStorage, loadChatModels, streamChat, type ChatFamily, type ChatModel, type ChatTurn } from '../lib/model-chat';
 import { usePreferences } from '../lib/preferences';
-import type { CustomerKey } from '../lib/store';
+import type { CustomerKeySummary } from '../lib/store';
 import { useRemote } from '../lib/useRemote';
 import { CopyButton } from './CodeBlock';
 import { ChatGptIcon, ClaudeIcon, GeminiIcon } from './ModelIcons';
@@ -158,7 +158,7 @@ function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
   const messageList = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const { data: accountKeys } = useRemote(() => key
-    ? api<{ keys: Pick<CustomerKey, 'id' | 'label' | 'keyHint'>[] }>('/api/keys')
+    ? api<{ keys: Pick<CustomerKeySummary, 'id' | 'label' | 'keyHint'>[] }>('/api/keys/summary')
     : Promise.resolve(null), [key]);
 
   const active = conversations.find(item => item.id === activeId);

@@ -55,7 +55,7 @@ export interface PriceRates {
   source: 'coingecko' | 'configured';
 }
 
-export interface CustomerKey {
+export interface CustomerKeySummary {
   id: string;
   label: string;
   keyHint: string;
@@ -71,6 +71,9 @@ export interface CustomerKey {
   topUpProductIds: string[];
   lastUsedAt: string | null;
   createdAt: string;
+}
+
+export interface CustomerKey extends CustomerKeySummary {
   models: string[];
   modelOptions: ModelOption[];
 }
