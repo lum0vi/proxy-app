@@ -23,12 +23,13 @@ BASE = "http://127.0.0.1:18080"
 PROM = f"{BASE}/__ksapi_load/prom/query"
 GUARD = 'max({__name__=~"ksapi_load_guard_.*"}) and count({__name__=~"ksapi_load_guard_.*"}) == 5'
 RECOVERY = ('(sum(proxiapp_proxy_active_requests) or vector(0)) or '
-            '{__name__=~"proxiapp_proxy_(queued_requests|admission_active_slots|admission_body_reserved_bytes)|ksapi_load_(mock_active|leases_active|balance_holds|leases_expired)"}')
+            '{__name__=~"proxiapp_proxy_(queued_requests|admission_active_slots|admission_body_reserved_bytes|sse_buffered_bytes)|ksapi_load_(mock_active|leases_active|balance_holds|leases_expired)"}')
 RECOVERY_METRICS = (
     "proxiapp_proxy_queued_requests",
     "proxiapp_proxy_admission_active_slots",
     "proxiapp_proxy_admission_body_reserved_bytes/active",
     "proxiapp_proxy_admission_body_reserved_bytes/queued",
+    "proxiapp_proxy_sse_buffered_bytes",
     "ksapi_load_mock_active",
     "ksapi_load_leases_active",
     "ksapi_load_balance_holds",
@@ -41,6 +42,8 @@ BODY_LADDER = [(64, 4), (128, 4), (256, 4), (512, 4), (768, 4), (1024, 8), (1536
 BODY_TRANSITION_MARGIN = 512 * MIB
 BODY_PROFILES = ("body-budget", "body-smoke")
 LIMIT_PROFILE = "global-limits"
+SSE_PROFILE = "sse-budget"
+SSE_LADDER = (256, 512, 1024)
 LIMIT_CONFIG = {"MAX_ACTIVE_REQUESTS": 200, "ACTIVE_BODY_BYTES": 256 * MIB, "MAX_QUEUED_REQUESTS": 128,
                 "QUEUED_BODY_BYTES": 32 * MIB, "CONCURRENCY_WAIT_MS": 10000, "MAX_BODY_BYTES": 32 * MIB,
                 "REQUESTS_PER_SECOND": 100, "BODY_BYTES_PER_SECOND": 25 * MIB}
@@ -50,7 +53,8 @@ BODY_SAFETY = f"{BASE}/__ksapi_load/body/safety"
 BODY_HOST = (
     'label_replace(100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[30s]))), "metric", "host_cpu_percent", "", "") or '
     'label_replace(rate(proxiapp_process_cpu_seconds_total[30s]), "metric", "api_cpu_cores", "", "") or '
-    'node_memory_MemAvailable_bytes or proxiapp_nodejs_eventloop_lag_p99_seconds or ksapi_load_body_mock_rss_bytes'
+    'node_memory_MemAvailable_bytes or proxiapp_nodejs_eventloop_lag_p99_seconds or ksapi_load_body_mock_rss_bytes or '
+    'label_replace(proxiapp_proxy_sse_buffered_bytes, "metric", "proxiapp_proxy_sse_buffered_bytes", "", "")'
 )
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -139,6 +143,10 @@ def stages(args):
             yield LIMIT_PROFILE, case, {"LOAD_LIMIT_CASE": case, "LOAD_DURATION": duration, "LOAD_VUS": vus,
                                        "LOAD_GENERATION_MS": generation, "LOAD_RPS": 140, "LOAD_CONTEXT": 1024,
                                        "LOAD_DASHBOARD_RPM": 60, "LOAD_KEY_CATALOG_RPM": 12, "LOAD_CHECKOUT_RPM": 12}
+    elif args.profile == SSE_PROFILE:
+        for size in (size for size in SSE_LADDER if size <= args.sse_max_mib):
+            yield SSE_PROFILE, f"sse-{size}mib", {"LOAD_VUS": size // 16, "LOAD_DURATION": "56s",
+                                                  "LOAD_SSE_TARGET_BYTES": size * MIB}
     elif args.profile == "ramp":
         for count in LADDER + args.extra:
             yield "concurrency", f"vu-{count}", {"LOAD_VUS": count}
@@ -367,7 +375,7 @@ def limit_result(stage, output, exit_code, diagnostic, server, recovery, mock_st
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("profile", choices=["smoke", "ramp", "concurrency", "rate", "spike", "soak", "context", "cancel", "invalid", "shared_ip", "queue", "catalog", LIMIT_PROFILE, *BODY_PROFILES])
+    parser.add_argument("profile", choices=["smoke", "ramp", "concurrency", "rate", "spike", "soak", "context", "cancel", "invalid", "shared_ip", "queue", "catalog", LIMIT_PROFILE, SSE_PROFILE, *BODY_PROFILES])
     parser.add_argument("--vus", type=int, default=10)
     parser.add_argument("--duration", help="k6 duration, e.g. 3m")
     parser.add_argument("--generation-ms", type=int)
@@ -381,9 +389,11 @@ def main():
     parser.add_argument("--body-matrix", choices=["totals", "sizes", "all"], default="all")
     parser.add_argument("--body-max-mib", choices=[budget for budget, _ in BODY_LADDER], type=int, default=2048)
     parser.add_argument("--body-size-mib", choices=[4, 8, 16, 32], type=int, default=4, help="Body size for body-smoke")
+    parser.add_argument("--sse-max-mib", choices=SSE_LADDER, type=int, default=1024)
     args = parser.parse_args()
     checking_limits = args.profile == LIMIT_PROFILE
-    with_bodies = args.profile in BODY_PROFILES or checking_limits
+    checking_sse = args.profile == SSE_PROFILE
+    with_bodies = args.profile in BODY_PROFILES or checking_limits or checking_sse
     if with_bodies and (args.duration or args.no_background):
         parser.error("Body and global-limit profiles have fixed durations and require background traffic")
     if with_bodies and not (sys.platform == "win32" or sys.platform.startswith("linux")):
@@ -417,6 +427,7 @@ def main():
     output.mkdir(parents=True)
     body_results = []
     limit_results = []
+    sse_results = []
     if checking_limits:
         def write_limits(status):
             report = {"status": status, "expected_limits": LIMIT_CONFIG, "stages": limit_results}
@@ -426,7 +437,7 @@ def main():
         stage_name = f"{stamp}-{stage}"
         baseline_cancellations = scalar("ksapi_load_mock_cancelled_total")
         baseline_started = scalar("ksapi_load_mock_started_total")
-        if not checking_limits or not limit_results:
+        if not limit_results and not sse_results:
             wait_recovery(with_bodies=with_bodies)
         if scalar(GUARD) != 0:
             raise RuntimeError(f"Host has not recovered enough for {stage}")
@@ -501,6 +512,31 @@ def main():
             write_limits("failed" if not result["passed"] else "passed" if stage == "mixed" else "incomplete")
             if not result["passed"]:
                 raise RuntimeError(f"Global limit stage {stage} failed: {result['problems']}. See {output}")
+            continue
+        elif checking_sse:
+            target = tuning["LOAD_SSE_TARGET_BYTES"]
+            observed = body_report["samples"].get("proxiapp_proxy_sse_buffered_bytes", {}).get("max")
+            cancelled = scalar("ksapi_load_mock_cancelled_total") - baseline_cancellations
+            safety = body_report["safety"]
+            problems = list(body_report["stop_reasons"])
+            if exit_code or "error" in report or "error" in recovery:
+                problems.append(f"k6={exit_code}; metrics={report.get('error')}; recovery={recovery.get('error')}")
+            if observed != target:
+                problems.append(f"Expected {target} concurrent SSE bytes, observed {observed}")
+            if cancelled != tuning["LOAD_VUS"] or not safety["peak_generator_rss_bytes"]:
+                problems.append("Missing upstream cancellations or k6 RSS measurements")
+            if safety["min_available_bytes"] < body_report["baseline_host"]["floor"] + BODY_TRANSITION_MARGIN:
+                problems.append("Not enough host RAM headroom")
+            if body_report["samples"].get("host_cpu_percent", {}).get("max", 100) >= 85:
+                problems.append("Not enough sustained host CPU headroom")
+            if body_report["samples"].get("proxiapp_nodejs_eventloop_lag_p99_seconds", {}).get("max", 1) >= 0.2:
+                problems.append("Event Loop p99 reached 200 ms or telemetry was missing")
+            sse_results.append({"stage": stage, "target_bytes": target, "observed_bytes": observed, "mock_cancelled": cancelled,
+                                "passed": not problems, "problems": problems, "safety": safety,
+                                "api_memory_peak": (body_report["last_probe"] or {}).get("memoryPeak"), "recovery": recovery})
+            (output / "sse-series.json").write_text(json.dumps(sse_results, indent=2) + "\n", encoding="utf-8")
+            if problems:
+                raise RuntimeError(f"SSE stage failed: {problems}. See {output}")
             continue
         elif with_bodies:
             probe = body_report["last_probe"]

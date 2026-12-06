@@ -8,7 +8,7 @@ import { decryptSecret, sha256 } from '../lib/crypto.js';
 import { AppError } from '../lib/errors.js';
 import { proxyRequests } from '../observability/metrics.js';
 import type { AuthenticatedRequest } from '../types.js';
-import { acquireLease, emptyUsage, finalizeUsage, keyHash, resolveKey, type LeaseContext } from './accounting.js';
+import { acquireLease, assertVideoGenerationAllowed, emptyUsage, finalizeUsage, keyHash, resolveKey, type LeaseContext } from './accounting.js';
 import { prepareMedia } from './media.js';
 import { isJsonMediaType, mediaType } from './response-type.js';
 import { withModelDatabase } from './database.js';
@@ -174,7 +174,11 @@ async function ownedJob(request: FastifyRequest, db: Database) {
 }
 
 export async function videoRoutes(app: FastifyInstance) {
-  app.post('/v1/videos', { bodyLimit: config.PROXY_MAX_BODY_BYTES }, async (request, reply) => {
+  app.post('/v1/videos', { bodyLimit: config.PROXY_MAX_BODY_BYTES,
+    onRequest: async (_request, reply) => {
+      if (!config.VIDEO_GENERATION_ENABLED) reply.header('connection', 'close');
+      assertVideoGenerationAllowed('/v1/videos');
+    } }, async (request, reply) => {
     const key = await withModelDatabase(db => owner(request, db));
     if (request.url.includes('?')) throw new AppError(400, 'QUERY_NOT_SUPPORTED', 'Use the request body');
     const body = await prepareMedia(request, true);

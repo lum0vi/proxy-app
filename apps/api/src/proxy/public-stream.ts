@@ -4,17 +4,22 @@ const maxFrameBytes = 32 * 1024 * 1024;
 
 export class EventBufferBudget {
   private reserved = 0;
-  constructor(private readonly maxBytes: number) {}
+  constructor(private readonly maxBytes: number, private readonly report?: (bytes: number) => void) {}
 
   reserve(bytes: number) {
     if (this.reserved + bytes > this.maxBytes) throw new Error('Gateway event buffer budget exhausted');
     this.reserved += bytes;
+    this.report?.(this.reserved);
   }
 
-  release(bytes: number) { this.reserved -= bytes; }
+  release(bytes: number) {
+    if (!bytes) return;
+    this.reserved -= bytes;
+    this.report?.(this.reserved);
+  }
 }
 
-const eventBuffers = new EventBufferBudget(64 * 1024 * 1024);
+const eventBuffers = new EventBufferBudget(1024 * 1024 * 1024, bytes => sseBufferedBytes.set(bytes));
 
 function publicFrame(frame: string, protocol?: Protocol) {
   const lines = frame.split(/\r?\n/);
@@ -128,3 +133,4 @@ export class PublicEventStream {
   }
 }
 import { nativeError, type Protocol } from './protocols.js';
+import { sseBufferedBytes } from '../observability/metrics.js';

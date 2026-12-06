@@ -1273,7 +1273,7 @@ paths:
       tags: [Videos]
       operationId: createVideo
       summary: Create a video job and reserve its quoted price
-      description: Compatible job lifecycle for providers implementing these routes; not a promise that a particular provider/model is available. Select an available VIDEOS model. No stored upstream file IDs. Completed jobs are charged once per confirmed second; failed jobs release the hold. Ambiguous submissions return a job with billing_status=review_required; keep its ID and contact support. Do not retry creation with a new idempotency key.
+      description: New jobs require VIDEO_GENERATION_ENABLED. Existing jobs can still be checked and downloaded while creation is disabled. Select an available VIDEOS model. No stored upstream file IDs. Completed jobs are charged once per confirmed second; failed jobs release the hold. Ambiguous submissions return a job with billing_status=review_required; keep its ID and contact support. Do not retry creation with a new idempotency key.
       security: [{ downstreamKey: [] }]
       parameters:
         - { name: Idempotency-Key, in: header, description: Recommended; reuse only for the same request. Scoped to this customer key., schema: { type: string, minLength: 1, maxLength: 200 } }
@@ -1293,6 +1293,7 @@ paths:
         '402': { $ref: '#/components/responses/OpenAIError' }
         '409': { $ref: '#/components/responses/OpenAIError' }
         '429': { $ref: '#/components/responses/OpenAIError' }
+        '503': { $ref: '#/components/responses/OpenAIError' }
     get:
       tags: [Videos]
       operationId: listVideos

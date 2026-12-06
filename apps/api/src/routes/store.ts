@@ -77,9 +77,11 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
             'peakMultiplier', r.peak_multiplier::text
           ) ORDER BY r.model)
           FROM public_pool_models r WHERE r.root_pool_id = p.pool_id
+            AND (${config.VIDEO_GENERATION_ENABLED} OR r.protocol <> 'VIDEOS')
         ), '[]'::jsonb) AS models,
         COALESCE((SELECT jsonb_agg(jsonb_build_object('model', r.model, 'protocol', r.protocol) ORDER BY r.model)
-          FROM unpriced_pool_models r WHERE r.root_pool_id = p.pool_id), '[]'::jsonb) AS unpriced_models,
+          FROM unpriced_pool_models r WHERE r.root_pool_id = p.pool_id
+            AND (${config.VIDEO_GENERATION_ENABLED} OR r.protocol <> 'VIDEOS')), '[]'::jsonb) AS unpriced_models,
         COALESCE((SELECT sum(COALESCE(s.free_slots, 1))::int
           FROM sellable_upstream_slots s JOIN pool_channels c USING (pool_id) WHERE c.root_pool_id = up.id), 0) AS inventory
       FROM products p JOIN upstream_pools up ON up.id = p.pool_id
@@ -87,6 +89,7 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
       ORDER BY p.wholesale_credits ASC, p.slug ASC
     `;
     return {
+      videoGenerationEnabled: config.VIDEO_GENERATION_ENABLED,
       products: rows.map(({ wholesaleCredits, models, ...product }) => {
         const price = retailPrice(wholesaleCredits);
         const factor = retailMultiplier(price, wholesaleCredits);
@@ -123,6 +126,7 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
         r.output_per_million::text, r.per_request::text, r.per_second::text, r.media_options, r.long_context_threshold, r.long_context_multiplier::text, r.peak_multiplier::text
       FROM products p JOIN public_pool_models r ON r.root_pool_id = p.pool_id
       WHERE p.id = ${id} AND p.active AND r.model = ${usage.model}
+        AND (${config.VIDEO_GENERATION_ENABLED} OR r.protocol <> 'VIDEOS')
     `;
     const terms = assertFound(rate, 'PRODUCT_RATE_NOT_FOUND', 'This model has no public rate for the package');
     const imageCount = usage.imageCount ?? (terms.protocol === 'IMAGES' ? 1 : 0);

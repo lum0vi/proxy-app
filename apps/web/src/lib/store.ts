@@ -40,6 +40,7 @@ export type PaymentMethod = 'robokassa' | 'nowpayments' | 'ton' | 'mock';
 export type PaymentCurrency = 'RUB' | 'USDT';
 
 export interface StoreCatalog {
+  videoGenerationEnabled?: boolean;
   products: Product[];
   paymentMethods: PaymentMethod[];
   testPaymentMethods?: PaymentMethod[];

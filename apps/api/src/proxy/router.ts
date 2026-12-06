@@ -21,7 +21,8 @@ async function listModels(sql: Database, hash: string, gemini: boolean, anthropi
   const key = await resolveKey(sql, hash);
   const rows = await sql<{ model: string; protocol: Protocol }[]>`
     SELECT model, protocol FROM key_model_catalog(ARRAY[${key.id}::uuid])
-    WHERE (${!gemini} OR protocol = 'GEMINI') AND (${!anthropic} OR protocol = 'ANTHROPIC') ORDER BY model
+    WHERE (${!gemini} OR protocol = 'GEMINI') AND (${!anthropic} OR protocol = 'ANTHROPIC')
+      AND (${config.VIDEO_GENERATION_ENABLED} OR protocol <> 'VIDEOS') ORDER BY model
   `;
   if (gemini) return { models: rows.map(({ model }) => ({
     name: `models/${model}`, displayName: model, supportedGenerationMethods: ['generateContent', 'streamGenerateContent', 'countTokens'],

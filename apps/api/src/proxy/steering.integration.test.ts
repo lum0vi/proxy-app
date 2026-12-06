@@ -8,7 +8,7 @@ import { config } from '../config.js';
 import { createModelDatabase, sql } from '../db/index.js';
 import { decryptSecret, encryptSecret, upstreamKeyFingerprint, sha256 } from '../lib/crypto.js';
 import { createOrder, markOrderPaid, tryFulfillPaidOrder } from '../services/orders.js';
-import { proxyAdmissionSlots, queuedProxyRequests } from '../observability/metrics.js';
+import { proxyAdmissionSlots, queuedProxyRequests, sseBufferedBytes } from '../observability/metrics.js';
 import { acquireLease, finalizeUsage } from './accounting.js';
 import { ModelDatabasePool } from './database.js';
 
@@ -292,5 +292,20 @@ integration('Codex steering and request admission', () => {
     expect(await sql`SELECT * FROM request_leases WHERE id = ${lease.id}`).toEqual(held);
     expect(await sql`SELECT credits_used FROM api_keys WHERE id = ${keyId}`).toEqual(balance);
     expect(held[0]?.inFlight).toBe(false);
+  });
+
+  it('releases buffered SSE on disconnect without charging a frame whose usage never arrived', async () => {
+    const cancel = new AbortController();
+    const stream = await request('buffered-cancel', true, cancel.signal);
+    const id = stream.headers.get('x-proxy-request-id')!;
+    const buffered = async () => (await sseBufferedBytes.get()).values[0]?.value ?? 0;
+    try {
+      streams.get('buffered-cancel')!.write(`data: ${'a'.repeat(128 * 1024)}`);
+      await until(async () => await buffered() >= 128 * 1024, 'Incomplete SSE frame was not buffered');
+    } finally { cancel.abort(); await stream.body?.cancel().catch(() => undefined); }
+    await until(async () => await buffered() === 0, 'SSE buffer was not released');
+    await settled(id);
+    const [record] = await sql`SELECT status, retail_cost::text, error_code FROM usage_records WHERE request_id = ${id}`;
+    expect(record).toMatchObject({ status: 'CANCELLED', retailCost: '0.00000000', errorCode: 'CLIENT_DISCONNECTED_USAGE_UNCONFIRMED' });
   });
 });

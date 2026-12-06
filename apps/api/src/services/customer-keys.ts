@@ -1,4 +1,5 @@
 import { sql } from '../db/index.js';
+import { config } from '../config.js';
 
 export function customerKeys(userId: string, includeCatalog: boolean, keyId?: string) {
   return sql<Record<string, unknown>[]>`
@@ -11,6 +12,7 @@ export function customerKeys(userId: string, includeCatalog: boolean, keyId?: st
         jsonb_agg(jsonb_build_object('model', model, 'protocol', protocol, 'mediaOptions', media_options)
           ORDER BY model, protocol) AS model_options
       FROM key_model_catalog(ARRAY(SELECT id FROM owned_keys))
+      WHERE ${config.VIDEO_GENERATION_ENABLED} OR protocol <> 'VIDEOS'
       GROUP BY api_key_id
     )` : sql``}
     SELECT ak.id, ak.label, ak.key_hint, ak.status, ak.credits_total::text, ak.credits_used::text, ak.currency,

@@ -9,6 +9,41 @@ const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwM
 const accounting = { active: 0, started_total: 0, completed_total: 0, cancelled_total: 0, failed_total: 0 };
 const jobs = new Map();
 const outputWord = ' test';
+const ssePadding = Buffer.alloc(64 * 1024, 97);
+
+async function holdSse(reply, gradual) {
+  const controller = new AbortController();
+  const close = () => controller.abort();
+  reply.once('close', close);
+  accounting.started_total++;
+  accounting.active++;
+  const mib = 1024 * 1024;
+  try {
+    reply.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+    const write = async bytes => {
+      if (!reply.write(bytes)) await once(reply, 'drain', { signal: controller.signal });
+    };
+    const pad = async size => {
+      for (let offset = 0; offset < size; offset += ssePadding.length) {
+        await write(ssePadding.subarray(0, Math.min(size - offset, ssePadding.length)));
+      }
+    };
+    await write('data: ');
+    await pad((gradual ? 15 : 16) * mib - 6);
+    if (gradual) {
+      await sleep(34_000, undefined, { signal: controller.signal });
+      await pad(mib);
+    }
+    // Keep the frame incomplete. No synthetic large response accumulates in k6.
+    await once(controller.signal, 'abort', { signal: controller.signal });
+  } catch (error) {
+    if (!controller.signal.aborted) { accounting.failed_total++; reply.destroy(error); }
+  } finally {
+    if (controller.signal.aborted) accounting.cancelled_total++;
+    accounting.active--;
+    reply.off('close', close);
+  }
+}
 
 function json(reply, body, status = 200) {
   reply.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
@@ -219,6 +254,8 @@ async function handle(request, reply) {
     '/v1/messages': 'ANTHROPIC', '/v1/chat/completions': 'OPENAI_CHAT', '/v1/responses': 'OPENAI',
   }[pathname];
   if (!protocol || (gemini?.[1] ?? body.model) !== models[protocol]) return json(reply, {}, 404);
+  const sseBudget = /^ksapi-sse-budget\/(fill|top-up)$/.exec(request.headers['user-agent'] ?? '');
+  if (pathname === '/v1/responses' && body.stream === true && sseBudget) return holdSse(reply, sseBudget[1] === 'top-up');
   await generate(request, reply, body, protocol, models[protocol], gemini ? gemini[2] === 'streamGenerateContent' : body.stream === true);
 }
 

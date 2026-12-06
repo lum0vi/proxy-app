@@ -27,6 +27,7 @@ const cancelAfter = integer('LOAD_CANCEL_MS', 1500, 200, 30000);
 const portRate = integer('LOAD_RPS', 5, 1, 500);
 const maxRateVus = integer('LOAD_RATE_MAX_VUS', 200, 1, 200);
 const limitCase = profile === 'global-limits' ? __ENV.LOAD_LIMIT_CASE : '';
+const sseBudget = profile === 'sse-budget';
 const bodyProfile = profile === 'body-budget' || profile === 'body-smoke';
 const bodyBytes = bodyProfile ? integer('LOAD_BODY_BYTES', 4 * 1024 * 1024, 4 * 1024 * 1024, 32 * 1024 * 1024) : 0;
 const bodyWave = bodyProfile ? Math.floor(64 * 1024 * 1024 / bodyBytes) : 1;
@@ -58,6 +59,7 @@ const scenariosByProfile = {
   'body-budget': bodyRamp.length ? { executor: 'ramping-vus', startVUs: 0, exec: 'bodyBudget',
     stages: [...bodyRamp, { duration: '60s', target: vus }] } : { ...baseline, exec: 'bodyBudget' },
   'body-smoke': { ...baseline, exec: 'bodyBudget' },
+  'sse-budget': { executor: 'per-vu-iterations', vus, iterations: 1, maxDuration: duration, exec: 'holdSseBudget' },
   'global-limits': {
     slots: { executor: 'constant-arrival-rate', rate: 60, timeUnit: '1s', duration: '6s',
       preAllocatedVUs: 360, maxVUs: 360, exec: 'limitInference' },
@@ -78,6 +80,8 @@ const failed = new Rate('load_generation_unexpected');
 const controlFailed = new Rate('load_control_unexpected');
 const controlTime = new Trend('load_control_ms', true);
 const headersTime = new Trend('load_sse_headers_ms', true);
+const sseCancelled = new Counter('load_sse_budget_cancelled');
+const sseMixedPairs = new Counter('load_sse_budget_mixed_pairs');
 const guardValue = new Gauge('load_guard_tripped');
 const limitSuccess = new Counter('load_limit_success');
 const limitOversized = new Counter('load_limit_oversized');
@@ -92,8 +96,10 @@ export const options = {
     workload: { ...scenariosByProfile[profile], gracefulStop: `${mixed ? 80 : Math.ceil(generation / 1000) + 20}s` },
     ...(profile !== 'smoke' && { guard: { executor: 'constant-vus', vus: 1,
       duration: backgroundDuration, gracefulStop: '0s', exec: 'guard' } }),
-    ...((bodyProfile || limitCase) && { memory_guard: { executor: 'constant-vus', vus: 1,
+    ...((bodyProfile || limitCase || sseBudget) && { memory_guard: { executor: 'constant-vus', vus: 1,
       duration: backgroundDuration, gracefulStop: '0s', exec: 'bodyMemoryGuard' } }),
+    ...(sseBudget && { sse_mixed: { executor: 'constant-vus', vus: 1, startTime: '12s',
+      duration: '14s', gracefulStop: '3s', exec: 'mixSseBudget' } }),
     ...(limitCase === 'mixed' && { limit_upload: { executor: 'constant-vus', vus: 2,
       duration, gracefulStop: '35s', exec: 'limitBody' } }),
     ...(measureBackground && {
@@ -107,6 +113,7 @@ export const options = {
   },
   thresholds: {
     load_generation_unexpected: [soft('rate<0.05'), 'rate<0.01'],
+    ...(sseBudget && { load_sse_budget_cancelled: [`count==${vus}`], load_sse_budget_mixed_pairs: ['count>0'] }),
     ...(measureBackground && {
       load_control_unexpected: [soft('rate<0.03'), 'rate<0.01'],
       load_control_ms: [soft('p(95)<2000', '35s'), 'p(95)<750'],
@@ -178,7 +185,7 @@ export function setup() {
     exec.test.abort('Expected the isolated Ksapi load lab on loopback port 18080');
   }
   if (!health()) exec.test.abort('The load lab is not healthy or its Prometheus guard is still warming up');
-  if (bodyProfile || limitCase) {
+  if (bodyProfile || limitCase || sseBudget) {
     const probe = http.get(target('/__ksapi_load/body/status'), params('body_probe_fixture', [200]));
     if (probe.status !== 200 || probe.json('spoolReady') !== true) exec.test.abort('The body measurement overlay is not ready');
     const catalog = http.get(target('/v1/models'), params('body_model_fixture', [200], {
@@ -262,6 +269,37 @@ function send(protocol, size, durationMs, expected = 'success') {
 
 function protocolForIteration() {
   return __ENV.LOAD_PROTOCOL ?? textProtocols[(exec.vu.idInTest + exec.vu.iterationInScenario) % textProtocols.length];
+}
+
+export function holdSseBudget() {
+  const index = exec.vu.idInTest - 1;
+  const iteration = exec.scenario.iterationInTest;
+  // Ramp the short request and lease acquisition bursts before holding the target.
+  sleep(iteration / 10);
+  const response = http.post(target('/v1/responses'), JSON.stringify({ model: models.OPENAI, input: ' test', stream: true, max_output_tokens: 32 }), {
+    ...params('sse_budget_hold', [200], { Authorization: `Bearer ${keyFor(index % keyCount)}`, 'Content-Type': 'application/json',
+      'X-Load-Client-IP': caller(index), 'User-Agent': `ksapi-sse-budget/${iteration === 0 ? 'top-up' : 'fill'}` }, '47s'),
+    responseType: 'none',
+  });
+  const cancelled = response.error_code === 1050 && (response.status === 0 || response.status === 200);
+  failed.add(!cancelled);
+  if (cancelled) sseCancelled.add(1);
+}
+
+export function mixSseBudget() {
+  const bytes = 'proxiapp_proxy_sse_buffered_bytes';
+  const threshold = (vus * 16 - 1) * 1024 * 1024;
+  const probe = http.get(target(`/__ksapi_load/prom/query?query=${bytes}`), params('sse_budget_measure', [200]));
+  const held = probe.status === 200 ? Number(probe.json('data.result.0.value.1')) : 0;
+  const index = exec.vu.idInTest - 1;
+  const image = http.post(target('/v1/images/generations'), JSON.stringify({ model: models.IMAGES, prompt: 'synthetic', n: 1 }),
+    params('sse_budget_image', [200], { Authorization: `Bearer ${keyFor(index % keyCount)}`, 'Content-Type': 'application/json',
+      'X-Load-Client-IP': caller(index), 'User-Agent': 'ksapi-load/200/100/4/2' }));
+  const imageOk = image.status === 200 && !!image.json('data.0.b64_json');
+  failed.add(!imageOk);
+  const text = send('OPENAI', 1024, 300);
+  if (held >= threshold && imageOk && text.ok) sseMixedPairs.add(1);
+  sleep(1);
 }
 
 export function infer() {
@@ -453,7 +491,10 @@ export function smoke() {
   const get = path => http.get(target(path), params('smoke_get', [200], modelHeaders));
   const post = (path, body, expected = [200]) => http.post(target(path), JSON.stringify(body), params('smoke_post', expected, modelHeaders));
   const catalog = get('/v1/models');
-  if (catalog.status !== 200 || !Object.values(models).every(model => catalog.json('data').some(item => item.id === model))) {
+  const videoEnabled = http.get(target('/api/products'), params('smoke_products', [200])).json('videoGenerationEnabled');
+  const visible = Object.values(models).filter(model => videoEnabled || model !== models.VIDEOS);
+  if (typeof videoEnabled !== 'boolean' || catalog.status !== 200 || !visible.every(model => catalog.json('data').some(item => item.id === model))
+    || (!videoEnabled && catalog.json('data').some(item => item.id === models.VIDEOS))) {
     exec.test.abort('Synthetic model catalog is incomplete');
   }
   const count = post('/v1/messages/count_tokens', { model: models.ANTHROPIC, messages: [{ role: 'user', content: ' test'.repeat(1024) }] });
@@ -463,7 +504,10 @@ export function smoke() {
       ...(operation === 'edits' ? { image: 'data:image/png;base64,AAAA' } : {}) });
     if (image.status !== 200 || !image.json('data.0.b64_json')) exec.test.abort(`Image ${operation} failed`);
   }
-  const video = post('/v1/videos', { model: models.VIDEOS, prompt: 'synthetic', seconds: 4 }, [200, 201, 202]);
+  const video = post('/v1/videos', { model: models.VIDEOS, prompt: 'synthetic', seconds: 4 }, videoEnabled ? [200, 201, 202] : [503]);
+  if (!videoEnabled) {
+    if (video.status !== 503 || video.json('error.code') !== 'VIDEO_GENERATION_DISABLED') exec.test.abort('Expected video generation to be disabled');
+  } else {
   if (![200, 201, 202].includes(video.status)) exec.test.abort(`Video failed with HTTP ${video.status}`);
   const id = video.json('id');
   let state;
@@ -473,6 +517,7 @@ export function smoke() {
     if (state === 'completed') break;
   }
   if (state !== 'completed' || get(`/v1/videos/${id}/content`).status !== 200) exec.test.abort('Video delivery failed');
+  }
   const oversized = post('/v1/responses', { model: models.OPENAI, input: 'x'.repeat(32 * 1024 * 1024) }, [413]);
   record(oversized, 'edge_size_limit', 'smoke');
   if (oversized.status !== 413 || !send('OPENAI', 1024, 300, 'invalid').ok) exec.test.abort('Expected 413 and invalid-key 401');

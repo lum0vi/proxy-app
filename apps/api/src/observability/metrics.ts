@@ -49,6 +49,12 @@ export const queuedProxyRequests = new Gauge({
   registers: [metricsRegistry],
 });
 
+export const sseBufferedBytes = new Gauge({
+  name: 'proxiapp_proxy_sse_buffered_bytes',
+  help: 'SSE event bytes reserved concurrently by the shared output buffer',
+  registers: [metricsRegistry],
+});
+
 export const proxyAdmissionSlots = new Gauge({
   name: 'proxiapp_proxy_admission_active_slots',
   help: 'Global model request slots from admission through completion',

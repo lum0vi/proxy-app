@@ -163,6 +163,7 @@ async function activeCredential(transaction: postgres.TransactionSql, key: KeyCo
 
 export async function acquireLease(hash: string, endpoint: string, requestBody: Inference, db: postgres.Sql | postgres.TransactionSql = sql): Promise<LeaseContext> {
   const { model, buffer, outputBudget, images } = requestBody;
+  assertVideoGenerationAllowed(endpoint, Boolean(requestBody.videoSeconds));
   const acquire = async (transaction: postgres.TransactionSql) => {
     const key = await resolveKey(transaction, hash, true);
     const rates = await transaction<ModelRate[]>`
@@ -170,6 +171,7 @@ export async function acquireLease(hash: string, endpoint: string, requestBody: 
         per_request::text, per_second::text, media_options, long_context_threshold, long_context_multiplier::text, peak_multiplier::text
       FROM routable_pool_models WHERE root_pool_id = ${key.poolId} AND model = ${model}
         AND protocol = ANY(${transaction.array(inferenceProtocols[endpoint] ?? [])}::text[])
+        AND (${config.VIDEO_GENERATION_ENABLED} OR protocol <> 'VIDEOS')
       ORDER BY routing_priority DESC, pool_id
     `;
     if (rates.length === 0) throw new AppError(404, 'MODEL_NOT_PRICED', 'This model is not enabled for this API endpoint');
@@ -237,6 +239,12 @@ export async function acquireLease(hash: string, endpoint: string, requestBody: 
     return { id: lease.id, requestId, key, credential, rate };
   };
   return 'savepoint' in db ? acquire(db) : db.begin(acquire);
+}
+
+export function assertVideoGenerationAllowed(endpoint: string, video = false): void {
+  if (!config.VIDEO_GENERATION_ENABLED && (endpoint === '/v1/videos' || video)) {
+    throw new AppError(503, 'VIDEO_GENERATION_DISABLED', 'Video generation is temporarily disabled');
+  }
 }
 
 export async function finalizeUsage(lease: LeaseContext, model: string, result: {

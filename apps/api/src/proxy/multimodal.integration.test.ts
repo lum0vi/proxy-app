@@ -24,6 +24,8 @@ integration('native SDKs, images and durable video billing', () => {
   let videoCalls = 0;
   let adminHeaders: { cookie: string };
   const rootSlug = `sdk-${randomUUID()}`;
+  const originalVideoFlag = config.VIDEO_GENERATION_ENABLED;
+  let customerHeaders: { cookie: string };
   const headers = (index = 0) => ({ authorization: `Bearer ${keys[index]}` });
   const balance = async () => (await sql<{ used: string }[]>`SELECT credits_used::text AS used FROM api_keys WHERE id = ${keyIds[0]!}`)[0]!.used;
   const videoBody = (prompt = 'lake') => ({ model: 'video-test', prompt, seconds: '4', size: '1280x720' });
@@ -122,7 +124,13 @@ integration('native SDKs, images and durable video billing', () => {
       await sql.begin(tx => markOrderPaid(String(order.id), tx)); await tryFulfillPaidOrder(String(order.id));
       const [key] = await sql<{ id: string; encryptedKey: string }[]>`SELECT id, encrypted_key FROM api_keys WHERE user_id = ${user!.id}`;
       keyIds.push(key!.id); keys.push(decryptSecret(key!.encryptedKey));
+      if (index === 0) {
+        const token = randomUUID();
+        await sql`INSERT INTO sessions(user_id, token_hash, expires_at) VALUES (${user!.id}, ${sha256(`${config.SESSION_SECRET}:${token}`)}, now() + interval '1 hour')`;
+        customerHeaders = { cookie: `${sessionCookieName}=${token}` };
+      }
     }
+    Object.assign(config, { VIDEO_GENERATION_ENABLED: true });
     app = await buildApp(); await app.listen({ host: '127.0.0.1', port: 0 });
     origin = `http://127.0.0.1:${(app.server.address() as { port: number }).port}`;
     client = new OpenAI({ apiKey: keys[0]!, baseURL: `${origin}/v1`, maxRetries: 0 });
@@ -131,6 +139,7 @@ integration('native SDKs, images and durable video billing', () => {
   });
 
   afterAll(async () => {
+    Object.assign(config, { VIDEO_GENERATION_ENABLED: originalVideoFlag });
     await app?.close(); await upstream?.close();
     if (users.length) {
       await sql`DELETE FROM video_jobs WHERE api_key_id IN ${sql(keyIds)}`;
@@ -141,6 +150,40 @@ integration('native SDKs, images and durable video billing', () => {
       await sql`DELETE FROM users WHERE id IN ${sql(users)}`;
     }
     if (pools.length) { await sql`DELETE FROM products WHERE pool_id IN ${sql(pools)}`; await sql`DELETE FROM upstream_credentials WHERE pool_id IN ${sql(pools)}`; await sql`DELETE FROM upstream_pools WHERE id IN ${sql(pools)}`; }
+  });
+
+  it('disables new videos before parsing or billing and removes them from user catalogs', async () => {
+    const calls = seen.filter(entry => entry.url === '/v1/videos').length;
+    const before = await balance();
+    const usage = await sql`SELECT id FROM usage_records WHERE api_key_id = ${keyIds[0]!} AND model = 'video-test'`;
+    Object.assign(config, { VIDEO_GENERATION_ENABLED: false });
+    try {
+      const request = await app.inject({ method: 'POST', url: '/v1/videos', headers: { ...headers(), 'content-type': 'application/json' },
+        payload: '{' });
+      expect(request.statusCode).toBe(503);
+      expect(request.json().error.code).toBe('VIDEO_GENERATION_DISABLED');
+      const alternate = await app.inject({ method: 'POST', url: '/v1/chat/completions', headers: headers(),
+        payload: { model: 'video-test', messages: [{ role: 'user', content: 'lake' }] } });
+      expect(alternate.statusCode).toBe(404);
+      const image = await app.inject({ method: 'POST', url: '/v1/images/generations', headers: headers(1),
+        payload: { model: 'image-test', prompt: 'lake', n: 1 } });
+      expect(image.statusCode).toBe(200);
+      expect(image.json().data[0].b64_json).toBe('aW1hZ2U=');
+      const [imageUsage] = await sql`SELECT retail_cost::text FROM usage_records WHERE request_id = ${String(image.headers['x-proxy-request-id'])}`;
+      expect(imageUsage?.retailCost).toBe('0.03000000');
+      const models = await app.inject({ url: '/v1/models', headers: headers() });
+      expect(models.json().data.map((entry: { id: string }) => entry.id)).toContain('image-test');
+      expect(models.json().data.map((entry: { id: string }) => entry.id)).not.toContain('video-test');
+      for (const url of ['/api/keys', `/api/keys/${keyIds[0]}/catalog`, '/api/products']) {
+        const response = await app.inject({ url, headers: customerHeaders });
+        expect(response.statusCode).toBe(200);
+        expect(response.body).toContain('image-test');
+        expect(response.body).not.toContain('video-test');
+      }
+      expect(await balance()).toBe(before);
+      expect(await sql`SELECT id FROM usage_records WHERE api_key_id = ${keyIds[0]!} AND model = 'video-test'`).toEqual(usage);
+      expect(seen.filter(entry => entry.url === '/v1/videos')).toHaveLength(calls);
+    } finally { Object.assign(config, { VIDEO_GENERATION_ENABLED: true }); }
   });
 
   it('supports native model discovery and retrieval in official SDKs', async () => {
@@ -218,9 +261,12 @@ integration('native SDKs, images and durable video billing', () => {
     expect((await app.inject({ method: 'GET', url: `/v1/videos/${id}`, headers: headers(1) })).statusCode).toBe(404);
     expect((await app.inject({ method: 'GET', url: `/v1/videos/${id}/content`, headers: headers() })).statusCode).toBe(409);
     videos.get(job.upstreamId)!.status = 'completed';
-    await Promise.all([refreshVideoJob(id.slice(6), true), refreshVideoJob(id.slice(6), true)]);
-    expect((await client.videos.retrieve(id)).status).toBe('completed');
-    expect(Buffer.from(await (await client.videos.downloadContent(id)).arrayBuffer()).toString()).toBe('mock-mp4-content');
+    Object.assign(config, { VIDEO_GENERATION_ENABLED: false });
+    try {
+      await Promise.all([refreshVideoJob(id.slice(6), true), refreshVideoJob(id.slice(6), true)]);
+      expect((await client.videos.retrieve(id)).status).toBe('completed');
+      expect(Buffer.from(await (await client.videos.downloadContent(id)).arrayBuffer()).toString()).toBe('mock-mp4-content');
+    } finally { Object.assign(config, { VIDEO_GENERATION_ENABLED: true }); }
     expect(Number(await balance()) - Number(before)).toBeCloseTo(0.8, 8);
     const replay = await app.inject({ method: 'POST', url: '/v1/videos', headers: { ...headers(), 'idempotency-key': idempotency }, payload: videoBody() });
     expect(replay.json().status).toBe('completed'); expect(videoCalls).toBe(calls + 1);

@@ -24,12 +24,17 @@ export function MediaDocs() {
   -F 'prompt=Add soft sunlight to this scene' \\
 ${editOptions}  -F 'image=@input.png;type=image/png'`}/>
     <p>{ru ? 'Передайте PNG, JPEG или WebP. Максимальный размер всего запроса — 32 МБ. Оплата — за успешно возвращённые изображения. Для передачи нескольких файлов используйте повторяющиеся поля image[].' : 'Upload PNG, JPEG or WebP. The whole request is limited to 32 MB. Only returned images are billed. Use repeated image[] fields for multiple files.'}</p>
+    {catalog.data?.videoGenerationEnabled === false
+      ? <p>{ru ? 'Создание новых видео временно отключено. Статус и скачивание существующих видео доступны.' : 'New video generation is temporarily disabled. You can still check and download existing videos.'}</p>
+      : <>
     <h3>{ru ? 'Создать видео' : 'Create a video'}</h3>
     <CodeBlock label="curl · JSON" code={`curl "${videoRequest.url}" \\
   -H "Authorization: Bearer $KSAPI_API_KEY" \\
   -H "Content-Type: application/json" \\
   -H "Idempotency-Key: replace-with-a-unique-request-id" \\
   -d '${JSON.stringify(videoRequest.body).replaceAll("'", "'\\''")}'`}/>
+    {!video && <p className="form-hint">{ru ? 'Видео-модели ещё не настроены. Вместо YOUR_VIDEO_MODEL понадобится доступная модель из каталога.' : 'Video models are not configured yet. Replace YOUR_VIDEO_MODEL with an available catalog model.'}</p>}
+    </>}
     <CodeBlock label={ru ? 'Статус и скачивание' : 'Status and download'} code={`# Set VIDEO_ID to the id returned by POST /v1/videos
 curl "${window.location.origin}/v1/videos/$VIDEO_ID" \\
   -H "Authorization: Bearer $KSAPI_API_KEY"
@@ -38,6 +43,5 @@ curl "${window.location.origin}/v1/videos/$VIDEO_ID" \\
 curl "${window.location.origin}/v1/videos/$VIDEO_ID/content" \\
   -H "Authorization: Bearer $KSAPI_API_KEY" -o video.mp4`}/>
     <p>{ru ? 'До завершения сумма резервируется. Готовое видео списывается один раз по длительности; статус и скачивание бесплатны. Если запрос оборвался, повторите его с тем же Idempotency-Key и тем же содержимым. При billing_status: review_required сохраните ID и обратитесь в поддержку — новая попытка с другим ID может создать второй ролик.' : 'Funds are reserved until completion. A finished clip is charged once by duration; polling and downloads are free. Retry an interrupted request with the same Idempotency-Key and content. For billing_status: review_required, keep the job ID and contact support; a new idempotency key could create another clip.'}</p>
-    {!video && <p className="form-hint">{ru ? 'Видео-модели ещё не настроены. Вместо YOUR_VIDEO_MODEL понадобится доступная модель из каталога.' : 'Video models are not configured yet. Replace YOUR_VIDEO_MODEL with an available catalog model.'}</p>}
   </section>;
 }
