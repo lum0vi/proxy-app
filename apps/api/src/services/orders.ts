@@ -140,7 +140,8 @@ export async function createOrder(input: {
     const productName = key ? `API key top-up · ${product.name}` : product.name;
     const reservationMinutes = input.paymentProvider === 'ton' ? config.TON_INVOICE_TTL_MINUTES
       : input.paymentProvider === 'robokassa' ? 60 : input.paymentProvider === 'nowpayments' ? 25 : 1440;
-    const reservedUntil = new Date(Math.floor(Date.now() / 1000) * 1000 + reservationMinutes * 60_000);
+    // created_at defaults to PostgreSQL now() (transaction start). Use that same
+    // clock for expiry, keeping whole-second precision without API/DB clock skew.
     const rows = await transaction<Omit<CreatedOrder, 'productName'>[]>`
       INSERT INTO orders (
         user_id, product_id, upstream_credential_id, payment_provider, currency, external_id, metadata,
@@ -151,7 +152,7 @@ export async function createOrder(input: {
         ${currency}, CASE WHEN ${input.paymentProvider} = 'robokassa' THEN nextval('robokassa_invoice_id_seq')::text ELSE NULL END,
         ${transaction.json(input.paymentProvider === 'robokassa' ? { testPayment, merchantLogin: config.ROBOKASSA_MERCHANT_LOGIN } : {})},
         ${amount.toFixed(2)}, ${config.PRICE_MARKUP},
-        ${product.wholesaleCredits}, ${reservedUntil}, ${product.poolId},
+        ${product.wholesaleCredits}, date_trunc('second', now()) + ${reservationMinutes}::int * interval '1 minute', ${product.poolId},
         ${product.name}, ${product.durationDays}, ${product.concurrencyLimit}, ${key?.id ?? null},
         ${creditAmount.toFixed(8)}, ${rubRate?.usdtToRub ?? null}, ${rubRate ? new Date(rubRate.checkedAt) : null}
       )

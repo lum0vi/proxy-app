@@ -244,6 +244,26 @@ integration('direct USDT payments with real HTTP indexer and PostgreSQL', () => 
       }
     }
   });
+  it.each([
+    { ttlMinutes: 17, clockSkewMs: 60_000 },
+    { ttlMinutes: 40, clockSkewMs: -60_000 },
+  ])('uses the database clock for a $ttlMinutes-minute invoice when the API clock differs by $clockSkewMs ms', async ({ ttlMinutes, clockSkewMs }) => {
+    const originalTtl = config.TON_INVOICE_TTL_MINUTES;
+    const apiClock = Date.now() + clockSkewMs;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(apiClock);
+    Object.assign(config, { TON_INVOICE_TTL_MINUTES: ttlMinutes });
+    try {
+      const order = await createOrder({ userId, userEmail: 'ton-customer@example.test', productId, paymentProvider: 'ton' });
+      const [deadline] = await sql<{ matchesCreation: boolean; seconds: number }[]>`SELECT
+        reserved_until = date_trunc('second', created_at) + ${ttlMinutes}::int * interval '1 minute' AS matches_creation,
+        ceil(extract(epoch FROM reserved_until - created_at))::int AS seconds
+        FROM orders WHERE id = ${String(order.id)}`;
+      expect(deadline).toEqual({ matchesCreation: true, seconds: ttlMinutes * 60 });
+    } finally {
+      clock.mockRestore();
+      Object.assign(config, { TON_INVOICE_TTL_MINUTES: originalTtl });
+    }
+  });
   it('reports a missing scanner as stale so a stopped worker cannot look healthy', async () => {
     const response = await app.inject({ url: '/metrics' });
     expect(response.statusCode).toBe(200);
