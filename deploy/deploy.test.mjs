@@ -98,6 +98,8 @@ test('successful deployment backs up before migration, uses existing database an
   const health = commands.findIndex(args => args.includes('exec') && args.includes('api'));
   assert.ok(backup >= 0 && backup < migration && migration < up && up < health);
   assert.ok(commands[up].includes('--no-build') && commands[up].includes('--no-deps'));
+  assert.ok(commands[up].includes('node-exporter'), 'deploy must start the host metrics collector');
+  assert.ok(commands.some(args => args.includes('pull') && args.includes('node-exporter')));
   assert.ok(!commands[up].includes('postgres'));
   assert.ok(commands.every(args => !args.some(arg => ['down', 'build', 'prune', '--volumes'].includes(arg))));
   assert.equal(readlinkSync(f.current), f.release);
@@ -214,6 +216,10 @@ test('release upload contains only deploy configuration, pins host identity and 
   assert.equal(entries.status, 0);
   const paths = entries.stdout.trim().split('\n').map(p => p.replace(/^\.\//, ''));
   assert.ok(paths.includes('images.env') && paths.includes('deploy/server.sh') && paths.includes('docker-compose.yml'));
+  for (const file of ['observability/prometheus/recording.yml', 'observability/grafana/dashboards/ksapi-server.json',
+    'observability/grafana/dashboards/ksapi-api.json', 'observability/grafana/dashboards/ksapi-keys.json']) {
+    assert.ok(paths.includes(file), `release must include ${file}`);
+  }
   assert.ok(paths.every(p => p === '' || ['docker-compose.yml', 'images.env', 'deploy/', 'deploy/server.sh', 'deploy/compose.production.yml'].includes(p) || p.startsWith('observability/')));
   const commands = f.commands(); assert.equal(commands.length, 2);
   assert.ok(commands.every(args => args.includes('StrictHostKeyChecking=yes') && args.includes('BatchMode=yes')));
@@ -278,4 +284,9 @@ test('real Compose merge uses pinned images, existing volumes and release monito
   assert.equal(config.volumes.postgres_data.name, 'existing-project_postgres_data');
   assert.ok(config.services.api.healthcheck.test.join(' ').includes('/health/ready'));
   assert.equal(config.services.prometheus.volumes[0].source, join(release, 'observability/prometheus/prometheus.yml'));
+  assert.equal(config.services['node-exporter'].pid, 'host');
+  assert.equal(config.services['node-exporter'].ports, undefined, 'host metrics must not be published to the internet');
+  assert.equal(config.services['node-exporter'].volumes[0].source, '/');
+  assert.equal(config.services['node-exporter'].volumes[0].read_only, true);
+  assert.ok(config.services.prometheus.volumes.some(volume => volume.target === '/etc/prometheus/recording.yml'));
 });

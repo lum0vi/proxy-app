@@ -28,6 +28,13 @@ export const httpDuration = new Histogram({
   registers: [metricsRegistry],
 });
 
+const modelHttpRequests = new Counter({
+  name: 'proxiapp_model_http_requests_total',
+  help: 'Completed model HTTP requests including rejections before upstream admission; stream errors after HTTP headers may still have status 200',
+  labelNames: ['method', 'route', 'status'] as const,
+  registers: [metricsRegistry],
+});
+
 export const proxyRequests = new Counter({
   name: 'proxiapp_proxy_requests_total',
   help: 'Requests forwarded to upstream AI providers',
@@ -60,6 +67,15 @@ export const proxyAdmissionSlots = new Gauge({
   help: 'Global model request slots from admission through completion',
   registers: [metricsRegistry],
 });
+
+new Gauge({ name: 'proxiapp_proxy_admission_slot_limit', help: 'Configured active model request limit per API process', registers: [metricsRegistry] })
+  .set(config.PROXY_MAX_ACTIVE_REQUESTS);
+new Gauge({ name: 'proxiapp_proxy_queue_limit', help: 'Configured waiting model request limit per API process', registers: [metricsRegistry] })
+  .set(config.PROXY_MAX_QUEUED_REQUESTS);
+const bodyLimit = new Gauge({ name: 'proxiapp_proxy_body_limit_bytes', help: 'Configured model body memory budget per API process',
+  labelNames: ['state'] as const, registers: [metricsRegistry] });
+bodyLimit.set({ state: 'active' }, config.PROXY_ACTIVE_BODY_BYTES);
+bodyLimit.set({ state: 'queued' }, config.PROXY_QUEUED_BODY_BYTES);
 
 export const proxyAdmissionBodyBytes = new Gauge({
   name: 'proxiapp_proxy_admission_body_reserved_bytes',
@@ -137,6 +153,14 @@ const pendingOrders = new Gauge({
   labelNames: ['status'] as const,
   registers: [metricsRegistry],
 });
+const customerKeys = new Gauge({ name: 'proxiapp_customer_keys', help: 'Customer keys by product pool and stored status',
+  labelNames: ['provider', 'status'] as const, registers: [metricsRegistry] });
+const keyRequests = new Gauge({ name: 'proxiapp_key_request_leases', help: 'Request reservations by serving pool: in flight, balance hold or expired',
+  labelNames: ['provider', 'state'] as const, registers: [metricsRegistry] });
+const busyKeys = new Gauge({ name: 'proxiapp_busy_customer_keys', help: 'Distinct customer keys with unexpired in-flight requests in each serving pool',
+  labelNames: ['provider'] as const, registers: [metricsRegistry] });
+const reservedCredits = new Gauge({ name: 'proxiapp_customer_reserved_credits_usdt', help: 'USDT reserved by unexpired request leases in each serving pool',
+  labelNames: ['provider'] as const, registers: [metricsRegistry] });
 const tonMonitoring = new Gauge({ name: 'proxiapp_ton_monitor_enabled', help: 'Direct TON payment monitoring enabled', registers: [metricsRegistry] });
 const tonScanLag = new Gauge({ name: 'proxiapp_ton_scan_lag_seconds', help: 'Oldest TON scan watermark lag; 86400 when not started', registers: [metricsRegistry] });
 const tonScanErrors = new Gauge({ name: 'proxiapp_ton_scan_errors', help: 'Wallet scans with an indexer error', registers: [metricsRegistry] });
@@ -206,6 +230,36 @@ async function refreshBusinessMetrics(): Promise<void> {
   poolCredentials.reset();
   for (const row of credentials) poolCredentials.set({ provider: row.provider, status: row.status }, row.count);
 
+  // Bounded labels: never export key IDs, hints, secrets, email or request URLs.
+  // Count each key once through its order, independently of request/channel joins.
+  const keys = await sql<{ provider: string; status: string; count: number }[]>`
+    SELECT up.slug AS provider, ak.status, count(*)::int AS count
+    FROM api_keys ak JOIN orders o ON o.id = ak.order_id JOIN upstream_pools up ON up.id = o.pool_id
+    GROUP BY up.slug, ak.status
+  `;
+  customerKeys.reset();
+  for (const row of keys) customerKeys.set({ provider: row.provider, status: row.status }, row.count);
+
+  const leases = await sql<{ provider: string; active: number; held: number; expired: number; busy: number; credits: string }[]>`
+    SELECT up.slug AS provider,
+      count(l.id) FILTER (WHERE l.expires_at > now() AND l.in_flight)::int AS active,
+      count(l.id) FILTER (WHERE l.expires_at > now() AND NOT l.in_flight)::int AS held,
+      count(l.id) FILTER (WHERE l.expires_at <= now())::int AS expired,
+      count(DISTINCT l.api_key_id) FILTER (WHERE l.expires_at > now() AND l.in_flight)::int AS busy,
+      COALESCE(sum(l.retail_reserved_cost) FILTER (WHERE l.expires_at > now()), 0)::text AS credits
+    FROM upstream_pools up LEFT JOIN upstream_credentials uc ON uc.pool_id = up.id
+      LEFT JOIN request_leases l ON l.upstream_credential_id = uc.id
+    GROUP BY up.slug
+  `;
+  keyRequests.reset(); busyKeys.reset(); reservedCredits.reset();
+  for (const row of leases) {
+    keyRequests.set({ provider: row.provider, state: 'active' }, row.active);
+    keyRequests.set({ provider: row.provider, state: 'held' }, row.held);
+    keyRequests.set({ provider: row.provider, state: 'expired' }, row.expired);
+    busyKeys.set({ provider: row.provider }, row.busy);
+    reservedCredits.set({ provider: row.provider }, Number(row.credits));
+  }
+
   const [orders] = await sql<{ pending: number; paid: number }[]>`
     SELECT count(*) FILTER (WHERE status = 'PENDING' AND reserved_until > now())::int AS pending,
       count(*) FILTER (WHERE status = 'PAID')::int AS paid
@@ -220,9 +274,13 @@ export async function metricsRoutes(app: FastifyInstance): Promise<void> {
     request.metricsStartedAt = process.hrtime.bigint();
   });
   app.addHook('onResponse', async (request, reply) => {
-    if (request.url.startsWith('/metrics') || request.url.startsWith('/v1/') || request.url.startsWith('/v1beta/')) return;
+    if (request.url.startsWith('/metrics')) return;
     const route = request.routeOptions.url ?? 'unmatched';
     const labels = { method: request.method, route, status: String(reply.statusCode) };
+    if (request.url.startsWith('/v1/') || request.url.startsWith('/v1beta/')) {
+      modelHttpRequests.inc(labels);
+      return;
+    }
     httpRequests.inc(labels);
     if (request.metricsStartedAt) {
       httpDuration.observe(labels, Number(process.hrtime.bigint() - request.metricsStartedAt) / 1e9);

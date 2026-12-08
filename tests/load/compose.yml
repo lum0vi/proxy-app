@@ -167,6 +167,7 @@ services:
       - ./prometheus.yml:/etc/prometheus/load.yml:ro
       - ./guard.rules.yml:/etc/prometheus/load.rules.yml:ro
       - ../../observability/prometheus/alerts.yml:/etc/prometheus/app.rules.yml:ro
+      - ../../observability/prometheus/recording.yml:/etc/prometheus/recording.yml:ro
       - load_metrics:/prometheus
 
   grafana:

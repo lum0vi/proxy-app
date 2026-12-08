@@ -121,12 +121,14 @@ set +a
 docker compose --project-name proxiapp --env-file /srv/proxiapp/.env \
   -f "$release_dir/docker-compose.yml" -f "$release_dir/deploy/compose.production.yml" \
   up -d --no-deps --no-build --pull never --wait \
-  api worker nginx postgres-exporter nginx-exporter prometheus grafana
+  api worker nginx postgres-exporter nginx-exporter node-exporter prometheus grafana
 ```
 
 Если первый автоматический деплой ещё ни разу не завершился успешно, `current` отсутствует; сохраните исходный способ запуска сервера до первого успешного обновления. После перехода используйте релизные Compose-файлы также для `ps`, `logs`, `stop` и других ручных команд, чтобы не запустить старую сборку из исходной папки.
 
 Пересоздание контейнеров может вызвать краткий перерыв в обслуживании. Readiness проверяет приложение, Nginx, БД и HTTPS; оно не выполняет платные запросы к моделям или реальные платежи.
+
+Мониторинг обновляется этим же деплоем: `node-exporter` снимает CPU/RAM Linux-хоста, Prometheus собирает метрики, Grafana загружает дашборды из релиза. Дополнительные секреты для сборщика не нужны. После обновления откройте `/grafana/` → **Dashboards → Ksapi**. Проверка сбора метрик и применение конфигурации вручную описаны в [MONITORING_RU.md](MONITORING_RU.md).
 
 ## Ротация значений, ранее попавших в Git
 

@@ -4,7 +4,7 @@
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
   "id": null,
-  "links": [],
+  "links": [{"type": "dashboards", "title": "Ksapi", "tags": ["ksapi"], "asDropdown": true, "includeVars": true, "keepTime": true}],
   "panels": [
     {
       "type": "stat", "title": "API up", "id": 1, "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
@@ -123,12 +123,12 @@
   ],
   "refresh": "15s",
   "schemaVersion": 40,
-  "tags": ["proxiapp", "gateway"],
+  "tags": ["proxiapp", "gateway", "ksapi"],
   "templating": { "list": [] },
   "time": { "from": "now-6h", "to": "now" },
-  "timepicker": {},
+  "timepicker": { "refresh_intervals": ["15s", "30s", "1m", "5m", "15m"] },
   "timezone": "browser",
   "title": "Ksapi / Service Overview",
   "uid": "proxiapp-overview",
-  "version": 2
+  "version": 3
 }

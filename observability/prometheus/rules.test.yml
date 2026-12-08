@@ -1,0 +1,62 @@
+rule_files:
+  - recording.yml
+  - alerts.yml
+evaluation_interval: 1m
+tests:
+  - name: Host CPU averages cores and RAM uses reclaimable memory
+    interval: 1m
+    input_series:
+      - series: 'node_cpu_seconds_total{job="host",instance="host:9100",cpu="0",mode="idle"}'
+        values: '0+45x10'
+      - series: 'node_cpu_seconds_total{job="host",instance="host:9100",cpu="1",mode="idle"}'
+        values: '0+15x10'
+      - series: 'node_memory_MemTotal_bytes{job="host",instance="host:9100"}'
+        values: '1000+0x10'
+      - series: 'node_memory_MemAvailable_bytes{job="host",instance="host:9100"}'
+        values: '250+0x10'
+      - series: 'node_filesystem_size_bytes{job="host",instance="host:9100",device="/dev/vda1",mountpoint="/",fstype="ext4"}'
+        values: '1000+0x10'
+      - series: 'node_filesystem_avail_bytes{job="host",instance="host:9100",device="/dev/vda1",mountpoint="/",fstype="ext4"}'
+        values: '100+0x10'
+    promql_expr_test:
+      - expr: ksapi:host_cpu_used:percent
+        eval_time: 5m
+        exp_samples:
+          - labels: 'ksapi:host_cpu_used:percent{instance="host:9100"}'
+            value: 50
+      - expr: ksapi:host_memory_used:percent
+        eval_time: 5m
+        exp_samples:
+          - labels: 'ksapi:host_memory_used:percent{job="host",instance="host:9100"}'
+            value: 75
+      - expr: ksapi:host_filesystem_used:percent
+        eval_time: 5m
+        exp_samples:
+          - labels: 'ksapi:host_filesystem_used:percent{job="host",instance="host:9100",device="/dev/vda1",mountpoint="/",fstype="ext4"}'
+            value: 90
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HostMemoryHigh
+        exp_alerts: []
+
+  - name: Low available RAM must persist before alerting
+    interval: 1m
+    input_series:
+      - series: 'node_memory_MemTotal_bytes{job="host",instance="host:9100"}'
+        values: '1000+0x10'
+      - series: 'node_memory_MemAvailable_bytes{job="host",instance="host:9100"}'
+        values: '50+0x10'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: HostMemoryHigh
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: HostMemoryHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: host
+              instance: host:9100
+            exp_annotations:
+              summary: Server RAM usage is above 90%
+              description: Available memory includes reclaimable cache. Check the API heap, queues and other processes.

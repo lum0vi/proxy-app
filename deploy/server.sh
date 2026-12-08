@@ -52,7 +52,7 @@ docker --config "$registry_config" login ghcr.io --username "$registry_user" --p
 docker --config "$registry_config" pull "$PROXI_API_IMAGE"
 docker --config "$registry_config" pull "$PROXI_GATEWAY_IMAGE"
 rm -rf -- "$registry_config"
-"${compose[@]}" pull postgres-exporter nginx-exporter prometheus grafana
+"${compose[@]}" pull postgres-exporter nginx-exporter node-exporter prometheus grafana
 
 printf 'Validating production configuration…\n'
 expected_database=$("${compose[@]}" exec -T postgres printenv POSTGRES_DB)
@@ -96,7 +96,7 @@ printf 'Applying migrations…\n'
 "${compose[@]}" run --rm -T --no-deps migrate
 printf 'Updating application and monitoring containers…\n'
 "${compose[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 180 \
-  api worker nginx postgres-exporter nginx-exporter prometheus grafana
+  api worker nginx postgres-exporter nginx-exporter node-exporter prometheus grafana
 
 printf 'Checking gateway and public HTTPS readiness…\n'
 "${compose[@]}" exec -T api node --input-type=module - "$health_url" <<'NODE'

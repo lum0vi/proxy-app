@@ -46,6 +46,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:deploy
+      - run: npm run test:monitoring
       - run: npm audit --audit-level=high
       - run: npm run db:migrate
       - run: npm run db:seed

@@ -16,6 +16,7 @@
     "production:check": "npm run production:check --workspace @proxi/api",
     "test": "npm run test --workspace @proxi/api && npm run test --workspace @proxi/web",
     "test:deploy": "node --test deploy/deploy.test.mjs",
+    "test:monitoring": "node observability/check.mjs",
     "test:coverage": "npm run test:coverage --workspace @proxi/api && npm run test:coverage --workspace @proxi/web",
     "db:migrate": "npm run db:migrate --workspace @proxi/api",
     "db:seed": "npm run db:seed --workspace @proxi/api",
