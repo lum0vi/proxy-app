@@ -1,5 +1,5 @@
 import { StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
+import { createRoot, hydrateRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { App } from './App';
 import { AuthProvider } from './lib/auth';
@@ -8,8 +8,9 @@ import './styles.css';
 import './storefront.css';
 import './components/api-gateway.css';
 import './motion.css';
+import './purchase-guides.css';
 
-createRoot(document.getElementById('root')!).render(
+const app = (
   <StrictMode>
     <BrowserRouter>
       <PreferencesProvider>
@@ -18,5 +19,11 @@ createRoot(document.getElementById('root')!).render(
         </AuthProvider>
       </PreferencesProvider>
     </BrowserRouter>
-  </StrictMode>,
+  </StrictMode>
 );
+
+const root = document.getElementById('root')!;
+// Only hydrate the matching public page. Private routes retain the app shell;
+// 404 HTML can be served for any unknown URL and is rendered afresh.
+if (root.dataset.prerendered === window.location.pathname) hydrateRoot(root, app);
+else createRoot(root).render(app);

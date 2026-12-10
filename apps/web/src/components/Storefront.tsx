@@ -12,6 +12,7 @@ import { SupportSection } from './Support';
 import { ApiGatewayVisual } from './ApiGatewayVisual';
 import { ChatIcon } from './ChatIcon';
 import { ProviderBenefits } from './ProviderBenefits';
+import { PurchaseGuideLinks } from './PurchaseGuideLinks';
 
 const faq = [
   ['Что входит в пакет?', 'Персональный API-ключ с балансом на сумму покупки. Один баланс используется для всех доступных моделей.', 'What comes with a package?', 'A personal API key with a balance equal to the purchase price. All available models use that balance.'],
@@ -49,8 +50,8 @@ export function Storefront() {
   const rates = exchange.data?.rates ?? null;
   const available = products.some((product) => product.inventory > 0);
   const copy = ru
-    ? { headline: 'AI модели', accent: 'по доступным ценам', description: 'Один API-ключ для доступных моделей GPT, Claude, Gemini, Grok, DeepSeek и GPT Image. Подключите Codex, Claude Code, OpenCode или своё приложение.', choose: 'Купить API-ключ', setup: 'Как подключить', keyPrice: 'Пакеты API-ключей', packages: 'Выберите сумму. После разовой оплаты выбранная сумма USDT целиком поступит на баланс ключа. Баланс общий для всех доступных моделей.', calculation: 'Сколько стоит запрос?', calcNote: 'Сравните модели на своём контексте и подберите пакет.', models: 'Модели и ставки', rates: 'Розничные цены в USDT за 1 млн токенов или за изображение. Доступность обновляется автоматически.', how: 'Как использовать Ksapi?' }
-    : { headline: 'AI models', accent: 'at affordable prices', description: 'One API key for available GPT, Claude, Gemini, Grok, DeepSeek, and GPT Image models. Connect Codex, Claude Code, OpenCode, or your own app.', choose: 'Buy an API key', setup: 'Set up your client', keyPrice: 'API key packages', packages: 'Choose an amount. Your selected USDT amount goes in full to a balance shared across all available models.', calculation: 'What does a request cost?', calcNote: 'Compare models with your own context and choose a package.', models: 'Models and rates', rates: 'Retail rates in USDT per million tokens or per image. Model availability updates automatically.', how: 'How do I use Ksapi?' };
+    ? { headline: 'API-ключи и токены', accent: 'для нейросетей', description: 'Один API-ключ для доступных моделей GPT, Claude, Gemini, Grok, DeepSeek и GPT Image. Подключите Codex, Claude Code, OpenCode или своё приложение.', choose: 'Купить API-ключ', setup: 'Как подключить', keyPrice: 'Пакеты API-ключей', packages: 'Выберите сумму. После разовой оплаты выбранная сумма USDT целиком поступит на баланс ключа. Баланс общий для всех доступных моделей.', calculation: 'Сколько стоит запрос?', calcNote: 'Сравните модели на своём контексте и подберите пакет.', models: 'Модели и ставки', rates: 'Розничные цены в USDT за 1 млн токенов или за изображение. Доступность обновляется автоматически.', how: 'Как использовать Ksapi?' }
+    : { headline: 'API keys and tokens', accent: 'for AI models', description: 'One API key for available GPT, Claude, Gemini, Grok, DeepSeek, and GPT Image models. Connect Codex, Claude Code, OpenCode, or your own app.', choose: 'Buy an API key', setup: 'Set up your client', keyPrice: 'API key packages', packages: 'Choose an amount. Your selected USDT amount goes in full to a balance shared across all available models.', calculation: 'What does a request cost?', calcNote: 'Compare models with your own context and choose a package.', models: 'Models and rates', rates: 'Retail rates in USDT per million tokens or per image. Model availability updates automatically.', how: 'How do I use Ksapi?' };
   const guides = [
     {
       icon: SquareTerminal, title: ru ? 'Для разработки' : 'For development',
@@ -129,6 +130,7 @@ export function Storefront() {
         {catalog.data && <ModelCatalog products={products} exchange={rates}/>}
       </section>
 
+      <PurchaseGuideLinks/>
       <section className="store-section store-faq" id="faq">
         <div className="store-section-heading"><h2>{ru ? 'Частые вопросы' : 'Frequently asked questions'}</h2></div>
         <div>{faq.map(([questionRu, answerRu, questionEn, answerEn]) => <details key={questionEn}>

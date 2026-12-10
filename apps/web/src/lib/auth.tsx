@@ -13,12 +13,19 @@ export interface User {
   theme: 'SYSTEM' | 'LIGHT' | 'DARK';
 }
 
+export interface RegistrationAcceptance {
+  consentAccepted: boolean;
+  consentVersion: string;
+  agreementAccepted: boolean;
+  agreementVersion: string;
+}
+
 interface AuthValue {
   user: User | null;
   loading: boolean;
   refresh: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string, code: string) => Promise<void>;
+  register: (name: string, email: string, password: string, code: string, acceptance: RegistrationAcceptance) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -42,8 +49,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const result = await api<{ user: User }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
       setUser(result.user);
     },
-    register: async (name, email, password, code) => {
-      const result = await api<{ user: User }>('/api/auth/register', { method: 'POST', body: JSON.stringify({ name, email, password, code }) });
+    register: async (name, email, password, code, acceptance) => {
+      const result = await api<{ user: User }>('/api/auth/register', { method: 'POST', body: JSON.stringify({ name, email, password, code, ...acceptance }) });
       setUser(result.user);
     },
     logout: async () => {

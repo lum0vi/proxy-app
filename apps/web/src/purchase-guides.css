@@ -1,0 +1,32 @@
+.purchase-guide { padding-block: 34px 72px; }
+.guide-breadcrumb { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; color: var(--text-soft); }
+.guide-breadcrumb a { color: var(--text); }
+.purchase-guide-hero { padding: 48px 0 64px; max-width: 930px; }
+.purchase-guide-hero .eyebrow { display: inline-flex; align-items: center; gap: 10px; }
+.purchase-guide-hero h1 { font-size: clamp(36px, 5vw, 66px); line-height: 1.07; letter-spacing: -.04em; margin: 24px 0; text-wrap: balance; }
+.purchase-guide-hero > p { font-size: 19px; line-height: 1.7; color: var(--text-soft); max-width: 790px; }
+.purchase-guide-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 70px; align-items: start; }
+.purchase-guide-content { min-width: 0; }
+.purchase-guide-content section { border-top: 1px solid var(--line); padding-block: 32px; }
+.purchase-guide-content h2 { font-size: 27px; letter-spacing: -.025em; margin: 0 0 22px; }
+.purchase-guide-content p, .purchase-guide-content li { color: var(--text-soft); font-size: 16px; line-height: 1.85; overflow-wrap: anywhere; }
+.purchase-guide-content ul { padding-left: 22px; }
+.purchase-guide-content li + li { margin-top: 12px; }
+.purchase-guide-aside { border: 1px solid var(--line); border-radius: 20px; padding: 24px; position: sticky; top: 24px; }
+.purchase-guide-aside h2 { font-size: 18px; margin-top: 0; }
+.purchase-guide-aside p { color: var(--text-soft); font-size: 14px; line-height: 1.65; }
+.purchase-guide-aside a { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-block: 14px; border-top: 1px solid var(--line); font-size: 14px; }
+.guide-faq details { border-bottom: 1px solid var(--line); padding-block: 19px; }
+.guide-faq summary { cursor: pointer; display: flex; justify-content: space-between; gap: 14px; font-weight: 600; }
+.guide-faq summary svg { flex-shrink: 0; }
+.guide-faq details[open] summary svg { transform: rotate(180deg); }
+.purchase-guide-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.purchase-guide-card { display: block; padding: 26px; border: 1px solid var(--line); border-radius: 20px; transition: border-color .2s, transform .2s; }
+.purchase-guide-card:hover { border-color: currentColor; transform: translateY(-3px); }
+.purchase-guide-card h3 { font-size: 19px; margin: 20px 0 10px; }
+.purchase-guide-card p { color: var(--text-soft); font-size: 14px; line-height: 1.65; min-height: 46px; }
+.not-found { min-height: 60vh; padding-block: 80px; }
+.not-found h1 { font-size: clamp(32px, 5vw, 56px); }
+@media (max-width: 900px) { .purchase-guide-layout { grid-template-columns: 1fr; gap: 24px; } .purchase-guide-aside { position: static; } }
+@media (max-width: 640px) { .purchase-guide-cards { grid-template-columns: 1fr; } .purchase-guide-hero { padding-block: 32px 40px; } .purchase-guide-hero > p { font-size: 16px; } .purchase-guide-content h2 { font-size: 23px; } }
+@media (prefers-reduced-motion: reduce) { .purchase-guide-card { transition: none; } .purchase-guide-card:hover { transform: none; } }

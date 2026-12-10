@@ -99,8 +99,17 @@ function applyTheme(theme: Theme) {
 }
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>(() => (localStorage.getItem('locale') as Locale) || (navigator.language.startsWith('ru') ? 'ru' : 'en'));
-  const [theme, setThemeState] = useState<Theme>(() => (localStorage.getItem('theme') as Theme) || 'SYSTEM');
+  const [locale, setLocaleState] = useState<Locale>('ru');
+  const [theme, setThemeState] = useState<Theme>('SYSTEM');
+
+  useEffect(() => {
+    try {
+      const savedLocale = localStorage.getItem('locale');
+      const savedTheme = localStorage.getItem('theme');
+      if (savedLocale === 'ru' || savedLocale === 'en') setLocaleState(savedLocale);
+      if (savedTheme === 'SYSTEM' || savedTheme === 'LIGHT' || savedTheme === 'DARK') setThemeState(savedTheme);
+    } catch { /* Preferences still work when browser storage is unavailable. */ }
+  }, []);
 
   useEffect(() => {
     applyTheme(theme);
@@ -113,9 +122,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<PreferencesValue>(() => ({
     locale,
-    setLocale: (next) => { localStorage.setItem('locale', next); setLocaleState(next); },
+    setLocale: (next) => { try { localStorage.setItem('locale', next); } catch { /* Private browsing. */ } setLocaleState(next); },
     theme,
-    setTheme: (next) => { localStorage.setItem('theme', next); setThemeState(next); },
+    setTheme: (next) => { try { localStorage.setItem('theme', next); } catch { /* Private browsing. */ } setThemeState(next); },
     t: (key) => dictionaries[locale][key] ?? key,
   }), [locale, theme]);
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;

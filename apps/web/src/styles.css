@@ -1,5 +1,9 @@
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700;800&display=swap');
 
+.registration-consent { display: flex; align-items: flex-start; gap: 12px; margin-block: 20px; font-size: 14px; line-height: 1.6; }
+.registration-consent input[type="checkbox"] { flex: 0 0 auto; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--primary-strong); }
+.registration-consent a { text-decoration: underline; text-underline-offset: 3px; }
+
 .status-pill.paid i { background: var(--orange); }
 .credential-issue { display: block; min-width: 12em; max-width: 24em; white-space: normal; }
 

@@ -97,11 +97,29 @@ paths:
                   paymentMethods:
                     type: array
                     items: { enum: [robokassa, nowpayments, ton, mock] }
+  /api/auth/register/code:
+    post:
+      tags: [Authentication]
+      summary: Send a registration code after separate agreement and personal data consent
+      operationId: requestRegistrationCode
+      description: Requires separate unchecked-by-default controls for /consent and /terms. Display each document before collecting acceptance. Stale or missing acceptance is rejected before storing an email or sending mail.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegistrationCodeRequest' }
+      responses:
+        '204': { description: Verification code sent; expires after 10 minutes }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /api/auth/register:
     post:
       tags: [Authentication]
       summary: Create a customer account and session
       operationId: register
+      description: Requires an email verification code and separate explicit acceptance of the current /consent and /terms documents. Persists each version, server-side SHA-256, acceptance time and request IP atomically with the account. Existing accounts are not backfilled with acceptance. Neither checkbox constitutes acceptance of /offer.
       requestBody:
         required: true
         content:
@@ -115,7 +133,9 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/UserEnvelope' }
+        '400': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /api/auth/login:
     post:
       tags: [Authentication]
@@ -1583,13 +1603,24 @@ components:
       properties:
         email: { type: string, format: email }
         password: { type: string, minLength: 8, writeOnly: true }
-    RegisterRequest:
+    RegistrationCodeRequest:
       allOf:
         - $ref: '#/components/schemas/LoginRequest'
         - type: object
-          required: [name]
+          required: [name, consentAccepted, consentVersion, agreementAccepted, agreementVersion]
           properties:
             name: { type: string, minLength: 2, maxLength: 100 }
+            consentAccepted: { type: boolean, const: true, description: Explicit acceptance of /consent; must not be preselected or inferred. }
+            consentVersion: { type: string, enum: ['2026-12-10'], description: Version displayed to the user. Reload /consent and reconfirm if the version changes. }
+            agreementAccepted: { type: boolean, const: true, description: Separate explicit acceptance of /terms; must not be inferred from privacy consent. }
+            agreementVersion: { type: string, enum: ['2026-12-10'], description: Version of /terms displayed to the user. }
+    RegisterRequest:
+      allOf:
+        - $ref: '#/components/schemas/RegistrationCodeRequest'
+        - type: object
+          required: [code]
+          properties:
+            code: { type: string, pattern: '^[0-9]{6}$', description: Single-use email verification code. }
     ProfileRequest:
       type: object
       required: [name]

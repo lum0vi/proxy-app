@@ -6,6 +6,7 @@ import type { ModelOption } from '../lib/store';
 import { usePreferences } from '../lib/preferences';
 import { SetupSteps, SetupTroubleshooting, SetupExternal } from './SetupSteps';
 import { supportTelegram } from './Support';
+import { useAppOrigin } from '../lib/useAppOrigin';
 
 const clients = [
   { id: 'codex', name: 'Codex', note: 'CLI · App · VS Code', icon: Monitor, docs: 'https://learn.chatgpt.com/docs/cli' },
@@ -22,9 +23,14 @@ const optionId = (model: ModelOption) => `${model.protocol}/${model.model}`;
 export function ClientSetup({ models = [], allowExamples = true }: { models?: ModelOption[]; allowExamples?: boolean }) {
   const { locale } = usePreferences();
   const t = (ru: string, en: string) => locale === 'ru' ? ru : en;
-  const [active, setActive] = useState<SetupClient>(() => clients.find(({ id }) => window.location.hash.startsWith(`#setup-${id}-`))?.id ?? 'codex');
-  const [system, setSystem] = useState<SetupSystem>(() => /Windows/i.test(navigator.userAgent) ? 'windows' : /Mac/i.test(navigator.userAgent) ? 'macos' : 'linux');
+  const [active, setActive] = useState<SetupClient>('codex');
+  const [system, setSystem] = useState<SetupSystem>('linux');
   const [selectedModel, setSelectedModel] = useState('');
+  const origin = setupOrigin(useAppOrigin());
+  useEffect(() => {
+    setActive(clients.find(({ id }) => window.location.hash.startsWith(`#setup-${id}-`))?.id ?? 'codex');
+    setSystem(/Windows/i.test(navigator.userAgent) ? 'windows' : /Mac/i.test(navigator.userAgent) ? 'macos' : 'linux');
+  }, []);
   const examples = models.length === 0;
   const modelList = [...new Map((examples && allowExamples ? exampleModels : models).map(model => [optionId(model), model])).values()];
   const availableClients = clients.filter(({ id }) => modelList.some(({ protocol }) => acceptsClient(id, protocol)));
@@ -32,7 +38,6 @@ export function ClientSetup({ models = [], allowExamples = true }: { models?: Mo
   if (!client) return <div className="panel">{t('Для этого ключа сейчас нет моделей для подключения.', 'This key currently has no models available for setup.')}</div>;
   const choices = modelList.filter(({ protocol }) => acceptsClient(client.id, protocol));
   const model = choices.find(choice => optionId(choice) === selectedModel) ?? choices.find(choice => choice.model === defaultModel) ?? choices[0]!;
-  const origin = setupOrigin(window.location.origin);
 
   return <div className="client-setup">
     <div className="client-pickers" role="group" aria-label={t('Приложение', 'Client')}>

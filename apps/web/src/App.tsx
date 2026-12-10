@@ -27,9 +27,15 @@ import { AdminPayments } from './components/AdminPayments';
 import { ProviderBalances } from './components/ProviderBalances';
 import { AdminUserKeys, ProviderKeys } from './components/ProviderKeys';
 import { supportTelegram } from './components/Support';
+import { SeoMetadata } from './components/SeoMetadata';
+import { useAppOrigin } from './lib/useAppOrigin';
+import consentDocument from './content/consent-version.json';
+import agreementDocument from './content/terms-version.json';
 
+const PurchaseGuide = lazy(() => import('./components/PurchaseGuides').then(module => ({ default: module.PurchaseGuide })));
 const ModelChat = lazy(() => import('./components/ModelChat'));
 const ClientSetup = lazy(() => import('./components/ClientSetup').then(module => ({ default: module.ClientSetup })));
+const LegalDocument = lazy(() => import('./components/LegalDocument'));
 
 type AnyRecord = Record<string, unknown>;
 
@@ -89,14 +95,29 @@ function PublicFooter() {
   const { t, locale } = usePreferences();
   return <footer className="public-footer shell-width">
     <Brand />
-    <p>© {new Date().getFullYear()} Ksapi</p>
+    <p suppressHydrationWarning>© {new Date().getFullYear()} Ksapi</p>
+    <div><Link to="/api-keys">{locale === 'ru' ? 'Купить API-ключ' : 'Buy an API key'}</Link><Link to="/tokens">{locale === 'ru' ? 'Токены и цены' : 'Tokens and pricing'}</Link><Link to="/codex-api">{locale === 'ru' ? 'API для Codex' : 'Codex API'}</Link></div>
     <div><Link to="/docs">{t('docs')}</Link><a href="/openapi.yaml" target="_blank" rel="noreferrer">OpenAPI</a><a href="/health/serving" target="_blank" rel="noreferrer">{locale === 'ru' ? 'Статус API' : 'API status'}</a><Link to="/#faq">FAQ</Link><a href={supportTelegram.href} target="_blank" rel="noopener noreferrer">{locale === 'ru' ? 'Поддержка' : 'Support'} · {supportTelegram.handle}</a></div>
+    <div><Link to="/offer">{locale === 'ru' ? 'Публичная оферта' : 'Public offer'}</Link><Link to="/terms">{locale === 'ru' ? 'Пользовательское соглашение' : 'User agreement'}</Link><Link to="/consent">{locale === 'ru' ? 'Согласие на обработку данных' : 'Personal data consent'}</Link><Link to="/privacy">{locale === 'ru' ? 'Конфиденциальность' : 'Privacy'}</Link></div>
     <small className="public-footer-owner" lang="ru">самозанятый Колесников Иван Дмитриевич ИНН: 772609381173</small>
   </footer>;
 }
 
 function LandingPage() {
   return <div className="marketing-page"><PublicHeader/><Storefront/><PublicFooter/></div>;
+}
+
+function GuidePage({ slug }: { slug: 'api-keys' | 'tokens' | 'codex-api' }) {
+  return <div className="marketing-page"><PublicHeader/><Suspense fallback={<Loading/>}><PurchaseGuide slug={slug}/></Suspense><PublicFooter/></div>;
+}
+
+function LegalPage({ document }: { document: 'offer' | 'terms' | 'consent' | 'privacy' }) {
+  return <div className="marketing-page"><PublicHeader/><Suspense fallback={<Loading/>}><LegalDocument document={document}/></Suspense><PublicFooter/></div>;
+}
+
+function NotFoundPage() {
+  const { locale } = usePreferences();
+  return <div className="marketing-page"><PublicHeader/><main className="shell-width not-found"><span className="eyebrow">404</span><h1>{locale === 'ru' ? 'Страница не найдена' : 'Page not found'}</h1><p>{locale === 'ru' ? 'Проверьте адрес или перейдите к моделям и API-ключам Ksapi.' : 'Check the address or explore Ksapi models and API keys.'}</p><Link className="button" to="/">{locale === 'ru' ? 'На главную' : 'Back to home'}<ArrowRight size={18}/></Link></main><PublicFooter/></div>;
 }
 
 function SetupPage() {
@@ -220,7 +241,7 @@ const docsCopy = {
 function DocsPage() {
   const { locale } = usePreferences();
   const copy = docsCopy[locale];
-  const snippets = connectionSnippets(window.location.origin);
+  const snippets = connectionSnippets(useAppOrigin());
   const authSnippet = `export KSAPI_API_KEY="${exampleKey}"`;
   const endpoints = [
     ['GET /v1/models', 'Каталог моделей ключа', 'Models available to the key'],
@@ -297,13 +318,17 @@ function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setShowValidation(false); setBusy(true); setError('');
     const form = new FormData(event.currentTarget);
+    const acceptance = {
+      consentAccepted: form.get('consentAccepted') === 'on', consentVersion: consentDocument.version,
+      agreementAccepted: form.get('agreementAccepted') === 'on', agreementVersion: agreementDocument.version,
+    };
     try {
       if (mode === 'login') await login(String(form.get('email')), String(form.get('password')));
       else if (!codeSent) {
-        await api('/api/auth/register/code', { method: 'POST', body: JSON.stringify(Object.fromEntries(form)) });
+        await api('/api/auth/register/code', { method: 'POST', body: JSON.stringify({ ...Object.fromEntries(form), ...acceptance }) });
         setCodeSent(true);
         return;
-      } else await register(String(form.get('name')), String(form.get('email')), String(form.get('password')), String(form.get('code')));
+      } else await register(String(form.get('name')), String(form.get('email')), String(form.get('password')), String(form.get('code')), acceptance);
       navigate(next, { replace: true });
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setBusy(false); }
@@ -316,6 +341,18 @@ function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         {mode === 'register' && <Field label={t('name')} name="name" autoComplete="name" required minLength={2}/>}
         <Field label={t('email')} name="email" type="email" autoComplete="email" readOnly={mode === 'register' && codeSent} required/>
         <Field label={t('password')} name="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required minLength={8}/>
+        {mode === 'register' && <div className="registration-consent">
+          <input id="registration-agreement" name="agreementAccepted" type="checkbox" required aria-labelledby="registration-agreement-label"/>
+          <a id="registration-agreement-label" href="/terms" target="_blank" rel="noopener noreferrer" className="auth-link">
+            {ru ? 'Я принимаю пользовательское соглашение' : 'I accept the user agreement'}
+          </a>
+        </div>}
+        {mode === 'register' && <div className="registration-consent">
+          <input id="registration-consent" name="consentAccepted" type="checkbox" required aria-labelledby="registration-consent-label"/>
+          <a id="registration-consent-label" href="/consent" target="_blank" rel="noopener noreferrer" className="auth-link">
+            {ru ? 'Я согласен на обработку персональных данных' : 'I consent to the processing of my personal data'}
+          </a>
+        </div>}
         {mode === 'login' && <div className="auth-actions"><Link className="auth-link" to={resetLink}>{ru ? 'Забыли пароль?' : 'Forgot password?'}</Link></div>}
         {mode === 'register' && codeSent && <>
           <p>{ru ? 'Мы отправили код на указанную почту. Он действует 10 минут.' : 'We emailed you a code. It expires in 10 minutes.'}</p>
@@ -1403,7 +1440,9 @@ function AdminOrders() {
 function Monitoring(){const{t}=usePreferences();return <><PageTitle eyebrow="Observability / Grafana" title={t('monitoring')} action={<a className="button" href="/grafana/" target="_blank" rel="noreferrer"><BarChart3/>{t('openGrafana')}</a>}/><div className="monitor-grid"><article className="panel"><Activity/><h2>Service health</h2><p>Readiness checks PostgreSQL and reports upstream state without leaking credentials.</p><a href="/health/ready" target="_blank" rel="noreferrer">/health/ready <ArrowRight/></a></article><article className="panel"><Gauge/><h2>Prometheus</h2><p>Latency, throughput, 5xx rate, event-loop lag, memory, active streams, pool capacity, and cost.</p><code>prometheus:9090</code></article><article className="panel"><BarChart3/><h2>Grafana dashboard</h2><p>Pre-provisioned panels and alerts for saturation, provider degradation, and database health.</p><a href="/grafana/" target="_blank" rel="noreferrer">{t('openGrafana')} <ArrowRight/></a></article></div></>}
 
 export function App() {
-  return <><ScrollToRoute/><Routes>
+  return <><SeoMetadata/><ScrollToRoute/><Routes>
+    <Route path="/api-keys" element={<GuidePage slug="api-keys"/>}/><Route path="/tokens" element={<GuidePage slug="tokens"/>}/><Route path="/codex-api" element={<GuidePage slug="codex-api"/>}/>
+    <Route path="/offer" element={<LegalPage document="offer"/>}/><Route path="/terms" element={<LegalPage document="terms"/>}/><Route path="/consent" element={<LegalPage document="consent"/>}/><Route path="/privacy" element={<LegalPage document="privacy"/>}/>
     <Route path="/" element={<LandingPage/>}/><Route path="/setup" element={<SetupPage/>}/><Route path="/docs" element={<DocsPage/>}/><Route path="/login" element={<AuthPage key="login" mode="login"/>}/><Route path="/register" element={<AuthPage key="register" mode="register"/>}/>
     <Route path="/password-reset" element={<PasswordResetPage/>}/>
     <Route element={<ProtectedRoute/>}>
@@ -1420,6 +1459,6 @@ export function App() {
       </Route>
     </Route>
     <Route element={<ProtectedRoute admin/>}><Route element={<AppShell admin/>}><Route path="/admin" element={<AdminOverview/>}/><Route path="/admin/providers" element={<AdminProviders/>}/><Route path="/admin/products" element={<AdminProducts/>}/><Route path="/admin/users" element={<AdminUsers/>}/><Route path="/admin/users/:id/keys" element={<AdminUserKeys/>}/><Route path="/admin/orders" element={<AdminOrders/>}/><Route path="/admin/monitoring" element={<Monitoring/>}/></Route></Route>
-    <Route path="*" element={<Navigate to="/" replace/>}/>
+    <Route path="*" element={<NotFoundPage/>}/>
   </Routes></>;
 }

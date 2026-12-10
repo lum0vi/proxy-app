@@ -8,6 +8,8 @@ import { createSession, destroySession, requireAuth } from '../auth/session.js';
 import { AppError } from '../lib/errors.js';
 import { hashPassword, verifyPassword } from '../lib/crypto.js';
 import type { AuthenticatedRequest, AuthUser } from '../types.js';
+import { REGISTRATION_CONSENT_SHA256, REGISTRATION_CONSENT_VERSION } from '../legal/consent.js';
+import { REGISTRATION_AGREEMENT_SHA256, REGISTRATION_AGREEMENT_VERSION } from '../legal/terms.js';
 
 const emailSchema = z.object({
   email: z.string().trim().email().max(320).transform((value) => value.toLowerCase()),
@@ -19,6 +21,10 @@ const credentialsSchema = emailSchema.extend({
 
 const registerSchema = credentialsSchema.extend({
   name: z.string().trim().min(2).max(100),
+  consentAccepted: z.literal(true),
+  consentVersion: z.literal(REGISTRATION_CONSENT_VERSION),
+  agreementAccepted: z.literal(true),
+  agreementVersion: z.literal(REGISTRATION_AGREEMENT_VERSION),
 });
 
 const codeSchema = z.string().regex(/^\d{6}$/);
@@ -67,8 +73,16 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     const code = String(randomInt(1_000_000)).padStart(6, '0');
     const digest = codeDigest('registration', email, code);
     await sql`DELETE FROM registration_codes WHERE sent_at < now() - interval '10 minutes'`;
-    const rows = await sql`INSERT INTO registration_codes (email, digest) VALUES (${email}, ${digest})
-      ON CONFLICT (email) DO UPDATE SET digest = excluded.digest, sent_at = now(), attempts = 0
+    const rows = await sql`INSERT INTO registration_codes
+      (email, digest, consent_version, consent_document_sha256, consent_accepted_at, consent_ip,
+        agreement_version, agreement_document_sha256, agreement_accepted_at)
+      VALUES (${email}, ${digest}, ${REGISTRATION_CONSENT_VERSION}, ${REGISTRATION_CONSENT_SHA256}, now(), ${request.ip},
+        ${REGISTRATION_AGREEMENT_VERSION}, ${REGISTRATION_AGREEMENT_SHA256}, now())
+      ON CONFLICT (email) DO UPDATE SET digest = excluded.digest, sent_at = now(), attempts = 0,
+        consent_version = excluded.consent_version, consent_document_sha256 = excluded.consent_document_sha256,
+        consent_accepted_at = excluded.consent_accepted_at, consent_ip = excluded.consent_ip,
+        agreement_version = excluded.agreement_version, agreement_document_sha256 = excluded.agreement_document_sha256,
+        agreement_accepted_at = excluded.agreement_accepted_at
       WHERE registration_codes.sent_at <= now() - interval '1 minute' RETURNING email`;
     if (!rows.length) throw new AppError(429, 'CODE_RECENTLY_SENT', 'Request another code after one minute');
     try {
@@ -86,15 +100,26 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     const rows = await sql.begin(async tx => {
       const [challenge] = await tx`UPDATE registration_codes SET attempts = attempts + 1
         WHERE email = ${body.email} AND attempts < 5 AND sent_at > now() - interval '10 minutes'
+          AND consent_version = ${REGISTRATION_CONSENT_VERSION}
+          AND consent_document_sha256 = ${REGISTRATION_CONSENT_SHA256}
+          AND consent_accepted_at IS NOT NULL
+          AND agreement_version = ${REGISTRATION_AGREEMENT_VERSION}
+          AND agreement_document_sha256 = ${REGISTRATION_AGREEMENT_SHA256}
+          AND agreement_accepted_at IS NOT NULL
         RETURNING digest`;
       if (challenge?.digest !== codeDigest('registration', body.email, body.code)) return null;
       await tx`DELETE FROM registration_codes WHERE email = ${body.email}`;
-      return tx<AuthUser[]>`
+      const users = await tx<AuthUser[]>`
       INSERT INTO users (email, password_hash, name)
       VALUES (${body.email}, ${passwordHash}, ${body.name})
       ON CONFLICT (email) DO NOTHING
       RETURNING id, email::text, name, role, status
     `;
+      if (users[0]) await tx`INSERT INTO user_consents
+        (user_id, document_path, document_version, document_sha256, ip)
+        VALUES (${users[0].id}, '/consent', ${REGISTRATION_CONSENT_VERSION}, ${REGISTRATION_CONSENT_SHA256}, ${request.ip}),
+          (${users[0].id}, '/terms', ${REGISTRATION_AGREEMENT_VERSION}, ${REGISTRATION_AGREEMENT_SHA256}, ${request.ip})`;
+      return users;
     });
     if (!rows) throw new AppError(400, 'INVALID_CODE', 'Invalid or expired verification code');
     const user = rows[0];
