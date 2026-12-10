@@ -6,12 +6,15 @@ import { GoogleGenAI } from '@google/genai';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import { sql } from '../db/index.js';
+import { CHECKOUT_OFFER_VERSION } from '../legal/offer.js';
 import { config } from '../config.js';
 import { sessionCookieName } from '../auth/session.js';
 import { decryptSecret, encryptSecret, sha256 } from '../lib/crypto.js';
 import { createOrder, markOrderPaid, tryFulfillPaidOrder } from '../services/orders.js';
 import { refreshUpstreamCatalog } from '../services/upstream-catalog.js';
 import { processVideoJobs, refreshVideoJob } from './videos.js';
+
+const offerAcceptance = { offerAccepted: true, offerVersion: CHECKOUT_OFFER_VERSION, offerIp: '203.0.113.7' } as const;
 
 const integration = process.env.RUN_INTEGRATION_TESTS === 'true' ? describe : describe.skip;
 
@@ -120,7 +123,7 @@ integration('native SDKs, images and durable video billing', () => {
         await sql`INSERT INTO sessions(user_id, token_hash, expires_at) VALUES (${user!.id}, ${sha256(`${config.SESSION_SECRET}:${token}`)}, now() + interval '1 hour')`;
         adminHeaders = { cookie: `${sessionCookieName}=${token}` }; continue;
       }
-      const order = await createOrder({ userId: user!.id, userEmail: `${rootSlug}-${index}@example.test`, productId, paymentProvider: 'mock' });
+      const order = await createOrder({ ...offerAcceptance, userId: user!.id, userEmail: `${rootSlug}-${index}@example.test`, productId, paymentProvider: 'mock' });
       await sql.begin(tx => markOrderPaid(String(order.id), tx)); await tryFulfillPaidOrder(String(order.id));
       const [key] = await sql<{ id: string; encryptedKey: string }[]>`SELECT id, encrypted_key FROM api_keys WHERE user_id = ${user!.id}`;
       keyIds.push(key!.id); keys.push(decryptSecret(key!.encryptedKey));
@@ -338,7 +341,7 @@ integration('native SDKs, images and durable video billing', () => {
         const [product] = await sql<{ id: string }[]>`INSERT INTO products(pool_id, name, slug, wholesale_credits, currency, duration_days, concurrency_limit)
           VALUES (${pools[0]!}, 'Small package', ${`${rootSlug}-small-${amount}`}, ${amount / 2}, 'USDT', NULL, 1) RETURNING id`;
         for (const paymentCurrency of ['USDT', 'RUB'] as const) {
-          const order = await createOrder({ productId: product!.id, userId: users[1]!, userEmail: `${rootSlug}-1@example.test`,
+          const order = await createOrder({ ...offerAcceptance, productId: product!.id, userId: users[1]!, userEmail: `${rootSlug}-1@example.test`,
             paymentProvider: 'mock', paymentCurrency, topUpKeyId: keyIds[1]! });
           expect(Number(order.amount)).toBeCloseTo(amount * (paymentCurrency === 'RUB' ? 82.43 : 1), 2);
           expect(Number(order.creditAmount)).toBe(amount);

@@ -15,8 +15,9 @@ import { activePeakMultiplier, calculateUsageCost, moneyString, retailMultiplier
 import type { Protocol } from '../proxy/protocols.js';
 import { getPriceRates } from '../services/price-rates.js';
 import type { AuthenticatedRequest } from '../types.js';
+import { checkoutOfferSchema } from '../legal/offer.js';
 
-const createOrderSchema = z.object({
+const createOrderSchema = checkoutOfferSchema.extend({
   productId: z.string().uuid(),
   paymentProvider: z.enum(['robokassa', 'nowpayments', 'ton', 'mock']),
   paymentCurrency: z.enum(['RUB', 'USDT']).optional(),
@@ -156,7 +157,7 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/orders', { preHandler: requireAuth }, async (request, reply) => {
     const body = createOrderSchema.parse(request.body);
     const user = (request as AuthenticatedRequest).authUser;
-    const order = await createOrder({ ...body, userId: user.id, userEmail: user.email });
+    const order = await createOrder({ ...body, userId: user.id, userEmail: user.email, offerIp: request.ip });
     return reply.code(201).send({ order });
   });
 

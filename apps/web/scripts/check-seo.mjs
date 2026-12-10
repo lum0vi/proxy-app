@@ -53,13 +53,13 @@ export async function checkSeo(dist) {
   const setup = await readFile(resolve(dist, 'setup/index.html'), 'utf8');
   assert.match(setup, /Windows/); assert.match(setup, /macOS/); assert.match(setup, /Linux/);
   assert.match(setup, /config.toml/); // lazy setup component was fully rendered
-  for (const [name, constant] of [['consent', 'CONSENT'], ['terms', 'AGREEMENT']]) {
+  for (const [name, constant] of [['consent', 'REGISTRATION_CONSENT'], ['terms', 'REGISTRATION_AGREEMENT'], ['offer', 'CHECKOUT_OFFER']]) {
     const content = await readFile(new URL(`../src/content/${name}.md`, import.meta.url), 'utf8');
     const version = JSON.parse(await readFile(new URL(`../src/content/${name}-version.json`, import.meta.url), 'utf8'));
     const backend = await readFile(new URL(`../../api/src/legal/${name}.ts`, import.meta.url), 'utf8');
     assert.equal(createHash('sha256').update(content).digest('hex'), version.sha256, `${name}: displayed document hash matches UI version`);
-    assert.ok(backend.includes(`REGISTRATION_${constant}_SHA256 = '${version.sha256}'`), `${name}: backend records the displayed document hash`);
-    assert.ok(backend.includes(`REGISTRATION_${constant}_VERSION = '${version.version}'`), `${name}: frontend and backend versions match`);
+    assert.ok(backend.includes(`${constant}_SHA256 = '${version.sha256}'`), `${name}: backend records the displayed document hash`);
+    assert.ok(backend.includes(`${constant}_VERSION = '${version.version}'`), `${name}: frontend and backend versions match`);
   }
   for (const name of ['offer', 'consent', 'terms']) {
     const legal = await readFile(resolve(dist, `${name}/index.html`), 'utf8');

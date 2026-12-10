@@ -6,10 +6,13 @@ import { buildApp } from '../app.js';
 import { sessionCookieName } from '../auth/session.js';
 import { config } from '../config.js';
 import { sql } from '../db/index.js';
+import { CHECKOUT_OFFER_SHA256, CHECKOUT_OFFER_VERSION } from '../legal/offer.js';
 import { decryptSecret, encryptSecret, sha256, upstreamKeyFingerprint } from '../lib/crypto.js';
 import { createOrder } from './orders.js';
 import { canonicalWebhookPayload } from './payments.js';
 import { requireRubRate } from './price-rates.js';
+
+const offerAcceptance = { offerAccepted: true, offerVersion: CHECKOUT_OFFER_VERSION, offerIp: '203.0.113.7' } as const;
 
 const integration = process.env.RUN_INTEGRATION_TESTS === 'true' ? describe : describe.skip;
 
@@ -33,7 +36,7 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
   }
 
   const buy = async (paymentProvider: 'robokassa' | 'nowpayments', topUpKeyId?: string) => {
-    const order = await createOrder({ userId, userEmail: 'currencies@example.test', productId, paymentProvider, ...(topUpKeyId && { topUpKeyId }) });
+    const order = await createOrder({ ...offerAcceptance, userId, userEmail: 'currencies@example.test', productId, paymentProvider, ...(topUpKeyId && { topUpKeyId }) });
     orderIds.push(String(order.id));
     return order;
   };
@@ -117,6 +120,25 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
       await sql`DELETE FROM upstream_credentials WHERE pool_id = ${poolId}`;
       await sql`DELETE FROM upstream_pools WHERE id = ${poolId}`;
     }
+  });
+
+  it.each([
+    {},
+    { offerAccepted: false, offerVersion: CHECKOUT_OFFER_VERSION },
+    { offerAccepted: 'true', offerVersion: CHECKOUT_OFFER_VERSION },
+    { offerAccepted: true },
+    { offerAccepted: true, offerVersion: '2026-12-09' },
+  ])('rejects invalid offer acceptance %j before reserving stock or requesting payment', async acceptance => {
+    const ordersBefore = await sql`SELECT id FROM orders WHERE user_id = ${userId} ORDER BY id`;
+    const slotsBefore = await sql`SELECT id, assigned, reserved FROM sellable_upstream_slots WHERE pool_id = ${poolId} ORDER BY id`;
+    const requestsBefore = cryptoCheckoutRequests;
+    const response = await app.inject({ method: 'POST', url: '/api/orders', headers: sessionHeaders,
+      payload: { productId, paymentProvider: 'nowpayments', ...acceptance } });
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.code).toBe('VALIDATION_ERROR');
+    expect(await sql`SELECT id FROM orders WHERE user_id = ${userId} ORDER BY id`).toEqual(ordersBefore);
+    expect(await sql`SELECT id, assigned, reserved FROM sellable_upstream_slots WHERE pool_id = ${poolId} ORDER BY id`).toEqual(slotsBefore);
+    expect(cryptoCheckoutRequests).toBe(requestsBefore);
   });
 
   it('locks 2000 RUB for 20 USDT and credits once after expiry and a rate change, only on a signed ResultURL', async () => {
@@ -246,10 +268,17 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
     rubRate = 100;
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6 * 60_000);
     const created = await app.inject({ method: 'POST', url: '/api/orders', headers: sessionHeaders,
-      payload: { productId, paymentProvider: 'mock', paymentCurrency: 'RUB' } });
+      payload: { ...offerAcceptance, productId, paymentProvider: 'mock', paymentCurrency: 'RUB',
+        offerDocumentSha256: 'untrusted-client-value', offerAcceptedAt: '2000-01-01T00:00:00Z' } });
     expect(created.statusCode).toBe(201);
     const order = created.json().order;
     orderIds.push(order.id);
+    const acceptanceFor = async (id: string) => (await sql`SELECT offer_version, offer_document_sha256,
+      offer_accepted_at, host(offer_accepted_ip) AS offer_accepted_ip,
+      offer_accepted_at = created_at AS accepted_on_creation FROM orders WHERE id = ${id}`)[0];
+    const initialAcceptance = await acceptanceFor(order.id);
+    expect(initialAcceptance).toMatchObject({ offerVersion: CHECKOUT_OFFER_VERSION,
+      offerDocumentSha256: CHECKOUT_OFFER_SHA256, offerAcceptedIp: '127.0.0.1', acceptedOnCreation: true });
     expect(order).toMatchObject({ amount: '2000.00000000', currency: 'RUB', creditAmount: '20.00000000',
       usdtRubRate: '100.00000000', metadata: { mode: 'mock' } });
     expect(Number.isFinite(Date.parse(order.exchangeRateAt))).toBe(true);
@@ -266,22 +295,51 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
     expect(await sql`SELECT amount::text, credit_amount::text, usdt_rub_rate::text, status FROM orders WHERE id = ${order.id}`)
       .toEqual([{ amount: '2000.00000000', creditAmount: '20.00000000', usdtRubRate: '100.00000000', status: 'FULFILLED' }]);
 
-    const topUpResponse = await app.inject({ method: 'POST', url: '/api/orders', headers: sessionHeaders,
+    const missingAcceptance = await app.inject({ method: 'POST', url: '/api/orders', headers: sessionHeaders,
       payload: { productId, paymentProvider: 'mock', paymentCurrency: 'RUB', topUpKeyId: mockKey!.id } });
+    expect(missingAcceptance.statusCode).toBe(400);
+
+    const topUpResponse = await app.inject({ method: 'POST', url: '/api/orders', headers: sessionHeaders,
+      payload: { ...offerAcceptance, productId, paymentProvider: 'mock', paymentCurrency: 'RUB', topUpKeyId: mockKey!.id } });
     expect(topUpResponse.statusCode).toBe(201);
     const topUp = topUpResponse.json().order;
     orderIds.push(topUp.id);
     expect(topUp).toMatchObject({ currency: 'RUB', amount: '3200.00000000', creditAmount: '20.00000000',
       usdtRubRate: '160.00000000', topUpKeyId: mockKey!.id });
+    const topUpAcceptance = await acceptanceFor(topUp.id);
+    expect(topUpAcceptance).toMatchObject({ offerVersion: CHECKOUT_OFFER_VERSION,
+      offerDocumentSha256: CHECKOUT_OFFER_SHA256, offerAcceptedIp: '127.0.0.1', acceptedOnCreation: true });
     const topUpCompletions = await Promise.all([complete(topUp.id), complete(topUp.id)]);
     expect(topUpCompletions.map(response => response.statusCode)).toEqual([200, 200]);
     expect(await sql`SELECT id, credits_total::text, credits_used::text, currency FROM api_keys WHERE order_id IN (${order.id}, ${topUp.id})`)
       .toEqual([{ id: mockKey!.id, creditsTotal: '40.00000000', creditsUsed: '0.00000000', currency: 'USDT' }]);
+    expect(await acceptanceFor(order.id)).toEqual(initialAcceptance);
+    expect(await acceptanceFor(topUp.id)).toEqual(topUpAcceptance);
+  }));
+
+  it('still fulfils an existing unpaid order without inventing retrospective offer acceptance', () => withMockOnly(async () => {
+    const [key] = await sql<{ id: string; creditsTotal: string }[]>`SELECT ak.id, ak.credits_total::text
+      FROM api_keys ak JOIN orders o ON o.id = ak.order_id
+      WHERE ak.user_id = ${userId} AND o.payment_provider = 'mock' ORDER BY ak.created_at LIMIT 1`;
+    const created = await app.inject({ method: 'POST', url: '/api/orders', headers: sessionHeaders,
+      payload: { ...offerAcceptance, productId, paymentProvider: 'mock', topUpKeyId: key!.id } });
+    expect(created.statusCode).toBe(201);
+    const orderId = created.json().order.id as string;
+    orderIds.push(orderId);
+    // Simulate a pending order created before migration 026: its evidence is NULL.
+    await sql`UPDATE orders SET offer_version = NULL, offer_document_sha256 = NULL,
+      offer_accepted_at = NULL, offer_accepted_ip = NULL WHERE id = ${orderId}`;
+    const response = await app.inject({ method: 'POST', url: `/api/payments/mock/${orderId}/complete`, headers: sessionHeaders });
+    expect(response.statusCode).toBe(200);
+    expect(await sql`SELECT status, offer_version, offer_document_sha256, offer_accepted_at, offer_accepted_ip FROM orders WHERE id = ${orderId}`)
+      .toEqual([{ status: 'FULFILLED', offerVersion: null, offerDocumentSha256: null, offerAcceptedAt: null, offerAcceptedIp: null }]);
+    const [balance] = await sql<{ total: string }[]>`SELECT credits_total::text AS total FROM api_keys WHERE id = ${key!.id}`;
+    expect(Number(balance!.total)).toBe(Number(key!.creditsTotal) + 20);
   }));
 
   it('preserves default USDT mock checkout when paymentCurrency is omitted', () => withMockOnly(async () => {
     const response = await app.inject({ method: 'POST', url: '/api/orders', headers: sessionHeaders,
-      payload: { productId, paymentProvider: 'mock' } });
+      payload: { ...offerAcceptance, productId, paymentProvider: 'mock' } });
     expect(response.statusCode).toBe(201);
     const order = response.json().order;
     orderIds.push(order.id);
@@ -294,7 +352,7 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
     const beforeCryptoCreations = cryptoCheckoutRequests;
     for (const [paymentProvider, paymentCurrency] of [['robokassa', 'USDT'], ['nowpayments', 'RUB']]) {
       const response = await app.inject({ method: 'POST', url: '/api/orders', headers: sessionHeaders,
-        payload: { productId, paymentProvider, paymentCurrency } });
+        payload: { ...offerAcceptance, productId, paymentProvider, paymentCurrency } });
       expect(response.statusCode).toBe(400);
       expect(response.json().error.code).toBe('INVALID_PAYMENT_CURRENCY');
     }
@@ -308,7 +366,7 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
     try {
       await expect(buy('robokassa', keyId)).rejects.toMatchObject({ code: 'EXCHANGE_RATE_UNAVAILABLE' });
       const mock = await app.inject({ method: 'POST', url: '/api/orders', headers: sessionHeaders,
-        payload: { productId, paymentProvider: 'mock', paymentCurrency: 'RUB' } });
+        payload: { ...offerAcceptance, productId, paymentProvider: 'mock', paymentCurrency: 'RUB' } });
       expect(mock.statusCode).toBe(503);
       expect(mock.json().error.code).toBe('EXCHANGE_RATE_UNAVAILABLE');
       expect(await sql`SELECT id FROM orders WHERE user_id = ${userId}`).toHaveLength(orderIds.length);
@@ -348,7 +406,7 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
       expect((await app.inject('/api/products')).json().paymentCurrencies).toEqual(['USDT']);
       expect((await app.inject('/api/price-rates')).json().rates).toMatchObject({ usdtToRub: '90.00000000', source: 'configured' });
       const response = await app.inject({ method: 'POST', url: '/api/orders', headers: sessionHeaders,
-        payload: { productId, paymentProvider: 'mock', paymentCurrency: 'RUB' } });
+        payload: { ...offerAcceptance, productId, paymentProvider: 'mock', paymentCurrency: 'RUB' } });
       expect(response.statusCode).toBe(400);
       expect(response.json().error.code).toBe('PAYMENT_CURRENCY_DISABLED');
       expect(await sql`SELECT id FROM orders WHERE user_id = ${userId} ORDER BY id`).toEqual(before);
@@ -365,7 +423,7 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
         headers: { authorization: `Bearer ${decryptSecret(key!.encryptedKey)}` }, payload: { model: 'currency-model', input: 'test' } });
       expect(response.statusCode).toBe(403);
       expect(response.json().error.code).toBe('TEST_KEY_DISABLED');
-      await expect(createOrder({ userId, userEmail: 'test@example.test', productId,
+      await expect(createOrder({ ...offerAcceptance, userId, userEmail: 'test@example.test', productId,
         paymentProvider: 'nowpayments', topUpKeyId: keyId })).rejects.toMatchObject({ code: 'KEY_TOP_UP_UNAVAILABLE' });
     } finally { Object.assign(config, { NODE_ENV: mode }); }
   });

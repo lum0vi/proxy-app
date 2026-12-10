@@ -6,11 +6,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import { config } from '../config.js';
 import { createModelDatabase, sql } from '../db/index.js';
+import { CHECKOUT_OFFER_VERSION } from '../legal/offer.js';
 import { decryptSecret, encryptSecret, upstreamKeyFingerprint, sha256 } from '../lib/crypto.js';
 import { createOrder, markOrderPaid, tryFulfillPaidOrder } from '../services/orders.js';
 import { proxyAdmissionSlots, queuedProxyRequests, sseBufferedBytes } from '../observability/metrics.js';
 import { acquireLease, finalizeUsage } from './accounting.js';
 import { ModelDatabasePool } from './database.js';
+
+const offerAcceptance = { offerAccepted: true, offerVersion: CHECKOUT_OFFER_VERSION, offerIp: '203.0.113.7' } as const;
 
 const integration = process.env.RUN_INTEGRATION_TESTS === 'true' ? describe : describe.skip;
 
@@ -73,7 +76,7 @@ integration('Codex steering and request admission', () => {
     const email = `${slug}@example.test`;
     const [user] = await sql`INSERT INTO users (email, password_hash) VALUES (${email}, 'unused') RETURNING id`;
     userId = String(user!.id);
-    const order = await createOrder({ userId, userEmail: email, productId, paymentProvider: 'mock' });
+    const order = await createOrder({ ...offerAcceptance, userId, userEmail: email, productId, paymentProvider: 'mock' });
     await sql.begin(tx => markOrderPaid(String(order.id), tx)); await tryFulfillPaidOrder(String(order.id));
     const [key] = await sql<{ id: string; encryptedKey: string }[]>`SELECT id, encrypted_key FROM api_keys WHERE user_id = ${userId}`;
     keyId = key!.id; secret = decryptSecret(key!.encryptedKey);

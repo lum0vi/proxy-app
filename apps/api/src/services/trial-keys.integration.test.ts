@@ -7,7 +7,10 @@ import { buildApp } from '../app.js';
 import { sessionCookieName } from '../auth/session.js';
 import { config } from '../config.js';
 import { sql } from '../db/index.js';
+import { CHECKOUT_OFFER_VERSION } from '../legal/offer.js';
 import { encryptSecret, sha256, upstreamKeyFingerprint } from '../lib/crypto.js';
+
+const offerAcceptance = { offerAccepted: true, offerVersion: CHECKOUT_OFFER_VERSION, offerIp: '203.0.113.7' } as const;
 
 const integration = process.env.RUN_INTEGRATION_TESTS === 'true' ? describe : describe.skip;
 integration('administrator-issued free trial keys', () => {
@@ -163,10 +166,10 @@ integration('administrator-issued free trial keys', () => {
   it('cannot be purchased through checkout or topped up and can be revoked only by an administrator', async () => {
     Object.assign(config, { salesEnabled: true });
     const forbidden = await app.inject({ method: 'POST', url: '/api/orders', headers: userHeaders,
-      payload: { productId, paymentProvider: 'admin_grant' } });
+      payload: { ...offerAcceptance, productId, paymentProvider: 'admin_grant' } });
     expect(forbidden.statusCode).toBe(400);
     const topUp = await app.inject({ method: 'POST', url: '/api/orders', headers: userHeaders,
-      payload: { productId, paymentProvider: 'mock', topUpKeyId: keyId } });
+      payload: { ...offerAcceptance, productId, paymentProvider: 'mock', topUpKeyId: keyId } });
     expect(topUp.json().error.code).toBe('KEY_TOP_UP_UNAVAILABLE');
     expect((await revoke(keyId, userId, userHeaders)).statusCode).toBe(403);
     expect((await revoke(keyId, otherId)).statusCode).toBe(404);
