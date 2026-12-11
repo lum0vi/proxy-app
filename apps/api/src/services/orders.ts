@@ -9,6 +9,7 @@ import { createCheckout, type PaymentProviderName } from './payments.js';
 import { retailMultiplier, retailPrice } from './pricing.js';
 import { requireRubRate } from './price-rates.js';
 import { availablePaymentMethods } from './payment-options.js';
+import { CHECKOUT_OFFER_SHA256, CHECKOUT_OFFER_VERSION, checkoutOfferSchema, type CheckoutOfferAcceptance } from '../legal/offer.js';
 
 interface ProductRow {
   id: string;
@@ -94,7 +95,10 @@ export async function createOrder(input: {
   paymentProvider: PaymentProviderName;
   paymentCurrency?: 'RUB' | 'USD' | 'USDT' | undefined;
   topUpKeyId?: string | undefined;
-}): Promise<Record<string, unknown>> {
+  offerIp: string;
+} & CheckoutOfferAcceptance): Promise<Record<string, unknown>> {
+  // Validate before reserving provider capacity, writing an order or requesting payment.
+  checkoutOfferSchema.parse(input);
   if (!config.salesEnabled) throw new AppError(503, 'SALES_DISABLED', 'New key sales are disabled');
   if (!availablePaymentMethods().includes(input.paymentProvider)) {
     throw new AppError(400, 'PAYMENT_PROVIDER_DISABLED', 'The selected payment method is not enabled');
@@ -147,7 +151,8 @@ export async function createOrder(input: {
       INSERT INTO orders (
         user_id, product_id, upstream_credential_id, payment_provider, currency, external_id, metadata,
         amount, price_markup, wholesale_credits, reserved_until, pool_id,
-        grant_label, grant_duration_days, grant_concurrency_limit, top_up_key_id, credit_amount, usd_rub_rate, exchange_rate_at
+        grant_label, grant_duration_days, grant_concurrency_limit, top_up_key_id, credit_amount, usd_rub_rate, exchange_rate_at,
+        offer_version, offer_document_sha256, offer_accepted_at, offer_accepted_ip
       ) VALUES (
         ${input.userId}, ${product.id}, ${credential.id}, ${input.paymentProvider},
         ${currency}, CASE WHEN ${input.paymentProvider} = 'robokassa' THEN nextval('robokassa_invoice_id_seq')::text ELSE NULL END,
@@ -155,7 +160,8 @@ export async function createOrder(input: {
         ${amount.toFixed(2)}, ${config.PRICE_MARKUP},
         ${product.wholesaleCredits}, date_trunc('second', now()) + ${reservationMinutes}::int * interval '1 minute', ${product.poolId},
         ${product.name}, ${product.durationDays}, ${product.concurrencyLimit}, ${key?.id ?? null},
-        ${creditAmount.toFixed(8)}, ${rubRate?.usdToRub ?? null}, ${rubRate ? new Date(rubRate.checkedAt) : null}
+        ${creditAmount.toFixed(8)}, ${rubRate?.usdToRub ?? null}, ${rubRate ? new Date(rubRate.checkedAt) : null},
+        ${CHECKOUT_OFFER_VERSION}, ${CHECKOUT_OFFER_SHA256}, now(), ${input.offerIp}
       )
       RETURNING id, external_id, amount::text, currency, status, reserved_until, created_at
     `;

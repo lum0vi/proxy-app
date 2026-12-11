@@ -32,6 +32,7 @@ import { SeoMetadata } from './components/SeoMetadata';
 import { useAppOrigin } from './lib/useAppOrigin';
 import consentDocument from './content/consent-version.json';
 import agreementDocument from './content/terms-version.json';
+import offerDocument from './content/offer-version.json';
 
 const PurchaseGuide = lazy(() => import('./components/PurchaseGuides').then(module => ({ default: module.PurchaseGuide })));
 const ModelChat = lazy(() => import('./components/ModelChat'));
@@ -787,14 +788,17 @@ function BuyPage() {
   const paymentAmount = (usd: string) => currency === 'RUB'
     ? rubRate === null ? '—' : `≈ ${money(Number(usd) * rubRate, locale, 'RUB')}`
     : money(usd, locale);
+  const [offerAccepted, setOfferAccepted] = useState(false);
+  useEffect(() => { setOfferAccepted(false); }, [product?.id, topUpKeyId, method, currency]);
 
   async function purchase() {
-    if (!product || !available || !method || busy || needsRate || (toppingUp && !key)) return;
+    if (!product || !available || !method || busy || needsRate || !offerAccepted || (toppingUp && !key)) return;
     setBusy(true);
     setError('');
     try {
       const { order } = await api<{ order: Order }>('/api/orders', {
-        method: 'POST', body: JSON.stringify({ productId: product.id, paymentProvider: method, paymentCurrency: currency, topUpKeyId: key?.id }),
+        method: 'POST', body: JSON.stringify({ productId: product.id, paymentProvider: method, paymentCurrency: currency,
+          topUpKeyId: key?.id, offerAccepted, offerVersion: offerDocument.version }),
       });
       if (method !== 'robokassa' && order.checkoutUrl && new URL(order.checkoutUrl, window.location.origin).origin !== window.location.origin) {
         window.location.assign(order.checkoutUrl);
@@ -813,7 +817,7 @@ function BuyPage() {
       } else if (cause instanceof ApiError && cause.code === 'PAYMENT_PROVIDER_UNAVAILABLE') {
         setError(ru ? 'Платёжная система временно недоступна. Счёт не получен — попробуйте позже.' : 'The payment processor is temporarily unavailable. No invoice was received — please try again later.');
       } else setError(cause instanceof Error ? cause.message : String(cause));
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setOfferAccepted(false); }
   }
 
   return <><PageTitle title={t(toppingUp ? 'topUp' : 'buyKey')} eyebrow={key ? `${key.label} · ${key.keyHint}` : undefined}/>
@@ -824,7 +828,7 @@ function BuyPage() {
         : (ru ? 'Пакеты пока не опубликованы.' : 'Packages have not been published yet.')}</p>
         {toppingUp && <Link className="button ghost" to="/dashboard/usage">{t('usageHistory')}</Link>}</section>
       : <><div className="checkout-intro"><div><span className="checkout-kicker">{ru ? 'ВАШ СЛЕДУЮЩИЙ ШАГ' : 'YOUR NEXT STEP'}</span>
-        <h2>{ru ? 'Один баланс. Все ваши идеи.' : 'One balance. All your ideas.'}</h2>
+        <h2>{ru ? 'Баланс вашего API-ключа' : 'Your API key balance'}</h2>
         <p>{ru ? 'Выберите сумму, оплатите и подключите ключ к любимому приложению.' : 'Choose an amount, pay and connect your key to your favourite app.'}</p></div>
         <span className="checkout-token" aria-hidden="true">$</span></div>
       <div className="checkout-layout">
@@ -883,9 +887,16 @@ function BuyPage() {
           ? (ru ? 'Тестовый платёж Robokassa: реальные деньги не списываются. Тестовый ключ не работает в продакшене.' : 'Robokassa test payment: no real money is charged. Test keys do not work in production.')
           : (ru ? 'Проверьте сумму в счёте, затем перейдите к оплате через СБП.' : 'Review your invoice total, then continue to SBP payment.')}</p>}
         {cryptoPayments && method && ['nowpayments', 'ton'].includes(method) && <p>{ru ? 'Отправьте USDT в сети TON. Адрес и точная сумма будут в счёте. Комиссия сети оплачивается отдельно.' : 'Send USDT on the TON network. The invoice provides the address and exact amount. Network fees are separate.'}</p>}
+        <div className="registration-consent checkout-offer">
+          <input id="checkout-offer" type="checkbox" required checked={offerAccepted} disabled={busy}
+            onChange={event => setOfferAccepted(event.target.checked)} aria-labelledby="checkout-offer-label"/>
+          <a id="checkout-offer-label" href="/offer" target="_blank" rel="noopener noreferrer" className="auth-link">
+            {ru ? 'Я принимаю публичную оферту' : 'I accept the public offer'}
+          </a>
+        </div>
         {error && <div className="form-error" role="alert">{error}</div>}
         {!available ? <button className="button wide ghost" type="button" onClick={() => void catalog.reload()}><RefreshCw size={16}/>{ru ? 'Проверить наличие' : 'Refresh availability'}</button>
-          : <button className="button wide large" type="button" disabled={busy || !method || needsRate} onClick={() => void purchase()}>{busy ? t('loading') : method === 'mock' ? (ru ? 'Создать тестовый счёт' : 'Create test invoice') : currency === 'RUB' ? (ru ? 'Перейти к счёту' : 'Review invoice') : t('continuePayment')}<ArrowRight size={17}/></button>}
+          : <button className="button wide large" type="button" disabled={busy || !method || needsRate || !offerAccepted} onClick={() => void purchase()}>{busy ? t('loading') : method === 'mock' ? (ru ? 'Создать тестовый счёт' : 'Create test invoice') : currency === 'RUB' ? (ru ? 'Перейти к счёту' : 'Review invoice') : t('continuePayment')}<ArrowRight size={17}/></button>}
       </aside>}
     </div></>}
   </>;

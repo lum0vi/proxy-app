@@ -6,9 +6,12 @@ import { buildApp } from '../app.js';
 import { sessionCookieName } from '../auth/session.js';
 import { config } from '../config.js';
 import { sql } from '../db/index.js';
+import { CHECKOUT_OFFER_VERSION } from '../legal/offer.js';
 import { decryptSecret, encryptSecret, hashPassword, sha256 } from '../lib/crypto.js';
 import { createOrder } from '../services/orders.js';
 import { refreshUpstreamCatalog } from '../services/upstream-catalog.js';
+
+const offerAcceptance = { offerAccepted: true, offerVersion: CHECKOUT_OFFER_VERSION, offerIp: '203.0.113.7' } as const;
 
 const integration = process.env.RUN_INTEGRATION_TESTS === 'true' ? describe : describe.skip;
 
@@ -183,7 +186,7 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
     await app.ready();
     for (const userId of userIds.slice(0, 2)) {
       const headers = await session(userId);
-      const created = await app.inject({ method: 'POST', url: '/api/orders', headers, payload: { productId, paymentProvider: 'mock' } });
+      const created = await app.inject({ method: 'POST', url: '/api/orders', headers, payload: { ...offerAcceptance, productId, paymentProvider: 'mock' } });
       expect(created.statusCode).toBe(201);
       const { order } = created.json();
       const paid = await app.inject({ method: 'POST', url: `/api/payments/mock/${order.id}/complete`, headers });
@@ -229,7 +232,7 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
     `;
     expect(assigned[0]?.count).toBe(2);
 
-    await expect(createOrder({
+    await expect(createOrder({ ...offerAcceptance,
       userId: userIds[2]!,
       userEmail: `${slug}-2@example.test`,
       productId,
@@ -253,7 +256,7 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
       expect(response.statusCode).toBe(403);
       expect(response.json().error.code).toBe('TEST_KEY_DISABLED');
       expect(seenInference).toHaveLength(beforeCalls);
-      await expect(createOrder({ userId: userIds[0]!, userEmail: 'test@example.test', productId,
+      await expect(createOrder({ ...offerAcceptance, userId: userIds[0]!, userEmail: 'test@example.test', productId,
         paymentProvider: 'mock', topUpKeyId: owned!.id })).rejects.toMatchObject({ code: 'KEY_TOP_UP_UNAVAILABLE' });
     } finally { Object.assign(config, { NODE_ENV: beforeMode }); }
   });
@@ -496,7 +499,7 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
         expect(catalog?.lastError).toMatch(mode === 'trial' ? /no active subscription/ : /no valid model IDs/);
         const models = await app.inject({ method: 'GET', url: '/v1/models', headers: auth() });
         expect(models.statusCode).toBe(503);
-        await expect(createOrder({ userId: userIds[2]!, userEmail: `${slug}-2@example.test`, productId, paymentProvider: 'mock' }))
+        await expect(createOrder({ ...offerAcceptance, userId: userIds[2]!, userEmail: `${slug}-2@example.test`, productId, paymentProvider: 'mock' }))
           .rejects.toMatchObject({ code: 'NO_UPSTREAM_CAPACITY' });
       }
     } finally { await updateCatalog('ok'); }
@@ -625,7 +628,7 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
 
     expect((await claude(secondKey)).statusCode).toBe(200);
     const headers = await session(userIds[2]!);
-    const created = await app.inject({ method: 'POST', url: '/api/orders', headers, payload: { productId, paymentProvider: 'mock' } });
+    const created = await app.inject({ method: 'POST', url: '/api/orders', headers, payload: { ...offerAcceptance, productId, paymentProvider: 'mock' } });
     expect(created.statusCode).toBe(201);
     expect((await app.inject({ method: 'POST', url: `/api/payments/mock/${created.json().order.id}/complete`, headers })).statusCode).toBe(200);
     const [third] = await sql<{ encryptedKey: string }[]>`SELECT encrypted_key FROM api_keys WHERE user_id = ${userIds[2]!}`;
@@ -647,7 +650,7 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
     const [original] = keyList.json().keys;
     expect(original).toMatchObject({ expiresAt: null, creditsTotal: '20.00000000', testKey: true, topUpProductIds: [productId] });
 
-    const payload = { productId, paymentProvider: 'mock', topUpKeyId: original.id };
+    const payload = { ...offerAcceptance, productId, paymentProvider: 'mock', topUpKeyId: original.id };
     const foreign = await app.inject({ method: 'POST', url: '/api/orders', headers: await session(userIds[0]!), payload });
     expect(foreign.statusCode).toBe(404);
     const checkout = await app.inject({ method: 'POST', url: '/api/orders', headers: owner, payload });
@@ -678,7 +681,7 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
     const headers = { authorization: `Bearer ${secondKey}` };
     expect((await app.inject({ method: 'GET', url: '/v1/models', headers })).statusCode).toBe(402);
     const checkout = await app.inject({ method: 'POST', url: '/api/orders', headers: owner,
-      payload: { productId, paymentProvider: 'mock', topUpKeyId: target!.id } });
+      payload: { ...offerAcceptance, productId, paymentProvider: 'mock', topUpKeyId: target!.id } });
     expect(checkout.statusCode).toBe(201);
     expect(await sql`SELECT assigned, reserved FROM sellable_upstream_slots WHERE id = ${credentialId}`)
       .toEqual([{ assigned: 1, reserved: 1 }]);
@@ -741,7 +744,7 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
       await refreshUpstreamCatalog(replacement!.id);
       await sql`UPDATE upstream_credentials SET status = 'EXHAUSTED' WHERE id = ${credentialId}`;
       const checkout = await app.inject({ method: 'POST', url: '/api/orders', headers: owner,
-        payload: { productId, paymentProvider: 'mock', topUpKeyId: target!.id } });
+        payload: { ...offerAcceptance, productId, paymentProvider: 'mock', topUpKeyId: target!.id } });
       expect(checkout.statusCode).toBe(201);
       const { order } = checkout.json();
       expect((await app.inject({ method: 'POST', url: `/api/payments/mock/${order.id}/complete`, headers: owner })).statusCode).toBe(200);

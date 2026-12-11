@@ -6,12 +6,15 @@ import { buildApp } from '../app.js';
 import { sessionCookieName } from '../auth/session.js';
 import { config } from '../config.js';
 import { sql } from '../db/index.js';
+import { CHECKOUT_OFFER_VERSION } from '../legal/offer.js';
 import { encryptSecret, sha256, upstreamKeyFingerprint } from '../lib/crypto.js';
 import { tonAddress, USDT_TON_MASTER } from '../lib/ton.js';
 import { selectCredentialWithCapacity } from './capacity.js';
 import { createOrder } from './orders.js';
 import { createCheckout, type CheckoutOrder } from './payments.js';
 import { scanTonPayments } from './ton-payments.js';
+
+const offerAcceptance = { offerAccepted: true, offerVersion: CHECKOUT_OFFER_VERSION, offerIp: '203.0.113.7' } as const;
 
 const integration = process.env.RUN_INTEGRATION_TESTS === 'true' ? describe : describe.skip;
 integration('direct USDT payments with real HTTP indexer and PostgreSQL', () => {
@@ -36,7 +39,7 @@ integration('direct USDT payments with real HTTP indexer and PostgreSQL', () => 
     return { id, amount, currency: 'USDT', productName: 'TON key', userEmail: 'ton-customer@example.test', reservedUntil };
   }
   async function buy(topUpKeyId?: string) {
-    const order = await createOrder({ userId, userEmail: 'ton-customer@example.test', productId, paymentProvider: 'ton', ...(topUpKeyId && { topUpKeyId }) });
+    const order = await createOrder({ ...offerAcceptance, userId, userEmail: 'ton-customer@example.test', productId, paymentProvider: 'ton', ...(topUpKeyId && { topUpKeyId }) });
     // Chain time precedes polling by a minute, but follows invoice creation.
     await sql`UPDATE orders SET created_at = now() - interval '2 minutes' WHERE id = ${String(order.id)}`;
     return { id: String(order.id), metadata: order.metadata as Record<string, unknown> };
@@ -220,7 +223,7 @@ integration('direct USDT payments with real HTTP indexer and PostgreSQL', () => 
     }
   });
   it('honors a slot override and uses the configured lifetime for new invoices', async () => {
-    const order = await createOrder({ userId, userEmail: 'ton-customer@example.test', productId, paymentProvider: 'ton' });
+    const order = await createOrder({ ...offerAcceptance, userId, userEmail: 'ton-customer@example.test', productId, paymentProvider: 'ton' });
     const [deadline] = await sql<{ seconds: number }[]>`SELECT ceil(extract(epoch FROM reserved_until - created_at))::int AS seconds
       FROM orders WHERE id = ${String(order.id)}`;
     expect(deadline?.seconds).toBe(config.TON_INVOICE_TTL_MINUTES * 60);
@@ -255,7 +258,7 @@ integration('direct USDT payments with real HTTP indexer and PostgreSQL', () => 
     const clock = vi.spyOn(Date, 'now').mockReturnValue(apiClock);
     Object.assign(config, { TON_INVOICE_TTL_MINUTES: ttlMinutes });
     try {
-      const order = await createOrder({ userId, userEmail: 'ton-customer@example.test', productId, paymentProvider: 'ton' });
+      const order = await createOrder({ ...offerAcceptance, userId, userEmail: 'ton-customer@example.test', productId, paymentProvider: 'ton' });
       const [deadline] = await sql<{ matchesCreation: boolean; seconds: number }[]>`SELECT
         reserved_until = date_trunc('second', created_at) + ${ttlMinutes}::int * interval '1 minute' AS matches_creation,
         ceil(extract(epoch FROM reserved_until - created_at))::int AS seconds

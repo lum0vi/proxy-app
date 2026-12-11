@@ -303,6 +303,10 @@ paths:
         Omit topUpKeyId to buy a new API key. Include the ID of an owned, eligible key
         to add the selected USD amount to its balance after payment confirmation. Robokassa charges RUB at a locked exchange rate via SBP. Key IDs
         are available from GET /api/keys. The key secret and existing usage stay attached to the same key.
+        Requires a separate, initially unchecked acceptance of /offer for each checkout,
+        including top-ups. Registration acceptance does not replace it. The current
+        offer version, server-side document hash, acceptance time and request IP are
+        recorded atomically with the order before a payment invoice is requested.
       operationId: createOrder
       security: [{ sessionCookie: [] }]
       requestBody:
@@ -311,7 +315,7 @@ paths:
           application/json:
             schema:
               type: object
-              required: [productId, paymentProvider]
+              required: [productId, paymentProvider, offerAccepted, offerVersion]
               properties:
                 productId: { type: string, format: uuid }
                 paymentProvider: { enum: [robokassa] }
@@ -320,6 +324,8 @@ paths:
                   enum: [RUB]
                   description: Pay in RUB via SBP. The server locks the exchange rate when creating the invoice and credits the key in USD.
                 topUpKeyId: { type: string, format: uuid }
+                offerAccepted: { type: boolean, const: true, description: Explicit acceptance of the public offer for this order. }
+                offerVersion: { type: string, enum: ['2026-12-11.1'], description: Version of /offer shown before checkout. Reload and reconfirm if outdated. }
       responses:
         '201':
           description: Checkout created

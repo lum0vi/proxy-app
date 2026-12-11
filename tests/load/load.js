@@ -6,6 +6,7 @@ import { Counter, Gauge, Rate, Trend } from 'k6/metrics';
 import { checkoutProduct, emailFor, identity, keyCount, keyFor, models, password, sessionFor, url, webhookSecret } from './fixtures.mjs';
 
 const profile = __ENV.LOAD_PROFILE ?? 'smoke';
+const offerVersion = JSON.parse(open('../../apps/web/src/content/offer-version.json')).version;
 const contextSteps = [1024, 4096, 8192, 16384, 32768, 65536, 131072];
 const textProtocols = ['OPENAI', 'OPENAI_CHAT', 'ANTHROPIC', 'GEMINI'];
 if (__ENV.LOAD_PROTOCOL && !textProtocols.includes(__ENV.LOAD_PROTOCOL)) throw new Error('Unsupported LOAD_PROTOCOL');
@@ -433,7 +434,7 @@ export function checkout() {
 
 function placeOrder(provider, index) {
   const headers = { ...browser(index), 'Content-Type': 'application/json' };
-  const orderResponse = http.post(target('/api/orders'), JSON.stringify({ productId: checkoutProduct, paymentProvider: provider }),
+  const orderResponse = http.post(target('/api/orders'), JSON.stringify({ productId: checkoutProduct, paymentProvider: provider, offerAccepted: true, offerVersion }),
     params('order_create', [201], headers));
   if (!control(orderResponse, 'order_create', 201)) return false;
   const order = orderResponse.json('order');

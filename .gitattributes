@@ -1,3 +1,4 @@
 # Registration verifies the SHA-256 of these exact document bytes on every platform.
 apps/web/src/content/consent.md text eol=lf
 apps/web/src/content/terms.md text eol=lf
+apps/web/src/content/offer.md text eol=lf
