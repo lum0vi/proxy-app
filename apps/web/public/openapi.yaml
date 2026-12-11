@@ -3,7 +3,7 @@ info:
   title: Ksapi API
   version: 0.1.0
   description: |
-    Store API and inference gateway for prepaid API keys. The selected package amount becomes the key's USD balance. Pay in RUB via SBP through Robokassa.
+    Store API and inference gateway for prepaid API keys. The selected package amount becomes the key's USD balance. Pay in RUB via SBP.
     OpenAI-compatible, Anthropic Messages, and Gemini requests draw from this shared balance.
     The gateway does not store prompt or response bodies and accepts stateless requests.
     Synchronous inference briefly waits for a concurrency slot (10 seconds by default).
@@ -301,7 +301,7 @@ paths:
       summary: Create a one-time checkout for a new key or an existing key top-up
       description: >-
         Omit topUpKeyId to buy a new API key. Include the ID of an owned, eligible key
-        to add the selected USD amount to its balance after payment confirmation. Robokassa charges RUB at a locked exchange rate via SBP. Key IDs
+        to add the selected USD amount to its balance after payment confirmation. SBP payments are made in RUB at a locked exchange rate. Key IDs
         are available from GET /api/keys. The key secret and existing usage stay attached to the same key.
         Requires a separate, initially unchecked acceptance of /offer for each checkout,
         including top-ups. Registration acceptance does not replace it. The current
@@ -325,7 +325,7 @@ paths:
                   description: Pay in RUB via SBP. The server locks the exchange rate when creating the invoice and credits the key in USD.
                 topUpKeyId: { type: string, format: uuid }
                 offerAccepted: { type: boolean, const: true, description: Explicit acceptance of the public offer for this order. }
-                offerVersion: { type: string, enum: ['2026-12-11.1'], description: Version of /offer shown before checkout. Reload and reconfirm if outdated. }
+                offerVersion: { type: string, enum: ['2026-12-11.2'], description: Version of /offer shown before checkout. Reload and reconfirm if outdated. }
       responses:
         '201':
           description: Checkout created
@@ -1060,7 +1060,7 @@ paths:
     post:
       tags: [Store]
       operationId: confirmRobokassaPayment
-      summary: Confirm a signed Robokassa ResultURL notification
+      summary: Confirm a signed payment notification
       description: >-
         Configure this URL as ResultURL with POST in the merchant account.
         SignatureValue uses the configured hash (SHA256 by default) over the exact

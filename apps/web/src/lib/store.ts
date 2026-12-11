@@ -86,7 +86,7 @@ export function money(value: string | number, locale: Locale, currency = 'USD', 
 
 export function paymentMethodLabel(method: string, locale: Locale) {
   if (method === 'admin_grant') return locale === 'ru' ? 'Бесплатный пробный ключ' : 'Free trial key';
-  if (method === 'robokassa') return locale === 'ru' ? 'СБП · Robokassa' : 'SBP · Robokassa';
+  if (method === 'robokassa') return locale === 'ru' ? 'СБП' : 'SBP';
   if (method === 'archived') return locale === 'ru' ? 'Архивный заказ' : 'Archived order';
   if (cryptoPayments && ['nowpayments', 'ton'].includes(method)) return 'USDT · TON';
   return method;

@@ -184,7 +184,7 @@ const docsCopy = {
     endpointsTitle: 'Поддерживаемые маршруты',
     endpoint: 'Маршрут', purpose: 'Назначение',
     billingTitle: 'Что именно покупает пользователь',
-    billingText: 'Баланс и расход ведутся в USD. Оплата проходит в рублях через СБП (Robokassa). Курс и сумма в рублях фиксируются при создании счёта. Чтобы пополнить ключ, откройте «Расход» и нажмите «Пополнить ключ».',
+    billingText: 'Баланс и расход ведутся в USD. Оплатить в рублях можно через СБП. Курс и сумма в рублях фиксируются при создании счёта. Чтобы пополнить ключ, откройте «Расход» и нажмите «Пополнить ключ».',
     noticesTitle: 'Уведомления', noticesText: 'Мы отправляем письмо после выдачи ключа и при низком остатке.',
     errorsTitle: 'Типовые ответы API',
     errorRows: [
@@ -223,7 +223,7 @@ const docsCopy = {
     apiText: 'Use GET /v1/models to see the models your key can use, then choose the matching route. For long sessions, send your conversation history or use context compaction if the model supports it.',
     endpointsTitle: 'Supported routes', endpoint: 'Endpoint', purpose: 'Purpose',
     billingTitle: 'What the customer buys',
-    billingText: 'Balances and usage are in USD. Pay in rubles via SBP (Robokassa). The exchange rate and RUB amount are fixed when the invoice is created. To add funds, open Usage and choose “Top up key”.',
+    billingText: 'Balances and usage are in USD. You can pay in rubles via SBP. The exchange rate and RUB amount are fixed when the invoice is created. To add funds, open Usage and choose “Top up key”.',
     noticesTitle: 'Notifications', noticesText: 'We send an email when the key is issued and when its balance runs low.',
     errorsTitle: 'Common API responses',
     errorRows: [
@@ -857,7 +857,7 @@ function BuyPage() {
           <button type="button" className={method === 'robokassa' ? 'selected' : ''} disabled={busy || !sbpAvailable}
             aria-pressed={method === 'robokassa'} onClick={() => { setChosenCurrency('RUB'); setChosenMethod('robokassa'); setError(''); }}>
             <CreditCard/><span><b>{ru ? 'Оплатить через СБП' : 'Pay via SBP'}</b>
-              <small>{sbpAvailable ? (ru ? 'Robokassa · ₽ · приложение вашего банка' : 'Robokassa · RUB · your banking app')
+              <small>{sbpAvailable ? (ru ? '₽ · приложение вашего банка' : 'RUB · your banking app')
                 : (ru ? 'Скоро · подключаем оплату в рублях' : 'Coming soon · RUB payments')}</small></span><i/>
           </button>
         {methods.filter(item => item !== 'robokassa').map((item) => <button type="button" className={method === item ? 'selected' : ''} disabled={busy} aria-pressed={method === item} onClick={() => { setChosenMethod(item); setError(''); }} key={item}>
@@ -884,7 +884,7 @@ function BuyPage() {
         {currency === 'RUB' && <button className="button small ghost checkout-rate-refresh" type="button" disabled={busy || exchange.loading} onClick={() => { setError(''); void exchange.reload(); }}><RefreshCw size={15}/>{ru ? 'Обновить курс' : 'Refresh rate'}</button>}
         {method === 'mock' && <div className="info-box"><p>{ru ? 'Тестовый заказ: деньги не списываются. Ключ или пополнение выдаются после тестового подтверждения.' : 'Test order: no money is charged. The key or balance credit is issued after test confirmation.'}</p></div>}
         {method === 'robokassa' && <p>{testMethods.includes(method)
-          ? (ru ? 'Тестовый платёж Robokassa: реальные деньги не списываются. Тестовый ключ не работает в продакшене.' : 'Robokassa test payment: no real money is charged. Test keys do not work in production.')
+          ? (ru ? 'При тестовой оплате реальные деньги не списываются. Тестовый ключ не работает в продакшене.' : 'No real money is charged for test payments. Test keys do not work in production.')
           : (ru ? 'Проверьте сумму в счёте, затем перейдите к оплате через СБП.' : 'Review your invoice total, then continue to SBP payment.')}</p>}
         {cryptoPayments && method && ['nowpayments', 'ton'].includes(method) && <p>{ru ? 'Отправьте USDT в сети TON. Адрес и точная сумма будут в счёте. Комиссия сети оплачивается отдельно.' : 'Send USDT on the TON network. The invoice provides the address and exact amount. Network fees are separate.'}</p>}
         <div className="registration-consent checkout-offer">
@@ -964,7 +964,7 @@ function OrderPage() {
         {order.paymentProvider === 'mock' ? <div className="info-box"><p>{ru ? 'Локальный тестовый счёт. Реальные деньги не списываются.' : 'Local test invoice. No real money is charged.'}</p></div>
           : meta.testPayment === true && <div className="info-box"><p>{ru ? 'Тестовый платёж — реальные деньги не списываются.' : 'Test payment — no real money is charged.'}</p></div>}
         {order.paymentProvider === 'admin_grant' && <div className="info-box"><p>{ru ? 'Бесплатный пробный ключ выдан администратором. Оплата не требуется. Лимит и срок действия указаны в разделе «API-ключи».' : 'An administrator issued this free trial key. No payment is required. See API keys for its allowance and expiration.'}</p></div>}
-        {order.paymentProvider === 'robokassa' && order.status === 'PENDING' && <div className="info-box"><p>{ru ? 'Ожидаем подтверждение платежа от Robokassa. Если вы уже оплатили, не оплачивайте повторно: статус обновится автоматически.' : 'Waiting for payment confirmation from Robokassa. If you have already paid, do not pay again: the status updates automatically.'}</p></div>}
+        {order.paymentProvider === 'robokassa' && order.status === 'PENDING' && <div className="info-box"><p>{ru ? 'Ожидаем подтверждение платежа. Если вы уже оплатили счёт, повторная оплата не требуется. Статус обновится автоматически.' : 'Waiting for payment confirmation. If you have already paid, there is no need to pay again. The status will update automatically.'}</p></div>}
         {order.status === 'PAID' && <div className="info-box"><Activity/><p>{t(toppingUp ? 'paidAwaitingTopUpHint' : 'paidAwaitingKeyHint')}</p></div>}
         {pending && order.paymentProvider === 'robokassa' && order.checkoutUrl && <p>{ru ? 'Оплачивая счёт, вы принимаете ' : 'By paying this invoice, you accept the '}<Link to="/offer">{ru ? 'публичную оферту' : 'public offer'}</Link>.</p>}
         {actionError && <div className="form-error">{actionError}</div>}
