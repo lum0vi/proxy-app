@@ -121,7 +121,7 @@ export function prepareInference(request: FastifyRequest, endpoint: string, keyI
     if (contents.model !== undefined && contents.model !== model && contents.model !== `models/${model}`) {
       throw new AppError(400, 'MODEL_MISMATCH', 'The counted model must match the URL');
     }
-    assertStatelessInputs(contents);
+    assertStatelessInputs(null, contents);
     if (contents.cachedContent != null || contents.cached_content != null) throw new AppError(400, 'STORED_RESOURCE_NOT_SUPPORTED', 'Use inline content');
   }
 
@@ -169,7 +169,8 @@ export function prepareInference(request: FastifyRequest, endpoint: string, keyI
   if (isAnthropic && json.speed != null && json.speed !== 'standard') {
     throw new AppError(400, 'UNPRICED_REQUEST_OPTION', 'Use the standard speed for this model');
   }
-  assertStatelessInputs(json.input, json.messages, json.system, json.contents);
+  assertStatelessInputs(endpoint === '/v1/responses' ? 'responses' : isChat ? 'chat' : null,
+    json.input, json.messages, json.system, json.contents);
   const cacheWrite = isAnthropic;
 
   for (const field of ['session_id', 'prompt_cache_key'] as const) {
@@ -233,9 +234,16 @@ function localTool(value: unknown): boolean {
   });
 }
 
-function assertStatelessInputs(...inputs: unknown[]): void {
+function inlinePdf(value: unknown): boolean {
+  const prefix = 'data:application/pdf;base64,';
+  return typeof value === 'string' && value.startsWith(prefix) && value.length > prefix.length
+    && (value.length - prefix.length) % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(value.slice(prefix.length));
+}
+
+function assertStatelessInputs(fileProtocol: 'responses' | 'chat' | null, ...inputs: unknown[]): void {
   // Traverse nested content; function arguments serialized as strings stay opaque.
   const queue = [...inputs];
+  const chatFiles = new WeakSet<object>();
   while (queue.length > 0) {
     const value = queue.pop();
     if (!value || typeof value !== 'object') continue;
@@ -247,9 +255,16 @@ function assertStatelessInputs(...inputs: unknown[]): void {
     if (item.type === 'input_audio' || item.type === 'audio') {
       throw new AppError(400, 'UNPRICED_REQUEST_OPTION', 'Audio input is not priced by this gateway');
     }
-    if (item.type === 'item_reference' || item.file_id != null || item.type === 'file_id' || item.fileData != null || item.file_data != null
+    const responsesFile = fileProtocol === 'responses' && item.type === 'input_file';
+    const chatFile = chatFiles.has(item);
+    const inlineFile = (responsesFile || chatFile) && inlinePdf(item.file_data);
+    if (item.type === 'item_reference' || item.file_id != null || item.type === 'file_id' || item.fileData != null
+      || (item.file_data != null && !inlineFile) || ((responsesFile || chatFile) && item.file_url != null)
       || (item.type === 'tool_reference') || item.type === 'container_upload') {
       throw new AppError(400, 'STORED_RESOURCE_NOT_SUPPORTED', 'Provide inline inputs instead of an upstream file or item ID');
+    }
+    if (fileProtocol === 'chat' && item.type === 'file' && item.file && typeof item.file === 'object') {
+      chatFiles.add(item.file);
     }
     for (const nested of Object.values(item)) queue.push(nested);
   }

@@ -7,8 +7,6 @@ export interface User {
   email: string;
   name: string | null;
   role: 'ADMIN' | 'USER';
-  walletNetwork: string | null;
-  walletAddress: string | null;
   locale: 'ru' | 'en';
   theme: 'SYSTEM' | 'LIGHT' | 'DARK';
 }

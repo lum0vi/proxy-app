@@ -32,18 +32,8 @@ const resetSchema = credentialsSchema.extend({ code: codeSchema });
 
 const profileSchema = z.object({
   name: z.string().trim().min(2).max(100),
-  walletNetwork: z.string().trim().max(50).nullable().optional(),
-  walletAddress: z.string().trim().max(256).nullable().optional(),
   locale: z.enum(['ru', 'en']).optional(),
   theme: z.enum(['SYSTEM', 'LIGHT', 'DARK']).optional(),
-}).superRefine((value, context) => {
-  if (Boolean(value.walletNetwork) !== Boolean(value.walletAddress)) {
-    context.addIssue({
-      code: 'custom',
-      message: 'Wallet network and public address must be provided together',
-      path: ['walletAddress'],
-    });
-  }
 });
 
 function publicUser(user: Record<string, unknown>) {
@@ -52,8 +42,6 @@ function publicUser(user: Record<string, unknown>) {
     email: user.email,
     name: user.name,
     role: user.role,
-    walletNetwork: user.walletNetwork ?? null,
-    walletAddress: user.walletAddress ?? null,
     locale: user.locale ?? 'ru',
     theme: user.theme ?? 'SYSTEM',
     createdAt: user.createdAt,
@@ -204,7 +192,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/auth/me', { preHandler: requireAuth }, async (request) => {
     const userId = (request as AuthenticatedRequest).authUser.id;
     const [user] = await sql<Record<string, unknown>[]>`
-      SELECT id, email::text, name, role, wallet_network, wallet_address, locale, theme, created_at
+      SELECT id, email::text, name, role, locale, theme, created_at
       FROM users WHERE id = ${userId}
     `;
     return { user: publicUser(user ?? {}) };
@@ -216,13 +204,11 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     const [user] = await sql<Record<string, unknown>[]>`
       UPDATE users SET
         name = ${body.name},
-        wallet_network = ${body.walletNetwork ?? null},
-        wallet_address = ${body.walletAddress ?? null},
         locale = COALESCE(${body.locale ?? null}, locale),
         theme = COALESCE(${body.theme ?? null}, theme),
         updated_at = now()
       WHERE id = ${userId}
-      RETURNING id, email::text, name, role, wallet_network, wallet_address, locale, theme, created_at
+      RETURNING id, email::text, name, role, locale, theme, created_at
     `;
     return { user: publicUser(user ?? {}) };
   });

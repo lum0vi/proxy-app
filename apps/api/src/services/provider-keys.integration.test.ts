@@ -74,7 +74,7 @@ integration('CE key inventory and customer assignments', () => {
       if (pool === poolId) credentialId = credential!.id; else secondCredentialId = credential!.id;
     }
     const [product] = await sql`INSERT INTO products(pool_id, name, slug, wholesale_credits, currency)
-      VALUES (${poolId}, 'Inventory key', ${`inventory-key-${suffix}`}, 10, 'USDT') RETURNING id`;
+      VALUES (${poolId}, 'Inventory key', ${`inventory-key-${suffix}`}, 10, 'USD') RETURNING id`;
     productId = product!.id;
     for (let index = 0; index < 3; index++) {
       const [user] = await sql`INSERT INTO users(email, password_hash, role)
@@ -83,7 +83,7 @@ integration('CE key inventory and customer assignments', () => {
       if (index === 2) continue;
       const [order] = await sql`INSERT INTO orders(user_id, product_id, upstream_credential_id, pool_id, payment_provider, status,
         currency, amount, credit_amount, price_markup, wholesale_credits, reserved_until, grant_label, grant_concurrency_limit)
-        VALUES (${user!.id}, ${productId}, ${credentialId}, ${poolId}, 'mock', 'FULFILLED', 'USDT', 20, 20, 2, 10, now(), 'Inventory key', 2) RETURNING id`;
+        VALUES (${user!.id}, ${productId}, ${credentialId}, ${poolId}, 'mock', 'FULFILLED', 'USD', 20, 20, 2, 10, now(), 'Inventory key', 2) RETURNING id`;
       const [key] = await sql`INSERT INTO api_keys(user_id, product_id, order_id, upstream_credential_id,
         key_hash, encrypted_key, key_hint, label, credits_total, credits_used)
         VALUES (${user!.id}, ${productId}, ${order!.id}, ${credentialId}, ${sha256(`${suffix}-${index}`)},
@@ -130,12 +130,12 @@ integration('CE key inventory and customer assignments', () => {
     expect(data.sync).toMatchObject({ stale: false, accountId: '42' });
     expect(data.keys[0]).toMatchObject({ externalId: '1', remainingUsd: '8.00000000', credentialId });
     expect(data.keys[0].customerKeys).toHaveLength(2);
-    expect(data.keys[0].customerKeys.map((key: { remainingUsdt: string }) => key.remainingUsdt)).toEqual(['15.00000000', '12.50000000']);
+    expect(data.keys[0].customerKeys.map((key: { remainingUsd: string }) => key.remainingUsd)).toEqual(['15.00000000', '12.50000000']);
     expect(data.keys[1]).toMatchObject({ externalId: '2', quotaUsd: null, remainingUsd: null, active: true });
     for (const secret of [secretA, secretB, login.password, access, 'keyFingerprint', 'encryptedKey']) expect(response.payload).not.toContain(secret);
     const user = await listUserKeys(users[0]!, options);
     expect(user?.keys).toHaveLength(1);
-    expect(user!.keys[0]).toMatchObject({ remainingUsdt: '15.00000000', currency: 'USDT' });
+    expect(user!.keys[0]).toMatchObject({ remainingUsd: '15.00000000', currency: 'USD' });
     const upstreams = user!.keys[0]!.upstreams as Record<string, unknown>[];
     expect(upstreams).toHaveLength(2);
     expect(upstreams.find(upstream => upstream.id === credentialId)).toMatchObject({ remoteRemainingUsd: '8.00000000', sharedKeyCount: 2, remoteStale: false });
@@ -180,6 +180,6 @@ integration('CE key inventory and customer assignments', () => {
     const all = await listProviderKeys({ ...options, activeOnly: false });
     expect(all.total).toBe(5);
     expect(all.keys.every(key => key.present === false)).toBe(true);
-    expect((await listUserKeys(users[0]!, options))!.keys[0]).toMatchObject({ remainingUsdt: '15.00000000', status: 'ACTIVE' });
+    expect((await listUserKeys(users[0]!, options))!.keys[0]).toMatchObject({ remainingUsd: '15.00000000', status: 'ACTIVE' });
   });
 });

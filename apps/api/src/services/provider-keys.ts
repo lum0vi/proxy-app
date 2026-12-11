@@ -73,7 +73,7 @@ export async function listProviderKeys(options: { activeOnly: boolean; page: num
       CASE WHEN k.quota_usd IS NOT NULL THEN GREATEST(0, k.quota_usd - k.quota_used_usd)::text END AS remaining_usd,
       k.expires_at, k.last_used_at, k.checked_at, uc.id AS credential_id, uc.label AS credential_label,
       COALESCE((SELECT jsonb_agg(jsonb_build_object('keyId', ak.id, 'keyHint', ak.key_hint, 'label', ak.label,
-          'userId', u.id, 'email', u.email, 'remainingUsdt', GREATEST(0, ak.credits_total - ak.credits_used)::text)
+          'userId', u.id, 'email', u.email, 'remainingUsd', GREATEST(0, ak.credits_total - ak.credits_used)::text)
           ORDER BY u.email, ak.id)
         FROM customer_key_upstreams link JOIN api_keys ak ON ak.id = link.api_key_id JOIN users u ON u.id = ak.user_id
         WHERE link.upstream_credential_id = uc.id AND ak.status = 'ACTIVE' AND ak.credits_used < ak.credits_total
@@ -101,7 +101,7 @@ export async function listUserKeys(userId: string, options: { activeOnly: boolea
   const keys = await sql<Record<string, unknown>[]>`
     SELECT ak.id, ak.label, ak.key_hint, ak.status, (${active}) AS active, ak.credits_total::text, ak.credits_used::text,
       EXISTS (SELECT 1 FROM orders o WHERE o.id = ak.order_id AND o.payment_provider = 'admin_grant') AS trial_key,
-      GREATEST(0, ak.credits_total - ak.credits_used)::text AS remaining_usdt, ak.currency, ak.expires_at, ak.last_used_at,
+      GREATEST(0, ak.credits_total - ak.credits_used)::text AS remaining_usd, ak.currency, ak.expires_at, ak.last_used_at,
       COALESCE((SELECT jsonb_agg(jsonb_build_object(
         'id', uc.id, 'label', uc.label, 'keyHint', uc.key_hint, 'status', uc.status, 'providerName', p.name,
         'localRemainingUsd', CASE WHEN uc.spend_limit IS NOT NULL THEN GREATEST(0, uc.spend_limit - uc.spend_used)::text END,

@@ -14,6 +14,7 @@ import { nativeError } from './proxy/protocols.js';
 import { proxyRoutes } from './proxy/router.js';
 import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
+import { chatRoutes } from './routes/chat.js';
 import { healthRoutes } from './routes/health.js';
 import { storeRoutes } from './routes/store.js';
 import { availablePaymentMethods } from './services/payment-options.js';
@@ -75,6 +76,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await metricsRoutes(app);
   await healthRoutes(app);
   await authRoutes(app);
+  await chatRoutes(app);
   await storeRoutes(app);
   await webhookRoutes(app);
   await app.register(async (adminScope) => adminRoutes(adminScope));

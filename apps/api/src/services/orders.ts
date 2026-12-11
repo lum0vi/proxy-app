@@ -92,18 +92,19 @@ export async function createOrder(input: {
   userEmail: string;
   productId: string;
   paymentProvider: PaymentProviderName;
-  paymentCurrency?: 'RUB' | 'USDT' | undefined;
+  paymentCurrency?: 'RUB' | 'USD' | 'USDT' | undefined;
   topUpKeyId?: string | undefined;
 }): Promise<Record<string, unknown>> {
   if (!config.salesEnabled) throw new AppError(503, 'SALES_DISABLED', 'New key sales are disabled');
   if (!availablePaymentMethods().includes(input.paymentProvider)) {
     throw new AppError(400, 'PAYMENT_PROVIDER_DISABLED', 'The selected payment method is not enabled');
   }
-  const currency = input.paymentCurrency ?? (input.paymentProvider === 'robokassa' ? 'RUB' : 'USDT');
+  const currency = input.paymentCurrency ?? (input.paymentProvider === 'robokassa' ? 'RUB' : input.paymentProvider === 'mock' ? 'USD' : 'USDT');
   if (!config.paymentCurrencies.includes(currency)) {
     throw new AppError(400, 'PAYMENT_CURRENCY_DISABLED', 'The selected payment currency is not enabled');
   }
-  if ((input.paymentProvider === 'robokassa' && currency !== 'RUB')
+  if ((input.paymentProvider === 'mock' && currency === 'USDT')
+    || (input.paymentProvider === 'robokassa' && currency !== 'RUB')
     || (['nowpayments', 'ton'].includes(input.paymentProvider) && currency !== 'USDT')) {
     throw new AppError(400, 'INVALID_PAYMENT_CURRENCY', 'The selected payment method does not support this currency');
   }
@@ -120,9 +121,9 @@ export async function createOrder(input: {
     if (!product.active) throw new AppError(409, 'PRODUCT_DISABLED', 'Product is not available');
 
     const creditAmount = retailPrice(product.wholesaleCredits);
-    const amount = rubRate ? creditAmount.mul(rubRate.usdtToRub).toDecimalPlaces(2) : creditAmount;
-    if (product.currency !== 'USDT' || creditAmount.lt('0.01') || amount.lt('0.01')) {
-      throw new AppError(409, 'PRODUCT_PRICE_INVALID', 'The product must have a positive USDT price');
+    const amount = rubRate ? creditAmount.mul(rubRate.usdToRub).toDecimalPlaces(2) : creditAmount;
+    if (product.currency !== 'USD' || creditAmount.lt('0.01') || amount.lt('0.01')) {
+      throw new AppError(409, 'PRODUCT_PRICE_INVALID', 'The product must have a positive USD price');
     }
     const allowTest = input.paymentProvider === 'mock';
     const testPayment = allowTest || (input.paymentProvider === 'robokassa' && config.ROBOKASSA_TEST_MODE);
@@ -146,7 +147,7 @@ export async function createOrder(input: {
       INSERT INTO orders (
         user_id, product_id, upstream_credential_id, payment_provider, currency, external_id, metadata,
         amount, price_markup, wholesale_credits, reserved_until, pool_id,
-        grant_label, grant_duration_days, grant_concurrency_limit, top_up_key_id, credit_amount, usdt_rub_rate, exchange_rate_at
+        grant_label, grant_duration_days, grant_concurrency_limit, top_up_key_id, credit_amount, usd_rub_rate, exchange_rate_at
       ) VALUES (
         ${input.userId}, ${product.id}, ${credential.id}, ${input.paymentProvider},
         ${currency}, CASE WHEN ${input.paymentProvider} = 'robokassa' THEN nextval('robokassa_invoice_id_seq')::text ELSE NULL END,
@@ -154,7 +155,7 @@ export async function createOrder(input: {
         ${amount.toFixed(2)}, ${config.PRICE_MARKUP},
         ${product.wholesaleCredits}, date_trunc('second', now()) + ${reservationMinutes}::int * interval '1 minute', ${product.poolId},
         ${product.name}, ${product.durationDays}, ${product.concurrencyLimit}, ${key?.id ?? null},
-        ${creditAmount.toFixed(8)}, ${rubRate?.usdtToRub ?? null}, ${rubRate ? new Date(rubRate.checkedAt) : null}
+        ${creditAmount.toFixed(8)}, ${rubRate?.usdToRub ?? null}, ${rubRate ? new Date(rubRate.checkedAt) : null}
       )
       RETURNING id, external_id, amount::text, currency, status, reserved_until, created_at
     `;
@@ -179,7 +180,7 @@ export async function createOrder(input: {
         reserved_until = ${checkout.expiresAt ?? order.reservedUntil},
         updated_at = now()
       WHERE id = ${String(order.id)}
-      RETURNING id, status, amount::text, currency, credit_amount::text, usdt_rub_rate::text, exchange_rate_at,
+      RETURNING id, status, amount::text, currency, credit_amount::text, usd_rub_rate::text, exchange_rate_at,
         checkout_url, metadata, reserved_until, created_at, top_up_key_id
     `;
     return assertFound(updated, 'ORDER_NOT_FOUND', 'Order disappeared during checkout');

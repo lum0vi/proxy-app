@@ -91,6 +91,7 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
       const body = request.body as Record<string, unknown>;
       seenInference.push({ endpoint: request.url, body, headers: request.headers });
       if (body.input === 'private-http-error') return reply.code(400).send({ error: { message: 'Integration provider private diagnostic' } });
+      if (body.input === 'long-context') return reply.code(400).send({ error: { code: 'context_length_exceeded', message: 'private diagnostic' } });
       if (body.input === 'private-stream-error') {
         reply.hijack();
         reply.raw.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -153,7 +154,7 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
     credentialId = credential!.id;
     const [product] = await sql<{ id: string }[]>`
       INSERT INTO products (pool_id, name, slug, wholesale_credits, currency, duration_days, concurrency_limit)
-      VALUES (${poolId}, 'Integration key', ${`${slug}-product`}, 10, 'USDT', NULL, 2)
+      VALUES (${poolId}, 'Integration key', ${`${slug}-product`}, 10, 'USD', NULL, 2)
       RETURNING id
     `;
     productId = product!.id;
@@ -368,10 +369,10 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
     ]));
     const url = `/api/products/${productId}/estimate?model=integration-model&inputTokens=1000&outputTokens=500`;
     const estimate = await app.inject({ method: 'GET', url: `${url}&cachedInputTokens=200` });
-    expect(estimate.json()).toEqual({ currency: 'USDT', cost: '0.00364000', requestsPerKey: '5494', longContextApplied: false, peakApplied: false });
+    expect(estimate.json()).toEqual({ currency: 'USD', cost: '0.00364000', requestsPerKey: '5494', longContextApplied: false, peakApplied: false });
     expect((await app.inject({ method: 'GET', url: `${url}&cachedInputTokens=1001` })).statusCode).toBe(400);
     const long = await app.inject({ method: 'GET', url: `/api/products/${productId}/estimate?model=other-model&inputTokens=300000&cachedInputTokens=100000&outputTokens=2000` });
-    expect(long.json()).toEqual({ currency: 'USDT', cost: '1.71200000', requestsPerKey: '11', longContextApplied: true, peakApplied: false });
+    expect(long.json()).toEqual({ currency: 'USD', cost: '1.71200000', requestsPerKey: '11', longContextApplied: true, peakApplied: false });
   });
 
   it('rejects unpriced tiers, audio and stored prompt templates without spending or contacting upstream', async () => {
@@ -444,6 +445,11 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
     expect(rejected.statusCode).toBe(400);
     expect(rejected.json().error.code).toBe('MODEL_REQUEST_REJECTED');
     expect(rejected.payload).not.toContain('private diagnostic');
+    const long = await call('long-context', false);
+    expect(long.statusCode).toBe(400);
+    expect(long.headers['x-proxy-request-id']).toBeTruthy();
+    expect(long.json().error.code).toBe('MODEL_CONTEXT_LIMIT');
+    expect(long.payload).not.toContain('private diagnostic');
     const streamed = await call('private-stream-error', true);
     expect(streamed.statusCode).toBe(200);
     expect(streamed.payload).toContain('MODEL_RESPONSE_FAILED');

@@ -7,7 +7,7 @@ const valid = {
   PUBLIC_APP_URL: 'https://checkout.example', ADDITIONAL_BROWSER_ORIGINS: '',
   SESSION_SECRET: 'production-guard-synthetic-secret-32-characters', KEY_ENCRYPTION_SECRET: 'ab'.repeat(32),
   ADMIN_PASSWORD: 'SyntheticProductionAdminPassword!', PAYMENT_METHODS: 'nowpayments', PAYMENT_CURRENCIES: 'USDT',
-  ALLOW_MOCK_PAYMENTS: 'false', NOWPAYMENTS_API_KEY: 'synthetic-api-key', NOWPAYMENTS_IPN_SECRET: 'synthetic-ipn-secret',
+  CRYPTO_PAYMENTS_ENABLED: 'true', ALLOW_MOCK_PAYMENTS: 'false', NOWPAYMENTS_API_KEY: 'synthetic-api-key', NOWPAYMENTS_IPN_SECRET: 'synthetic-ipn-secret',
   NOWPAYMENTS_API_URL: 'https://api.nowpayments.io/v1',
   TONCENTER_API_URL: 'https://toncenter.com/api/v3', TON_RECEIVER_ADDRESS: `0:${'11'.repeat(32)}`, TONCENTER_API_KEY: 'synthetic-key',
   ROBOKASSA_MERCHANT_LOGIN: '', ROBOKASSA_PASSWORD_1: '', ROBOKASSA_PASSWORD_2: '', ROBOKASSA_TEST_MODE: 'false',
@@ -19,6 +19,9 @@ function run(overrides: Record<string, string>) {
   });
 }
 describe('production configuration', () => {
+  it('rejects legacy-only checkout when the feature is disabled', () => {
+    expect(run({ CRYPTO_PAYMENTS_ENABLED: 'false', SALES_ENABLED: 'true' }).status).not.toBe(0);
+  });
   it('accepts a crypto-only configuration with sales held off', () => {
     expect(run({}).status).toBe(0);
   });

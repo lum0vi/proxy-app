@@ -3,6 +3,15 @@ import { EventBufferBudget, PublicEventStream } from './public-stream.js';
 import { isJsonMediaType, mediaType } from './response-type.js';
 
 describe('provider response boundaries', () => {
+  it.each(['OPENAI', 'OPENAI_CHAT', 'ANTHROPIC', 'GEMINI'] as const)('reports safe %s stream error categories', protocol => {
+    const stream = new PublicEventStream(protocol);
+    const error = { code: 'context_length_exceeded', message: 'private provider diagnostic' };
+    const body = protocol === 'OPENAI' ? { type: 'response.failed', response: { error } } : { error };
+    const output = [...stream.push(Buffer.from('data: ' + JSON.stringify(body) + '\n\n'))].join('');
+    expect(output).toContain('MODEL_CONTEXT_LIMIT');
+    expect(output).not.toContain('private provider diagnostic');
+  });
+
   it('accepts JSON media types and parses the SSE essence independently of parameters', () => {
     expect(isJsonMediaType(mediaType('application/json; charset=utf-8'))).toBe(true);
     expect(isJsonMediaType(mediaType('Application/Problem+JSON'))).toBe(true);

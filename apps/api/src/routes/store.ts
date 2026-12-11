@@ -1,4 +1,4 @@
-import { availablePaymentMethods } from '../services/payment-options.js';
+import { visibleOrder, availablePaymentMethods } from '../services/payment-options.js';
 import { inspectTonTransaction } from '../services/ton-payments.js';
 import type { FastifyInstance } from 'fastify';
 import { Decimal } from 'decimal.js';
@@ -19,7 +19,7 @@ import type { AuthenticatedRequest } from '../types.js';
 const createOrderSchema = z.object({
   productId: z.string().uuid(),
   paymentProvider: z.enum(['robokassa', 'nowpayments', 'ton', 'mock']),
-  paymentCurrency: z.enum(['RUB', 'USDT']).optional(),
+  paymentCurrency: z.enum(['RUB', 'USD', 'USDT']).optional(),
   topUpKeyId: z.string().uuid().optional(),
 });
 
@@ -110,9 +110,7 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
       paymentMethods: config.salesEnabled ? availablePaymentMethods() : [],
       testPaymentMethods: availablePaymentMethods().filter(method => method === 'mock' || (method === 'robokassa' && config.ROBOKASSA_TEST_MODE)),
       paymentCurrencies: config.salesEnabled ? config.paymentCurrencies : [],
-      cryptoCurrency: config.paymentMethods.some(method => ['nowpayments', 'ton'].includes(method)) && config.salesEnabled ? 'USDT' : null,
-      cryptoNetwork: config.paymentMethods.some(method => ['nowpayments', 'ton'].includes(method)) && config.salesEnabled ? 'TON' : null,
-      currency: 'USDT',
+      currency: 'USD',
     };
   });
 
@@ -146,7 +144,7 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
     }), retailMultiplier(price, terms.wholesaleCredits));
     return {
       cost: cost.toFixed(8),
-      currency: 'USDT',
+      currency: 'USD',
       requestsPerKey: cost.gt(0) ? price.dividedToIntegerBy(cost).toFixed(0) : null,
       longContextApplied: !imageCount && terms.longContextThreshold !== null && usage.inputTokens > terms.longContextThreshold,
       peakApplied: Number(peak) > 1,
@@ -154,7 +152,10 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.post('/api/orders', { preHandler: requireAuth }, async (request, reply) => {
-    const body = createOrderSchema.parse(request.body);
+    const parsed = createOrderSchema.safeParse(request.body);
+    // Do not publish disabled providers or currencies in enum validation errors.
+    if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid order details');
+    const body = parsed.data;
     const user = (request as AuthenticatedRequest).authUser;
     const order = await createOrder({ ...body, userId: user.id, userEmail: user.email });
     return reply.code(201).send({ order });
@@ -164,7 +165,7 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
     const userId = (request as AuthenticatedRequest).authUser.id;
     const orders = await sql<Record<string, unknown>[]>`
       SELECT o.id, o.status, o.payment_provider, o.amount::text, o.currency,
-        COALESCE(o.credit_amount, o.amount)::text AS credit_amount, o.usdt_rub_rate::text, o.exchange_rate_at, o.checkout_url,
+        COALESCE(o.credit_amount, o.amount)::text AS credit_amount, o.usd_rub_rate::text, o.exchange_rate_at, o.checkout_url,
         o.metadata, o.reserved_until, o.paid_at, o.fulfilled_at, o.created_at,
         o.grant_label AS product_name, o.top_up_key_id, ak.id AS api_key_id, ak.key_hint
       FROM orders o
@@ -173,7 +174,7 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
       WHERE o.user_id = ${userId}
       ORDER BY o.created_at DESC
     `;
-    return { orders };
+    return { orders: orders.map(visibleOrder) };
   });
 
   app.get('/api/orders/:id', { preHandler: requireAuth }, async (request) => {
@@ -181,7 +182,7 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
     const userId = (request as AuthenticatedRequest).authUser.id;
     const [order] = await sql<Record<string, unknown>[]>`
       SELECT o.id, o.status, o.payment_provider, o.amount::text, o.currency,
-        COALESCE(o.credit_amount, o.amount)::text AS credit_amount, o.usdt_rub_rate::text, o.exchange_rate_at, o.checkout_url,
+        COALESCE(o.credit_amount, o.amount)::text AS credit_amount, o.usd_rub_rate::text, o.exchange_rate_at, o.checkout_url,
         o.metadata, o.reserved_until, o.paid_at, o.fulfilled_at, o.created_at,
         o.grant_label AS product_name, o.top_up_key_id, ak.id AS api_key_id, ak.key_hint
       FROM orders o
@@ -189,10 +190,10 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
         OR (o.status = 'FULFILLED' AND ak.id = o.top_up_key_id)
       WHERE o.id = ${params.id} AND o.user_id = ${userId}
     `;
-    return { order: assertFound(order, 'ORDER_NOT_FOUND', 'Order not found') };
+    return { order: visibleOrder(assertFound(order, 'ORDER_NOT_FOUND', 'Order not found')) };
   });
 
-  app.post('/api/orders/:id/payment-claim', { preHandler: requireAuth }, async request => {
+  if (config.paymentMethods.includes('ton')) app.post('/api/orders/:id/payment-claim', { preHandler: requireAuth }, async request => {
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
     const { transactionHash } = z.object({ transactionHash: z.string().trim().min(43).max(64) }).parse(request.body);
     let hash: string;
@@ -268,7 +269,7 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
     `;
     const usage = rows.slice(0, limit);
     const nextCursor = rows.length > limit ? usage.at(-1)?.id ?? null : null;
-    return reply.header('cache-control', 'private, no-store').send({ usage, nextCursor, currency: 'USDT' });
+    return reply.header('cache-control', 'private, no-store').send({ usage, nextCursor, currency: 'USD' });
   });
 
   app.post('/api/keys/:id/reveal', { preHandler: requireAuth }, async (request, reply) => {

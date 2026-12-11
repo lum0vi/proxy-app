@@ -31,14 +31,11 @@ const envSchema = z.object({
   SESSION_TTL_DAYS: z.coerce.number().int().positive().default(30),
   API_KEY_PREFIX: z.string().min(3).max(24).default('pk_live_'),
   PRICE_MARKUP: z.string().regex(/^\d+(?:\.\d+)?$/).default('2.5'),
-  PRICE_RATES_URL: z.string().url().default('https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=usd,rub&include_last_updated_at=true'),
-  PRICE_RATES_API_KEY: z.string().default(''),
-  USDT_RUB_RATE: z.string().regex(/^(?:\d+(?:\.\d{1,8})?)?$/).default(''),
-  BILLING_USDT_PER_USD: z.string().regex(/^\d+(?:\.\d{1,8})?$/).default('1'),
+  USD_RATES_URL: z.string().url().default('https://www.cbr.ru/scripts/XML_daily.asp'),
+  USD_RUB_RATE: z.string().regex(/^(?:\d+(?:\.\d{1,8})?)?$/).default(''),
   USERS_PER_UPSTREAM_KEY: z.coerce.number().int().positive().default(2),
   UPSTREAM_KEY_SLOT_LIMIT: z.preprocess(value => value === '' ? undefined : value,
     z.coerce.number().int().min(0).max(1000).optional()),
-  DEFAULT_CURRENCY: z.string().default('USDT').transform((value) => value.toUpperCase()).pipe(z.literal('USDT')),
   DEFAULT_UPSTREAM_NAME: z.string().default('Codex Everywhere'),
   DEFAULT_UPSTREAM_SLUG: z.string().regex(/^[a-z0-9-]+$/).default('codex-everywhere'),
   UPSTREAM_BASE_URL: z.string().url().default('https://codex-everywhere.com'),
@@ -70,8 +67,9 @@ const envSchema = z.object({
   FORCE_STREAM_USAGE: booleanString(true),
   AFFINITY_TTL_HOURS: z.coerce.number().int().positive().default(24),
   PROXY_ALLOWED_PATHS: z.string().default('/v1/models,/v1/responses,/v1/responses/compact,/v1/chat/completions,/v1/images/generations,/v1/images/edits,/v1/videos,/v1/messages,/v1/messages/count_tokens,/v1beta/models,/v1beta/generateContent,/v1beta/streamGenerateContent,/v1beta/countTokens'),
-  PAYMENT_METHODS: z.string().default('mock'),
-  PAYMENT_CURRENCIES: z.string().default('USDT'),
+  CRYPTO_PAYMENTS_ENABLED: booleanString(),
+  PAYMENT_METHODS: z.string().default('robokassa'),
+  PAYMENT_CURRENCIES: z.string().default('RUB'),
   SALES_ENABLED: envBoolean.optional(),
   ALLOW_MOCK_PAYMENTS: booleanString(),
   STRIPE_SECRET_KEY: z.string().default(''),
@@ -113,17 +111,17 @@ if (!parsed.success) {
 
 const paymentMethods = parsed.data.PAYMENT_METHODS.split(',')
   .map((value) => value.trim().toLowerCase())
-  .filter(Boolean);
+  .filter(method => method && (parsed.data.CRYPTO_PAYMENTS_ENABLED || !['ton', 'nowpayments'].includes(method)));
 const allowedPaymentCurrencies = [...new Set(parsed.data.PAYMENT_CURRENCIES.split(',').map(value => value.trim().toUpperCase()).filter(Boolean))];
-if (!allowedPaymentCurrencies.length || allowedPaymentCurrencies.some(value => !['USDT', 'RUB'].includes(value))) {
-  throw new Error('PAYMENT_CURRENCIES must contain USDT and/or RUB');
+if (!allowedPaymentCurrencies.length || allowedPaymentCurrencies.some(value => !['USD', 'USDT', 'RUB'].includes(value))) {
+  throw new Error('PAYMENT_CURRENCIES contains an unsupported currency');
 }
-const paymentCurrencies = allowedPaymentCurrencies.filter(currency => paymentMethods.some(method => method === 'mock'
-  || (currency === 'RUB' ? method === 'robokassa' : ['nowpayments', 'ton'].includes(method))));
+const paymentCurrencies = allowedPaymentCurrencies.filter(currency => paymentMethods.some(method => (method === 'mock' && currency !== 'USDT')
+  || (currency === 'RUB' && method === 'robokassa')
+  || (currency === 'USDT' && ['nowpayments', 'ton'].includes(method))));
 
 if (!/[1-9]/.test(parsed.data.PRICE_MARKUP)) throw new Error('PRICE_MARKUP must be positive');
-if (!/[1-9]/.test(parsed.data.BILLING_USDT_PER_USD)) throw new Error('BILLING_USDT_PER_USD must be positive');
-if (parsed.data.USDT_RUB_RATE && !/[1-9]/.test(parsed.data.USDT_RUB_RATE)) throw new Error('USDT_RUB_RATE must be positive');
+if (parsed.data.USD_RUB_RATE && !/[1-9]/.test(parsed.data.USD_RUB_RATE)) throw new Error('USD_RUB_RATE must be positive');
 
 for (const method of paymentMethods) {
   if (!['robokassa', 'nowpayments', 'ton', 'mock'].includes(method)) {

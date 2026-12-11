@@ -16,6 +16,10 @@ services:
   worker:
     environment:
       <<: *local-environment
+  # Docker Desktop's VM does not support rslave propagation on its root mount.
+  node-exporter:
+    volumes: !override
+      - /:/host:ro
   nginx:
     ports: !override
       - "127.0.0.1:${APP_PORT:-8080}:80"

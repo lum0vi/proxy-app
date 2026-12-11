@@ -5,7 +5,6 @@ import { useAuth } from '../lib/auth';
 import { usePreferences } from '../lib/preferences';
 import { concurrentRequestSummary, money, type PriceRates, type Product, type StoreCatalog } from '../lib/store';
 import { useRemote } from '../lib/useRemote';
-import { PriceCurrencies } from './PriceCurrencies';
 import { ModelCatalog, UsageEstimator } from './UsageEstimator';
 import { Capabilities } from './Capabilities';
 import { SupportSection } from './Support';
@@ -29,8 +28,11 @@ function PackageCard({ product, rates, loadingRates }: { product: Product; rates
   const available = product.inventory > 0;
   return <article className={`store-package${highlight ? ' featured' : ''}`}>
     <div className="package-heading"><h3>{product.name}</h3>{highlight && <span>{ru ? 'Для работы' : 'For daily work'}</span>}</div>
-    <div className="package-price">{money(product.retailPrice, locale, product.currency)}</div>
-    <PriceCurrencies usdt={product.retailPrice} rates={rates} loading={loadingRates}/>
+    <div className="package-price">{rates ? `≈ ${money(Number(product.retailPrice) * Number(rates.usdToRub), locale, 'RUB')}` : '—'}</div>
+    <div className="price-currencies">
+      <span>{ru ? 'На баланс' : 'Key credit'} · {money(product.retailPrice, locale, product.currency)}</span>
+      {!rates && <small>{loadingRates ? (ru ? 'Загружаем цену в рублях…' : 'Loading RUB price…') : (ru ? 'Цена в рублях временно недоступна' : 'RUB price temporarily unavailable')}</small>}
+    </div>
     <ul className="package-details">
       <li><Clock3 size={17}/>{product.durationDays ? `${product.durationDays} ${t('days')}` : t('noExpiry')}</li>
       <li><Zap size={17}/><span>{concurrentRequestSummary(product.concurrencyLimit, locale)}</span></li>
@@ -50,8 +52,8 @@ export function Storefront() {
   const rates = exchange.data?.rates ?? null;
   const available = products.some((product) => product.inventory > 0);
   const copy = ru
-    ? { headline: 'API-ключи и токены', accent: 'для нейросетей', description: 'Один API-ключ для доступных моделей GPT, Claude, Gemini, Grok, DeepSeek и GPT Image. Подключите Codex, Claude Code, OpenCode или своё приложение.', choose: 'Купить API-ключ', setup: 'Как подключить', keyPrice: 'Пакеты API-ключей', packages: 'Выберите сумму. После разовой оплаты выбранная сумма USDT целиком поступит на баланс ключа. Баланс общий для всех доступных моделей.', calculation: 'Сколько стоит запрос?', calcNote: 'Сравните модели на своём контексте и подберите пакет.', models: 'Модели и ставки', rates: 'Розничные цены в USDT за 1 млн токенов или за изображение. Доступность обновляется автоматически.', how: 'Как использовать Ksapi?' }
-    : { headline: 'API keys and tokens', accent: 'for AI models', description: 'One API key for available GPT, Claude, Gemini, Grok, DeepSeek, and GPT Image models. Connect Codex, Claude Code, OpenCode, or your own app.', choose: 'Buy an API key', setup: 'Set up your client', keyPrice: 'API key packages', packages: 'Choose an amount. Your selected USDT amount goes in full to a balance shared across all available models.', calculation: 'What does a request cost?', calcNote: 'Compare models with your own context and choose a package.', models: 'Models and rates', rates: 'Retail rates in USDT per million tokens or per image. Model availability updates automatically.', how: 'How do I use Ksapi?' };
+    ? { headline: 'API-ключи и токены', accent: 'для нейросетей', description: 'Один API-ключ для доступных моделей GPT, Claude, Gemini, Grok, DeepSeek и GPT Image. Подключите Codex, Claude Code, OpenCode или своё приложение.', choose: 'Купить API-ключ', setup: 'Как подключить', keyPrice: 'Пакеты API-ключей', packages: 'Выберите сумму. После разовой оплаты выбранная сумма USD целиком поступит на баланс ключа. Баланс общий для всех доступных моделей.', calculation: 'Сколько стоит запрос?', calcNote: 'Сравните модели на своём контексте и подберите пакет.', models: 'Модели и ставки', rates: 'Розничные цены в USD за 1 млн токенов или за изображение. Доступность обновляется автоматически.', how: 'Как использовать Ksapi?' }
+    : { headline: 'API keys and tokens', accent: 'for AI models', description: 'One API key for available GPT, Claude, Gemini, Grok, DeepSeek, and GPT Image models. Connect Codex, Claude Code, OpenCode, or your own app.', choose: 'Buy an API key', setup: 'Set up your client', keyPrice: 'API key packages', packages: 'Choose an amount. Your selected USD amount goes in full to a balance shared across all available models.', calculation: 'What does a request cost?', calcNote: 'Compare models with your own context and choose a package.', models: 'Models and rates', rates: 'Retail rates in USD per million tokens or per image. Model availability updates automatically.', how: 'How do I use Ksapi?' };
   const guides = [
     {
       icon: SquareTerminal, title: ru ? 'Для разработки' : 'For development',
@@ -116,7 +118,7 @@ export function Storefront() {
           ? <div className="store-notice" role="status"><span>{ru ? 'Не удалось загрузить пакеты.' : 'Could not load packages.'}</span><button type="button" className="button small ghost" onClick={() => void catalog.reload()}>{ru ? 'Повторить' : 'Retry'}</button></div>
           : products.length > 0 ? <>
             <div className="store-packages">{products.map((product) => <PackageCard key={product.id} product={product} rates={rates} loadingRates={exchange.loading}/>)}</div>
-            <p className="store-price-note">{ru ? 'Баланс, цены и списания — в USDT. При покупке показаны доступные способы: СБП в рублях или USDT в сети TON. После подтверждения оплаты ключ выдаётся автоматически.' : 'Prices, balances and usage are in USDT. Checkout shows available methods: SBP in RUB or USDT on TON. Your key is issued automatically after payment is confirmed.'}</p>
+            <p className="store-price-note">{ru ? 'Точная цена в рублях фиксируется в счёте до оплаты. В USD учитываются баланс ключа и расход.' : 'The invoice fixes the final RUB price before payment. Key credit and usage are tracked in USD.'}</p>
           </> : <p className="store-muted">{ru ? 'Пакеты пока не опубликованы.' : 'Packages have not been published yet.'}</p>}
       </section>
 

@@ -14,6 +14,8 @@ x-api: &api
     SESSION_SECRET: ksapi-load-only-session-secret-never-production
     KEY_ENCRYPTION_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
     API_KEY_PREFIX: pk_load_
+    CRYPTO_PAYMENTS_ENABLED: "true"
+    PAYMENT_CURRENCIES: USD,RUB,USDT
     PAYMENT_METHODS: mock,nowpayments
     NOWPAYMENTS_API_KEY: ksapi-load-only-checkout
     NOWPAYMENTS_IPN_SECRET: ksapi-load-only-webhook
@@ -21,8 +23,8 @@ x-api: &api
     ALLOW_MOCK_PAYMENTS: "true"
     SALES_ENABLED: "true"
     UPSTREAM_BASE_URL: http://mock:8081
-    PRICE_RATES_URL: http://mock:8081/rates
-    USDT_RUB_RATE: "100"
+    USD_RATES_URL: http://mock:8081/rates
+    USD_RUB_RATE: "100"
     UPSTREAM_KEY_SLOT_LIMIT: "0"
     PROXY_CONCURRENCY_WAIT_MS: "${KSAPI_LOAD_WAIT_MS:-10000}"
     PROXY_MAX_ACTIVE_REQUESTS: "${KSAPI_LOAD_MAX_ACTIVE_REQUESTS:-200}"

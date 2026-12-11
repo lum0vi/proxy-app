@@ -17,6 +17,7 @@
     "@radix-ui/react-select": "^2.4.1",
     "katex": "^0.16.47",
     "lucide-react": "^0.548.0",
+    "officeparser": "8.9.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-markdown": "^10.1.0",

@@ -22,6 +22,7 @@ import { AdminVideos } from './components/AdminVideos';
 import { MediaDocs } from './components/MediaDocs';
 import { Storefront } from './components/Storefront';
 import { PriceCurrencies } from './components/PriceCurrencies';
+import { cryptoPayments } from './lib/store';
 import { CryptoInvoice } from './components/CryptoInvoice';
 import { AdminPayments } from './components/AdminPayments';
 import { ProviderBalances } from './components/ProviderBalances';
@@ -43,10 +44,10 @@ interface Order {
   id: string;
   status: string;
   paymentProvider: string;
-  amount: string;
-  currency: string;
+  amount: string | null;
+  currency: string | null;
   creditAmount: string;
-  usdtRubRate: string | null;
+  usdRubRate: string | null;
   exchangeRateAt: string | null;
   checkoutUrl: string | null;
   metadata: Record<string, unknown>;
@@ -164,13 +165,13 @@ const docsCopy = {
     overviewTitle: 'Как устроен сервис',
     overviewText: 'Один ключ открывает доступные модели GPT, Claude, Gemini, Grok, DeepSeek и GPT Image. Выберите модель и её API; расход списывается с общего баланса ключа.',
     nativeTitle: 'API для разных моделей', nativeText: 'Поддерживаются Responses, Chat Completions, Anthropic Messages, Gemini и генерация изображений.',
-    prepaidTitle: 'Ключ с предоплаченным балансом', prepaidText: 'Выбранная сумма USDT целиком поступает на ключ. Бессрочный ключ можно пополнять по мере расхода.',
+    prepaidTitle: 'Ключ с предоплаченным балансом', prepaidText: 'Выбранная сумма USD целиком поступает на ключ. Бессрочный ключ можно пополнять по мере расхода.',
     safeTitle: 'История расходов', safeText: 'Проверяйте остаток и списания по каждому запросу в разделе «Расход».',
     quickTitle: 'Четыре шага до запуска',
     steps: [
       ['Создайте аккаунт', 'Зарегистрируйтесь по почте и откройте «Купить ключ».'],
       ['Выберите пакет', 'Проверьте сумму и доступные модели.'],
-      ['Оплатите один раз', 'Выберите доступный способ: СБП в рублях или USDT в сети TON. После подтверждения оплаты ключ выдаётся автоматически.'],
+      ['Оплатите один раз', 'Оплатите счёт в рублях через СБП. После подтверждения оплаты ключ выдаётся автоматически.'],
       ['Скопируйте ключ', 'Откройте «API-ключи», нажмите «Показать» и сохраните pk_live_… в менеджере секретов.'],
     ],
     codexTitle: 'Подключение Codex',
@@ -182,9 +183,8 @@ const docsCopy = {
     endpointsTitle: 'Поддерживаемые маршруты',
     endpoint: 'Маршрут', purpose: 'Назначение',
     billingTitle: 'Что именно покупает пользователь',
-    billingText: 'Баланс и расход ведутся в USDT. Выбранная сумма целиком поступает на ключ. Доступные способы указаны при покупке: СБП в рублях через Robokassa или USDT в сети TON. Рублёвая сумма и курс фиксируются при оформлении счёта; баланс зачисляется в USDT. Чтобы добавить средства к существующему ключу, откройте «Расход» и нажмите «Пополнить ключ».',
+    billingText: 'Баланс и расход ведутся в USD. Оплата проходит в рублях через СБП (Robokassa). Курс и сумма в рублях фиксируются при создании счёта. Чтобы пополнить ключ, откройте «Расход» и нажмите «Пополнить ключ».',
     noticesTitle: 'Уведомления', noticesText: 'Мы отправляем письмо после выдачи ключа и при низком остатке.',
-    walletTitle: 'Данные кошелька', walletText: 'В профиле хранится только публичный адрес для связи с платежом. Seed-фразы и приватные ключи сервис никогда не запрашивает.',
     errorsTitle: 'Типовые ответы API',
     errorRows: [
       ['401 INVALID_API_KEY', 'Ключ отсутствует или неверен.'],
@@ -205,13 +205,13 @@ const docsCopy = {
     overviewTitle: 'How the service works',
     overviewText: 'One key unlocks available GPT, Claude, Gemini, Grok, DeepSeek, and GPT Image models. Choose a model and its API; every request draws from the same key balance.',
     nativeTitle: 'APIs for different models', nativeText: 'Use Responses, Chat Completions, Anthropic Messages, Gemini, or image generation.',
-    prepaidTitle: 'Key with a prepaid balance', prepaidText: 'The selected USDT amount goes to the key. You can top up a key with no expiration as needed.',
+    prepaidTitle: 'Key with a prepaid balance', prepaidText: 'The selected USD amount goes to the key. You can top up a key with no expiration as needed.',
     safeTitle: 'Usage history', safeText: 'Check your balance and per-request charges under Usage.',
     quickTitle: 'Four steps to start',
     steps: [
       ['Create an account', 'Register with your email and open “Buy a key”.'],
       ['Choose a package', 'Check the amount and available models.'],
-      ['Pay once', 'Choose an available method: SBP in RUB or USDT on TON. The key is issued automatically once payment is confirmed.'],
+      ['Pay once', 'Pay in rubles via SBP. Your key is issued automatically after payment confirmation.'],
       ['Copy the key', 'Open “API keys”, choose “Reveal”, and store pk_live_… in a secret manager.'],
     ],
     codexTitle: 'Connect Codex',
@@ -222,9 +222,8 @@ const docsCopy = {
     apiText: 'Use GET /v1/models to see the models your key can use, then choose the matching route. For long sessions, send your conversation history or use context compaction if the model supports it.',
     endpointsTitle: 'Supported routes', endpoint: 'Endpoint', purpose: 'Purpose',
     billingTitle: 'What the customer buys',
-    billingText: 'Your balance and usage are in USDT. The selected amount is credited in full. Checkout shows available methods: SBP in RUB via Robokassa or USDT on TON. The RUB amount and exchange rate are locked at checkout; your balance is credited in USDT. To add funds to an existing key, open Usage and choose “Top up key”.',
+    billingText: 'Balances and usage are in USD. Pay in rubles via SBP (Robokassa). The exchange rate and RUB amount are fixed when the invoice is created. To add funds, open Usage and choose “Top up key”.',
     noticesTitle: 'Notifications', noticesText: 'We send an email when the key is issued and when its balance runs low.',
-    walletTitle: 'Wallet data', walletText: 'Only a public payment address is stored in the profile. The service never asks for seed phrases or private keys.',
     errorsTitle: 'Common API responses',
     errorRows: [
       ['401 INVALID_API_KEY', 'The key is missing or invalid.'],
@@ -284,7 +283,7 @@ function DocsPage() {
           <section id="codex" className="docs-section"><h2>{copy.codexTitle}</h2><p>{copy.codexText}</p><CodeBlock code={snippets.codex} label="~/.codex/config.toml"/><h3>{copy.authTitle}</h3><p>{copy.authText}</p><CodeBlock code={authSnippet} label="Terminal"/></section>
           <section id="api" className="docs-section"><h2>{copy.apiTitle}</h2><p>{copy.apiText}</p><div className="docs-code-pair"><CodeBlock code={snippets.curl} label="curl"/><CodeBlock code={snippets.node} label="Node.js / TypeScript"/></div><Link className="docs-link" to="/setup">{locale === 'ru' ? 'Примеры для других моделей и клиентов' : 'Examples for other models and clients'}<ArrowRight size={15}/></Link><h3>{copy.endpointsTitle}</h3><div className="docs-table"><table><thead><tr><th>{copy.endpoint}</th><th>{copy.purpose}</th></tr></thead><tbody>{endpoints.map(([path, ru, en]) => <tr key={path}><td><code>{path}</code></td><td>{locale === 'ru' ? ru : en}</td></tr>)}</tbody></table></div><a className="docs-link" href="/openapi.yaml" target="_blank" rel="noreferrer">{copy.fullSpec}<ArrowRight size={15}/></a></section>
           <MediaDocs/>
-          <section id="billing" className="docs-section"><h2>{copy.billingTitle}</h2><p className="docs-lead">{copy.billingText}</p><div className="docs-note-grid"><article><Activity/><h3>{copy.noticesTitle}</h3><p>{copy.noticesText}</p></article><article><Wallet/><h3>{copy.walletTitle}</h3><p>{copy.walletText}</p></article></div></section>
+          <section id="billing" className="docs-section"><h2>{copy.billingTitle}</h2><p className="docs-lead">{copy.billingText}</p><div className="docs-note-grid"><article><Activity/><h3>{copy.noticesTitle}</h3><p>{copy.noticesText}</p></article></div></section>
           <section id="errors" className="docs-section"><h2>{copy.errorsTitle}</h2><dl className="error-catalog">{copy.errorRows.map(([code, text]) => <div key={code}><dt><code>{code}</code></dt><dd>{text}</dd></div>)}</dl></section>
         </article>
       </div>
@@ -537,6 +536,7 @@ function StatusPill({ status, topUp = false }: { status: string; topUp?: boolean
 }
 
 function orderDisplayStatus(order: Order): string {
+  if (!cryptoPayments) return order.status;
   const payment = String(order.metadata.tonPaymentStatus ?? '');
   return ['REVIEW', 'REJECTED'].includes(payment) && !['PAID', 'FULFILLED', 'REFUNDED'].includes(order.status) ? payment : order.status;
 }
@@ -552,7 +552,7 @@ function DashboardOverview() {
     <PageTitle eyebrow="Ksapi / API" title={t('overview')} action={<Link className="button" to="/dashboard/buy"><Plus size={17}/>{t('buyKey')}</Link>}/>
     <div className="stat-grid">
       <StatCard icon={KeyRound} label={t('activeKeys')} value={keys.loading || keys.error ? '—' : String(active.length)} accent="violet"/>
-      <StatCard icon={Wallet} label={t('remainingCredit')} value={keys.loading || keys.error ? '—' : money(remaining, locale, 'USDT', 4)} accent="green" detail={!keys.loading && !keys.error && <PriceCurrencies usdt={remaining} rates={exchange.data?.rates ?? null} loading={exchange.loading}/>}/>
+      <StatCard icon={Wallet} label={t('remainingCredit')} value={keys.loading || keys.error ? '—' : money(remaining, locale, 'USD', 4)} accent="green" detail={!keys.loading && !keys.error && <PriceCurrencies usd={remaining} rates={exchange.data?.rates ?? null} loading={exchange.loading}/>}/>
       <StatCard icon={Package} label={t('orders')} value={orders.loading || orders.error ? '—' : String(orders.data?.orders.length ?? 0)} accent="blue"/>
     </div>
     <section className="panel"><div className="panel-head"><h2>{t('keys')}</h2><Link to="/dashboard/keys">{t('keys')} <ArrowRight size={15}/></Link></div>
@@ -561,7 +561,7 @@ function DashboardOverview() {
     <section className="panel"><div className="panel-head"><h2>{t('recentOrders')}</h2><Link to="/dashboard/orders">{t('orders')} <ArrowRight size={15}/></Link></div>
       {orders.loading ? <Loading/> : orders.error ? <ErrorState message={orders.error} retry={orders.reload}/> : <DataTable headers={[t('order'), t('amount'), t('status'), t('created')]} rows={(orders.data?.orders.slice(0,5) ?? []).map((order) => [
         <Link to={`/dashboard/orders/${order.id}`}>{order.topUpKeyId ? `${t('topUp')} · ${order.productName}` : order.productName}</Link>,
-        money(order.amount, locale, order.currency), <StatusPill status={orderDisplayStatus(order)} topUp={!!order.topUpKeyId}/>, formatDate(order.createdAt, locale),
+        order.amount && order.currency ? money(order.amount, locale, order.currency) : '—', <StatusPill status={orderDisplayStatus(order)} topUp={!!order.topUpKeyId}/>, formatDate(order.createdAt, locale),
       ])}/>}
     </section>
   </>;
@@ -625,9 +625,9 @@ function KeysPage() {
       const total = Number(key.creditsTotal), used = Number(key.creditsUsed);
       return <article className="api-key-card" key={key.id}><div className="api-key-top"><span className="key-logo"><KeyRound/></span><div><h3>{key.label}</h3></div><StatusPill status={key.status}/></div>
         {key.trialKey && <p className="form-hint">{locale === 'ru' ? 'Бесплатный пробный ключ · без пополнения' : 'Free trial key · no top-ups'}</p>}
-        <code className="key-hint">{key.keyHint}</code><UsageBar used={used} total={total}/><div className="usage-label"><span>{t('used')} {money(used, locale, 'USDT', 4)}</span><b>{money(Math.max(0,total-used), locale, 'USDT', 4)}</b></div>
-        <PriceCurrencies usdt={Math.max(0, total-used)} rates={exchange.data?.rates ?? null} loading={exchange.loading}/>
-        {Number(key.reservedCredits) > 0 && <p className="form-hint">{locale === 'ru' ? 'В работе: ' : 'Reserved: '}{money(key.reservedCredits, locale, 'USDT', 4)} · {locale === 'ru' ? 'Доступно: ' : 'Available: '}{money(Math.max(0, total - used - Number(key.reservedCredits)), locale, 'USDT', 4)}</p>}
+        <code className="key-hint">{key.keyHint}</code><UsageBar used={used} total={total}/><div className="usage-label"><span>{t('used')} {money(used, locale, 'USD', 4)}</span><b>{money(Math.max(0,total-used), locale, 'USD', 4)}</b></div>
+        <PriceCurrencies usd={Math.max(0, total-used)} rates={exchange.data?.rates ?? null} loading={exchange.loading}/>
+        {Number(key.reservedCredits) > 0 && <p className="form-hint">{locale === 'ru' ? 'В работе: ' : 'Reserved: '}{money(key.reservedCredits, locale, 'USD', 4)} · {locale === 'ru' ? 'Доступно: ' : 'Available: '}{money(Math.max(0, total - used - Number(key.reservedCredits)), locale, 'USD', 4)}</p>}
         <dl><div><dt>{locale === 'ru' ? 'Срок действия' : 'Validity'}</dt><dd>{key.expiresAt ? formatDate(key.expiresAt, locale) : t('noExpiry')}</dd></div><div><dt>{t('concurrentModelRequests')}</dt><dd>{key.concurrencyLimit}</dd></div></dl>
         <div className="card-actions">
           <Link className="button small" to={`/dashboard/keys/${key.id}/setup`}><TerminalSquare size={15}/>{t('connectKey')}</Link>
@@ -712,7 +712,7 @@ function UsageTable({ keyId, before, refreshBalance }: { keyId: string; before: 
           {(entry.cacheWrite5mTokens !== '0' || entry.cacheWrite1hTokens !== '0') && <span>{ru ? 'Записано' : 'Written'}: {count.format(BigInt(entry.cacheWrite5mTokens) + BigInt(entry.cacheWrite1hTokens))}</span>}
         </td>
         <td>{entry.videoSeconds > 0 ? `${count.format(entry.videoSeconds)} ${ru ? 'с видео' : 'video seconds'}` : entry.imageCount > 0 ? `${count.format(entry.imageCount)} ${ru ? 'изобр.' : 'images'}` : count.format(BigInt(entry.outputTokens))}</td>
-        <td>{entry.status === 'STARTED' ? '—' : money(entry.cost, locale, 'USDT', 8)}</td>
+        <td>{entry.status === 'STARTED' ? '—' : money(entry.cost, locale, 'USD', 8)}</td>
         <td>{statuses[entry.status]}{entry.errorCode && <code>{entry.errorCode}</code>}</td>
       </tr>)}</tbody>
     </table></div> : <p className="store-muted">{ru ? 'В этой выборке пока нет запросов.' : 'No requests on this page yet.'}</p>}
@@ -741,7 +741,7 @@ function UsagePage() {
         <label className="field"><span>{t('apiKey')}</span><select value={key.id} onChange={(event) => navigate(`/dashboard/usage?${new URLSearchParams({ key: event.target.value })}`)}>
           {remote.data?.keys.map((item) => <option key={item.id} value={item.id}>{item.label} · {item.keyHint}</option>)}
         </select></label>
-        <div><span>{t('remainingCredit')}</span><strong>{money(Math.max(0, Number(key.creditsTotal) - Number(key.creditsUsed)), locale, 'USDT', 8)}</strong><PriceCurrencies usdt={Math.max(0, Number(key.creditsTotal) - Number(key.creditsUsed))} rates={exchange.data?.rates ?? null} loading={exchange.loading}/></div>
+        <div><span>{t('remainingCredit')}</span><strong>{money(Math.max(0, Number(key.creditsTotal) - Number(key.creditsUsed)), locale, 'USD', 8)}</strong><PriceCurrencies usd={Math.max(0, Number(key.creditsTotal) - Number(key.creditsUsed))} rates={exchange.data?.rates ?? null} loading={exchange.loading}/></div>
         <TopUpLink apiKey={key}/>
       </div>
       <UsageTable key={`${key.id}/${before ?? ''}`} keyId={key.id} before={before} refreshBalance={remote.reload}/>
@@ -763,14 +763,14 @@ function BuyPage() {
   const key = keys.data?.keys.find((item) => item.id === topUpKeyId);
   const products = (catalog.data?.products ?? []).filter((item) => !toppingUp || key?.topUpProductIds?.includes(item.id));
   const testMethods = catalog.data?.testPaymentMethods ?? ['mock'];
-  const enabledMethods = (catalog.data?.paymentMethods ?? []).filter((item) => !toppingUp || testMethods.includes(item) === key?.testKey);
+  const enabledMethods = (catalog.data?.paymentMethods ?? []).filter((item) => (cryptoPayments || item === 'robokassa' || item === 'mock') && (!toppingUp || testMethods.includes(item) === key?.testKey));
   const supportsCurrency = (method: PaymentMethod, currency: PaymentCurrency) => method === 'mock'
-    || (currency === 'RUB' ? method === 'robokassa' : ['nowpayments', 'ton'].includes(method));
+    || (currency === 'RUB' ? method === 'robokassa' : cryptoPayments && ['nowpayments', 'ton'].includes(method));
   const enabledCurrencies = (catalog.data?.paymentCurrencies ?? []).filter(currency => enabledMethods.some(method => supportsCurrency(method, currency)));
   const currencies: PaymentCurrency[] = [...new Set<PaymentCurrency>([...enabledCurrencies, 'RUB'])];
   const sbpAvailable = enabledMethods.includes('robokassa') && enabledCurrencies.includes('RUB');
   const [chosenCurrency, setChosenCurrency] = useState<PaymentCurrency>();
-  const preferredCurrency = ru ? 'RUB' : 'USDT';
+  const preferredCurrency = 'RUB';
   const currency = chosenCurrency && currencies.includes(chosenCurrency) ? chosenCurrency
     : enabledCurrencies.includes(preferredCurrency) ? preferredCurrency : enabledCurrencies[0] ?? 'RUB';
   const methods = enabledMethods.filter(method => supportsCurrency(method, currency));
@@ -781,12 +781,12 @@ function BuyPage() {
     ?? products.find((item) => toppingUp || item.inventory > 0) ?? products[0];
   const available = product && (toppingUp || product.inventory > 0);
   const method = chosenMethod && methods.includes(chosenMethod) ? chosenMethod : methods.find(item => item !== 'mock') ?? methods[0];
-  const rate = Number(exchange.data?.rates?.usdtToRub);
+  const rate = Number(exchange.data?.rates?.usdToRub);
   const rubRate = !exchange.error && Number.isFinite(rate) && rate > 0 ? rate : null;
   const needsRate = currency === 'RUB' && rubRate === null;
-  const paymentAmount = (usdt: string) => currency === 'RUB'
-    ? rubRate === null ? '—' : `≈ ${money(Number(usdt) * rubRate, locale, 'RUB')}`
-    : money(usdt, locale);
+  const paymentAmount = (usd: string) => currency === 'RUB'
+    ? rubRate === null ? '—' : `≈ ${money(Number(usd) * rubRate, locale, 'RUB')}`
+    : money(usd, locale);
 
   async function purchase() {
     if (!product || !available || !method || busy || needsRate || (toppingUp && !key)) return;
@@ -796,7 +796,7 @@ function BuyPage() {
       const { order } = await api<{ order: Order }>('/api/orders', {
         method: 'POST', body: JSON.stringify({ productId: product.id, paymentProvider: method, paymentCurrency: currency, topUpKeyId: key?.id }),
       });
-      if (order.checkoutUrl && new URL(order.checkoutUrl, window.location.origin).origin !== window.location.origin) {
+      if (method !== 'robokassa' && order.checkoutUrl && new URL(order.checkoutUrl, window.location.origin).origin !== window.location.origin) {
         window.location.assign(order.checkoutUrl);
       } else navigate(`/dashboard/orders/${order.id}`);
     } catch (cause) {
@@ -805,10 +805,10 @@ function BuyPage() {
           ? (ru ? 'Для этой суммы сейчас нет свободной ёмкости. Выберите меньшую сумму или попробуйте позже.' : 'Capacity is temporarily unavailable for this amount. Choose a smaller amount or try again later.')
           : (ru ? 'Свободные места закончились. Обновите наличие.' : 'This package just sold out. Refresh availability.'));
       } else if (cause instanceof ApiError && cause.code === 'EXCHANGE_RATE_UNAVAILABLE') {
-        setError(ru ? 'Свежий курс USDT / ₽ недоступен. Повторите позже или выберите оплату USDT.' : 'A fresh USDT / RUB rate is unavailable. Try later or pay in USDT.');
+        setError(ru ? 'Курс USD / ₽ недоступен. Повторите позже.' : 'The USD / RUB rate is unavailable. Try again later.');
       } else if (cause instanceof ApiError && cause.code === 'PAYMENT_PROVIDER_ERROR') {
-        setError(ru ? 'Платёжная система не смогла выставить счёт. Проверьте способ оплаты или выберите другой пакет.' : 'The payment processor could not create an invoice. Check the payment method or choose another package.');
-      } else if (cause instanceof ApiError && cause.code === 'TON_INVOICES_BUSY') {
+        setError(ru ? 'Платёжная система не смогла выставить счёт. Попробуйте ещё раз позже.' : 'The payment processor could not create an invoice. Please try again later.');
+      } else if (cryptoPayments && cause instanceof ApiError && cause.code === 'TON_INVOICES_BUSY') {
         setError(ru ? 'Все уникальные суммы для этого пакета сейчас заняты. Попробуйте позже или выберите другой пакет.' : 'All unique payment amounts for this package are in use. Try later or choose another package.');
       } else if (cause instanceof ApiError && cause.code === 'PAYMENT_PROVIDER_UNAVAILABLE') {
         setError(ru ? 'Платёжная система временно недоступна. Счёт не получен — попробуйте позже.' : 'The payment processor is temporarily unavailable. No invoice was received — please try again later.');
@@ -826,14 +826,14 @@ function BuyPage() {
       : <><div className="checkout-intro"><div><span className="checkout-kicker">{ru ? 'ВАШ СЛЕДУЮЩИЙ ШАГ' : 'YOUR NEXT STEP'}</span>
         <h2>{ru ? 'Один баланс. Все ваши идеи.' : 'One balance. All your ideas.'}</h2>
         <p>{ru ? 'Выберите сумму, оплатите и подключите ключ к любимому приложению.' : 'Choose an amount, pay and connect your key to your favourite app.'}</p></div>
-        <span className="checkout-token" aria-hidden="true">₮</span></div>
+        <span className="checkout-token" aria-hidden="true">$</span></div>
       <div className="checkout-layout">
       <div>
       {currencies.length > 1 && <section className="panel checkout-currency"><h2>{ru ? 'Валюта оплаты' : 'Payment currency'}</h2>
         <div className="segmented" role="group" aria-label={ru ? 'Валюта оплаты' : 'Payment currency'}>
           {currencies.map(value => <button key={value} type="button" className={currency === value ? 'active' : ''}
             aria-pressed={currency === value} disabled={busy || !currencies.includes(value)} onClick={() => { setChosenCurrency(value); setError(''); }}>
-            {value === 'RUB' ? (ru ? '₽ · Рубли' : '₽ · RUB') : 'USDT'}
+            {value === 'RUB' ? (ru ? '₽ · Рубли' : '₽ · RUB') : value}
           </button>)}
         </div>
       </section>}
@@ -846,7 +846,7 @@ function BuyPage() {
         <span><Package/>{toppingUp ? (ru ? 'Пополнение' : 'Top-up') : item.inventory > 0 ? (ru ? 'Доступен' : 'Available') : (ru ? 'Нет мест' : 'Unavailable')}</span>
         <b>{item.name}</b><strong>{paymentAmount(item.retailPrice)}</strong>
         {currency === 'RUB' && <small>{ru ? 'На баланс: ' : 'Balance credit: '}{money(item.retailPrice, locale)}</small>}
-        {currency === 'USDT' && rubRate !== null && <small>≈ {money(Number(item.retailPrice) * rubRate, locale, 'RUB')}</small>}
+        {cryptoPayments && currency !== 'RUB' && rubRate !== null && <small>≈ {money(Number(item.retailPrice) * rubRate, locale, 'RUB')}</small>}
       </button>)}</div>
       <section className="panel payment-panel"><h2>{t('paymentMethod')}</h2>
         <div className="payment-options">
@@ -857,12 +857,12 @@ function BuyPage() {
                 : (ru ? 'Скоро · подключаем оплату в рублях' : 'Coming soon · RUB payments')}</small></span><i/>
           </button>
         {methods.filter(item => item !== 'robokassa').map((item) => <button type="button" className={method === item ? 'selected' : ''} disabled={busy} aria-pressed={method === item} onClick={() => { setChosenMethod(item); setError(''); }} key={item}>
-          {['nowpayments', 'ton'].includes(item) ? <Wallet/> : <Zap/>}<span>
-            <b>{['nowpayments', 'ton'].includes(item) ? 'USDT' : `${currency === 'RUB' ? (ru ? 'Рубли' : 'RUB') : 'USDT'} · ${t('testPayment')}`}</b>
-            <small>{['nowpayments', 'ton'].includes(item) ? 'USDT · TON' : (ru ? 'Без списания денег' : 'No money is charged')}</small>
+          {cryptoPayments && ['nowpayments', 'ton'].includes(item) ? <Wallet/> : <Zap/>}<span>
+            <b>{cryptoPayments && ['nowpayments', 'ton'].includes(item) ? 'USDT' : `${currency === 'RUB' ? (ru ? 'Рубли' : 'RUB') : currency} · ${t('testPayment')}`}</b>
+            <small>{cryptoPayments && ['nowpayments', 'ton'].includes(item) ? 'USDT · TON' : (ru ? 'Без списания денег' : 'No money is charged')}</small>
           </span><i/>
         </button>)}</div>
-        {currency === 'RUB' && !sbpAvailable && method !== 'mock' && <p className="store-muted" role="status">{ru ? 'Оплата через СБП пока недоступна. Вы можете выбрать USDT, если этот способ включён.' : 'SBP is not available yet. You can choose USDT if it is enabled.'}</p>}
+        {!sbpAvailable && !method && <p className="store-muted" role="status">{ru ? 'Оплата через СБП временно недоступна.' : 'SBP is temporarily unavailable.'}</p>}
       </section></div>
       {product && <aside className="order-summary"><h2>{product.name}</h2>
         {toppingUp ? <p>{ru ? 'Вся сумма поступит на баланс выбранного ключа. Продолжайте пользоваться теми же настройками.' : 'The full payment goes to the selected key balance. Keep using the same client settings.'}</p>
@@ -871,21 +871,21 @@ function BuyPage() {
         </dl>
         <p>{ru ? 'Разовая оплата. Вся сумма поступит на баланс нового ключа.' : 'One-time payment. The full amount goes to the new key balance.'}</p></>}
         <div className="summary-total"><span>{ru ? 'К оплате' : 'Amount to pay'}</span><strong>{paymentAmount(product.retailPrice)}</strong></div>
-        {currency === 'USDT' && <PriceCurrencies usdt={product.retailPrice} rates={exchange.data?.rates ?? null} loading={exchange.loading}/>}
+        {cryptoPayments && currency !== 'RUB' && <PriceCurrencies usd={product.retailPrice} rates={exchange.data?.rates ?? null} loading={exchange.loading}/>}
         <div className="summary-credit"><span>{ru ? 'На баланс ключа' : 'Key balance credit'}</span><b>{money(product.retailPrice, locale)}</b></div>
         {currency === 'RUB' && (needsRate ? <div className="checkout-rate-error" role="status">
-          <p>{exchange.loading ? (ru ? 'Загружаем курс USDT / ₽…' : 'Loading the USDT / RUB rate…')
-            : (ru ? 'Курс USDT / ₽ недоступен. Обновите курс или выберите USDT.' : 'The USDT / RUB rate is unavailable. Refresh the rate or choose USDT.')}</p>
-        </div> : <p>{ru ? 'Показана ориентировочная сумма. Точные сумма в рублях и курс фиксируются при создании счёта. Баланс зачисляется в USDT.' : 'This is an indicative amount. The exact RUB amount and exchange rate are locked when the invoice is created. Your balance is credited in USDT.'}</p>)}
+          <p>{exchange.loading ? (ru ? 'Загружаем курс USD / ₽…' : 'Loading the USD / RUB rate…')
+            : (ru ? 'Курс USD / ₽ недоступен. Обновите курс.' : 'The USD / RUB rate is unavailable. Refresh the rate.')}</p>
+        </div> : <p>{ru ? 'Показана ориентировочная сумма. Точные сумма в рублях и курс фиксируются при создании счёта. Баланс зачисляется в USD.' : 'This is an indicative amount. The exact RUB amount and exchange rate are locked when the invoice is created. Your balance is credited in USD.'}</p>)}
         {currency === 'RUB' && <button className="button small ghost checkout-rate-refresh" type="button" disabled={busy || exchange.loading} onClick={() => { setError(''); void exchange.reload(); }}><RefreshCw size={15}/>{ru ? 'Обновить курс' : 'Refresh rate'}</button>}
         {method === 'mock' && <div className="info-box"><p>{ru ? 'Тестовый заказ: деньги не списываются. Ключ или пополнение выдаются после тестового подтверждения.' : 'Test order: no money is charged. The key or balance credit is issued after test confirmation.'}</p></div>}
         {method === 'robokassa' && <p>{testMethods.includes(method)
           ? (ru ? 'Тестовый платёж Robokassa: реальные деньги не списываются. Тестовый ключ не работает в продакшене.' : 'Robokassa test payment: no real money is charged. Test keys do not work in production.')
-          : (ru ? 'Откроется защищённая страница Robokassa. Оплатите через приложение банка или QR-код СБП. Зачислим баланс после подтверждения платежа.' : 'Robokassa will open a secure payment page. Pay in your banking app or with the SBP QR code. We credit your balance after payment confirmation.')}</p>}
-        {method && ['nowpayments', 'ton'].includes(method) && <p>{ru ? 'Отправьте USDT в сети TON. Адрес и точная сумма будут в счёте. Комиссия сети оплачивается отдельно.' : 'Send USDT on the TON network. The invoice provides the address and exact amount. Network fees are separate.'}</p>}
+          : (ru ? 'Проверьте сумму в счёте, затем перейдите к оплате через СБП.' : 'Review your invoice total, then continue to SBP payment.')}</p>}
+        {cryptoPayments && method && ['nowpayments', 'ton'].includes(method) && <p>{ru ? 'Отправьте USDT в сети TON. Адрес и точная сумма будут в счёте. Комиссия сети оплачивается отдельно.' : 'Send USDT on the TON network. The invoice provides the address and exact amount. Network fees are separate.'}</p>}
         {error && <div className="form-error" role="alert">{error}</div>}
         {!available ? <button className="button wide ghost" type="button" onClick={() => void catalog.reload()}><RefreshCw size={16}/>{ru ? 'Проверить наличие' : 'Refresh availability'}</button>
-          : <button className="button wide large" type="button" disabled={busy || !method || needsRate} onClick={() => void purchase()}>{busy ? t('loading') : method === 'mock' ? (ru ? 'Создать тестовый счёт' : 'Create test invoice') : currency === 'RUB' ? (ru ? 'Оплатить через СБП' : 'Pay via SBP') : t('continuePayment')}<ArrowRight size={17}/></button>}
+          : <button className="button wide large" type="button" disabled={busy || !method || needsRate} onClick={() => void purchase()}>{busy ? t('loading') : method === 'mock' ? (ru ? 'Создать тестовый счёт' : 'Create test invoice') : currency === 'RUB' ? (ru ? 'Перейти к счёту' : 'Review invoice') : t('continuePayment')}<ArrowRight size={17}/></button>}
       </aside>}
     </div></>}
   </>;
@@ -896,11 +896,11 @@ function OrdersPage() {
   const remote = useRemote(() => api<{ orders: Order[] }>('/api/orders'), []);
   return <>
     <PageTitle title={t('orders')}/>
-    <AdminPayments onChange={remote.reload}/>
+    {cryptoPayments && <AdminPayments onChange={remote.reload}/>}
     {remote.loading ? <Loading/> : remote.error ? <ErrorState message={remote.error} retry={remote.reload}/> : <section className="panel">
       <DataTable headers={[t('order'), t('paymentMethod'), t('amount'), t('status'), t('created')]} rows={(remote.data?.orders ?? []).map((order) => [
         <Link to={`/dashboard/orders/${order.id}`}>{order.topUpKeyId ? `${t('topUp')} · ${order.productName}` : order.productName}</Link>,
-        paymentMethodLabel(order.paymentProvider, locale), money(order.amount, locale, order.currency),
+        paymentMethodLabel(order.paymentProvider, locale), order.amount && order.currency ? money(order.amount, locale, order.currency) : '—',
         <StatusPill status={orderDisplayStatus(order)} topUp={!!order.topUpKeyId}/>, formatDate(order.createdAt, locale),
       ])}/>
     </section>}
@@ -914,7 +914,7 @@ function OrderPage() {
   const [actionError, setActionError] = useState('');
   const order = remote.data?.order.id === id ? remote.data?.order : undefined;
   const refresh = order?.status === 'PENDING' || order?.status === 'PAID'
-    || (['ton', 'robokassa'].includes(order?.paymentProvider ?? '') && ['EXPIRED', 'FAILED'].includes(order?.status ?? ''));
+    || ((order?.paymentProvider === 'robokassa' || (cryptoPayments && order?.paymentProvider === 'ton')) && ['EXPIRED', 'FAILED'].includes(order?.status ?? ''));
   const { reload } = remote;
   useEffect(() => {
     if (!refresh) return;
@@ -926,7 +926,7 @@ function OrderPage() {
   const ru = locale === 'ru';
   const toppingUp = !!order.topUpKeyId;
   const meta = order.metadata;
-  const crypto = ['nowpayments', 'ton'].includes(order.paymentProvider);
+  const crypto = cryptoPayments && ['nowpayments', 'ton'].includes(order.paymentProvider);
   const invoiceDates = [Date.parse(order.reservedUntil)];
   if (crypto && typeof meta.expirationEstimateDate === 'string') {
     const expiry = Date.parse(meta.expirationEstimateDate);
@@ -938,15 +938,15 @@ function OrderPage() {
     <PageTitle eyebrow={order.id.slice(0, 8)} title={toppingUp ? `${t('topUp')} · ${order.productName}` : order.productName}
       action={<StatusPill status={orderDisplayStatus(order)} topUp={toppingUp}/>}/>
     <div className="order-detail">
-      {crypto && ['PENDING', 'EXPIRED', 'FAILED'].includes(order.status) && !!meta.payAddress &&
-        <CryptoInvoice key={order.id} order={order} deadline={invoiceDeadline} reload={reload}/>}
+      {cryptoPayments && crypto && order.amount && ['PENDING', 'EXPIRED', 'FAILED'].includes(order.status) && !!meta.payAddress &&
+        <CryptoInvoice key={order.id} order={{ ...order, amount: order.amount }} deadline={invoiceDeadline} reload={reload}/>}
       <section className="panel">
         <h2>{t('order')}</h2>
         <dl className="detail-list">
           <div><dt>ID</dt><dd><code>{order.id}</code></dd></div>
-          <div><dt>{t('amount')}</dt><dd>{money(order.amount, locale, order.currency)}</dd></div>
+          <div><dt>{t('amount')}</dt><dd>{order.amount && order.currency ? money(order.amount, locale, order.currency) : '—'}</dd></div>
           <div><dt>{ru ? 'На баланс ключа' : 'Key balance credit'}</dt><dd>{money(order.creditAmount, locale)}</dd></div>
-          {order.usdtRubRate && <div><dt>{ru ? 'Курс счёта' : 'Invoice exchange rate'}</dt><dd>1 USDT = {money(order.usdtRubRate, locale, 'RUB', 8)}</dd></div>}
+          {order.usdRubRate && <div><dt>{ru ? 'Курс счёта' : 'Invoice exchange rate'}</dt><dd>1 USD = {money(order.usdRubRate, locale, 'RUB', 8)}</dd></div>}
           <div><dt>{t('paymentMethod')}</dt><dd>{paymentMethodLabel(order.paymentProvider, locale)}</dd></div>
           <div><dt>{t('created')}</dt><dd>{formatDate(order.createdAt, locale)}</dd></div>
         </dl>
@@ -955,6 +955,7 @@ function OrderPage() {
         {order.paymentProvider === 'admin_grant' && <div className="info-box"><p>{ru ? 'Бесплатный пробный ключ выдан администратором. Оплата не требуется. Лимит и срок действия указаны в разделе «API-ключи».' : 'An administrator issued this free trial key. No payment is required. See API keys for its allowance and expiration.'}</p></div>}
         {order.paymentProvider === 'robokassa' && order.status === 'PENDING' && <div className="info-box"><p>{ru ? 'Ожидаем подтверждение платежа от Robokassa. Если вы уже оплатили, не оплачивайте повторно: статус обновится автоматически.' : 'Waiting for payment confirmation from Robokassa. If you have already paid, do not pay again: the status updates automatically.'}</p></div>}
         {order.status === 'PAID' && <div className="info-box"><Activity/><p>{t(toppingUp ? 'paidAwaitingTopUpHint' : 'paidAwaitingKeyHint')}</p></div>}
+        {pending && order.paymentProvider === 'robokassa' && order.checkoutUrl && <p>{ru ? 'Оплачивая счёт, вы принимаете ' : 'By paying this invoice, you accept the '}<Link to="/offer">{ru ? 'публичную оферту' : 'public offer'}</Link>.</p>}
         {actionError && <div className="form-error">{actionError}</div>}
         <div className="card-actions">
           {pending && order.checkoutUrl && ['robokassa', 'stripe'].includes(order.paymentProvider) && <a className="button" href={order.checkoutUrl}>{order.paymentProvider === 'robokassa' ? (ru ? 'Оплатить через СБП' : 'Pay via SBP') : t('continuePayment')}<ArrowRight size={16}/></a>}
@@ -993,17 +994,10 @@ function ProfilePage() {
     if (busy) return;
     setMessage(''); setError('');
     const form = new FormData(event.currentTarget);
-    const walletNetwork = String(form.get('walletNetwork')).trim();
-    const walletAddress = String(form.get('walletAddress')).trim();
-    if (Boolean(walletNetwork) !== Boolean(walletAddress)) {
-      setError(locale === 'ru' ? 'Укажите сеть и адрес кошелька вместе или оставьте оба поля пустыми.' : 'Enter both the wallet network and address, or leave both fields empty.');
-      return;
-    }
     setBusy(true);
     try {
       await api('/api/profile', { method: 'PATCH', body: JSON.stringify({
-        name: String(form.get('name')).trim(), walletNetwork: walletNetwork || null,
-        walletAddress: walletAddress || null, locale, theme,
+        name: String(form.get('name')).trim(), locale, theme,
       }) });
       await refresh();
       setMessage(locale === 'ru' ? 'Профиль сохранён.' : 'Profile saved.');
@@ -1015,10 +1009,6 @@ function ProfilePage() {
       <section className="panel"><h2>{t('profile')}</h2>
         <Field label={t('name')} name="name" defaultValue={user?.name ?? ''} required minLength={2} maxLength={100}/>
         <Field label={t('email')} name="email" defaultValue={user?.email ?? ''} disabled/>
-      </section>
-      <section className="panel"><h2>{t('wallet')}</h2><div className="info-box"><ShieldCheck/><p>{t('walletHint')}</p></div>
-        <Field label={t('network')} name="walletNetwork" defaultValue={user?.walletNetwork ?? ''} placeholder="TON (USDT)" maxLength={50}/>
-        <Field label={t('walletAddress')} name="walletAddress" defaultValue={user?.walletAddress ?? ''} maxLength={256}/>
         {error && <p className="form-error" role="alert">{error}</p>}
         {message && <p role="status">{message}</p>}
         <button className="button" disabled={busy}>{busy ? t('loading') : t('save')}</button>
@@ -1035,18 +1025,18 @@ function AdminOverview() {
     {remote.loading ? <Loading/> : remote.error ? <ErrorState message={remote.error} retry={remote.reload}/> : <div className="stat-grid admin-stats">
       <StatCard icon={Users} label={t('users')} value={String(stats?.users ?? 0)} accent="blue"/>
       <StatCard icon={KeyRound} label={t('activeKeys')} value={String(stats?.activeKeys ?? 0)} accent="violet"/>
-      <StatCard icon={CircleDollarSign} label={locale === 'ru' ? 'Получено оплат · USDT' : 'Payments received · USDT'} value={money(stats?.grossRevenue ?? 0, locale)} accent="green"/>
+      <StatCard icon={CircleDollarSign} label={locale === 'ru' ? 'Получено оплат · USD' : 'Payments received · USD'} value={money(stats?.grossRevenue ?? 0, locale)} accent="green"/>
       <StatCard icon={Gauge} label={t('upstreamCost')} value={money(stats?.wholesaleCost ?? 0, locale, 'USD')} accent="orange"/>
       <StatCard icon={KeyRound} label={locale === 'ru' ? 'Из них пробные ключи · USD' : 'Of which trial keys · USD'} value={money(stats?.trialWholesaleCost ?? 0, locale, 'USD', 6)} accent="orange"/>
-      <StatCard icon={BarChart3} label={locale === 'ru' ? 'Валовая прибыль по расходу' : 'Usage gross profit'} value={money(stats?.usageGrossProfit ?? 0, locale, 'USDT', 6)} accent="violet"/>
+      <StatCard icon={BarChart3} label={locale === 'ru' ? 'Валовая прибыль по расходу' : 'Usage gross profit'} value={money(stats?.usageGrossProfit ?? 0, locale, 'USD', 6)} accent="violet"/>
       <StatCard icon={Package} label={t('pending')} value={String(stats?.pendingOrders ?? 0)} accent="blue"/>
     </div>}
     {remote.data?.economics && <section className="panel economics-panel"><div><span className="checkout-kicker">UNIT ECONOMICS</span>
       <h2>{locale === 'ru' ? 'Экономика новых продаж' : 'New-sale economics'}</h2>
       <p>{locale === 'ru' ? 'Бесплатные выдачи и тестовые оплаты не увеличивают выручку. Реальный расход пробных ключей включён в себестоимость. Полученная предоплата не равна прибыли: часть баланса клиент ещё не потратил.' : 'Free grants and test payments do not increase revenue. Actual trial usage is included in provider cost. Prepaid receipts are not profit: customers still have unused balances.'}</p></div>
-      <div className="economics-equation"><span><small>{locale === 'ru' ? 'Оплата' : 'Payment'}</small><b>20 USDT</b></span><i>−</i>
-        <span><small>{locale === 'ru' ? 'Себестоимость' : 'Provider cost'}</small><b>{remote.data.economics.exampleCost} USDT</b></span><i>=</i>
-        <span className="economics-result"><small>{locale === 'ru' ? 'До расходов' : 'Before expenses'}</small><b>{remote.data.economics.exampleGrossProfit} USDT</b></span></div>
+      <div className="economics-equation"><span><small>{locale === 'ru' ? 'Оплата' : 'Payment'}</small><b>20 USD</b></span><i>−</i>
+        <span><small>{locale === 'ru' ? 'Себестоимость' : 'Provider cost'}</small><b>{remote.data.economics.exampleCost} USD</b></span><i>=</i>
+        <span className="economics-result"><small>{locale === 'ru' ? 'До расходов' : 'Before expenses'}</small><b>{remote.data.economics.exampleGrossProfit} USD</b></span></div>
       <p>{locale === 'ru' ? 'Наценка' : 'Markup'} ×{remote.data.economics.markup} · {locale === 'ru' ? 'Расчётная маржа' : 'Projected margin'} {remote.data.economics.grossMarginPercent}%.
         {locale === 'ru' ? ' Комиссии, налоги, сервер, возвраты и изменения себестоимости нужно учитывать отдельно. Число пользователей на ключе не умножает прибыль.' : ' Account separately for fees, taxes, hosting, refunds and provider cost changes. Users per upstream key do not multiply profit.'}</p>
       {Number(stats?.unsettledUsage) > 0 && <p className="warning-text">{locale === 'ru' ? 'Есть запросы с незавершённым учётом: ' : 'Requests with unresolved accounting: '}{stats?.unsettledUsage}</p>}
@@ -1332,7 +1322,7 @@ function AdminProviders() {
 
 function AdminProducts() {
   const { t, locale } = usePreferences();
-  const products = useRemote(() => api<{ products: AnyRecord[]; priceMarkup: string; billingUsdtPerUsd: string }>('/api/admin/products'), []);
+  const products = useRemote(() => api<{ products: AnyRecord[]; priceMarkup: string }>('/api/admin/products'), []);
   const pools = useRemote(() => api<{ pools: AnyRecord[] }>('/api/admin/pools'), []);
   const [error, setError] = useState('');
 
@@ -1345,7 +1335,7 @@ function AdminProducts() {
     try {
       await api('/api/admin/products', { method: 'POST', body: JSON.stringify({
         poolId: form.get('poolId'), name: form.get('name'), slug: form.get('slug'), description: form.get('description'),
-        wholesaleCredits: form.get('credits'), currency: 'USDT', durationDays: duration ? Number(duration) : null,
+        wholesaleCredits: form.get('credits'), currency: 'USD', durationDays: duration ? Number(duration) : null,
         concurrencyLimit: Number(form.get('concurrency')), active: true,
       }) });
       element.reset();
@@ -1373,9 +1363,9 @@ function AdminProducts() {
       <button className="button"><Plus/>{t('add')}</button>
     </form>
     <section className="panel">
-      <DataTable headers={[t('provider'), t('providerName'), t('wholesaleCredits'), locale === 'ru' ? 'Цена, USDT' : 'Price, USDT', t('duration'), t('status')]} rows={(products.data?.products ?? []).map(product => [
+      <DataTable headers={[t('provider'), t('providerName'), t('wholesaleCredits'), locale === 'ru' ? 'Цена, USD' : 'Price, USD', t('duration'), t('status')]} rows={(products.data?.products ?? []).map(product => [
         String(product.providerName), String(product.name), money(String(product.wholesaleCredits), locale, 'USD'),
-        money(Number(product.wholesaleCredits) * Number(products.data?.priceMarkup) * Number(products.data?.billingUsdtPerUsd), locale),
+        money(Number(product.wholesaleCredits) * Number(products.data?.priceMarkup), locale),
         product.durationDays == null ? t('noExpiry') : `${String(product.durationDays)} ${t('days')}`,
         <StatusPill status={product.active ? 'ACTIVE' : 'DISABLED'}/>,
       ])}/>
@@ -1425,12 +1415,12 @@ function AdminOrders() {
   const remote = useRemote(() => api<{ orders: AnyRecord[] }>('/api/admin/orders'), []);
   return <>
     <PageTitle title={t('orders')}/>
-    <AdminPayments onChange={remote.reload}/>
+    {cryptoPayments && <AdminPayments onChange={remote.reload}/>}
     {remote.loading ? <Loading/> : remote.error ? <ErrorState message={remote.error} retry={remote.reload}/> : <section className="panel">
       <DataTable headers={[t('email'), t('order'), t('provider'), t('paymentMethod'), t('amount'), t('status'), t('created')]}
         rows={(remote.data?.orders ?? []).map(order => [
           String(order.userEmail), order.topUpKeyId ? `${t('topUp')} · ${String(order.productName)}` : String(order.productName),
-          String(order.providerName), paymentMethodLabel(String(order.paymentProvider), locale), money(String(order.amount), locale, String(order.currency)),
+          String(order.providerName), paymentMethodLabel(String(order.paymentProvider), locale), order.paymentProvider === 'archived' ? '—' : money(String(order.amount), locale, String(order.currency)),
           <StatusPill status={String(order.status)} topUp={!!order.topUpKeyId}/>, formatDate(String(order.createdAt), locale),
         ])}/>
     </section>}

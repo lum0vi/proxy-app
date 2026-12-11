@@ -6,7 +6,11 @@ import { fileURLToPath } from 'node:url';
 
 // Inspect the shipped artifact, rather than only testing metadata helpers.
 export async function checkSeo(dist) {
-  const paths = ['/', '/api-keys', '/tokens', '/codex-api', '/setup', '/docs', '/offer', '/consent', '/terms'];
+  const paths = ['/', '/api-keys', '/tokens', '/codex-api', '/setup', '/docs', '/offer', '/consent', '/terms', '/privacy'];
+  for (const file of [...paths.map(path => path === '/' ? 'index.html' : path.slice(1) + '/index.html'), 'openapi.yaml']) {
+    const content = await readFile(resolve(dist, file), 'utf8');
+    assert.doesNotMatch(content, /\bUSDT\b|\bTON\b|NOWPayments|криптовалют|криптооплат|блокчейн|кошел[ьеё]|₮/iu, file);
+  }
   const titles = new Set();
   const descriptions = new Set();
   for (const path of paths) {
@@ -43,7 +47,7 @@ export async function checkSeo(dist) {
   const robots = await readFile(resolve(dist, 'robots.txt'), 'utf8');
   assert.match(robots, /Sitemap: https:\/\/ksapi.ru\/sitemap.xml/);
   assert.doesNotMatch(robots, /Disallow: \/(?:\s|$)|Disallow: \/assets/);
-  for (const file of ['app.html', '404.html', 'privacy/index.html']) {
+  for (const file of ['app.html', '404.html']) {
     const html = await readFile(resolve(dist, file), 'utf8');
     assert.match(html, /name="robots" content="noindex, nofollow"/);
     assert.doesNotMatch(html, /rel="canonical"|application\/ld\+json/);
@@ -61,7 +65,7 @@ export async function checkSeo(dist) {
     assert.ok(backend.includes(`REGISTRATION_${constant}_SHA256 = '${version.sha256}'`), `${name}: backend records the displayed document hash`);
     assert.ok(backend.includes(`REGISTRATION_${constant}_VERSION = '${version.version}'`), `${name}: frontend and backend versions match`);
   }
-  for (const name of ['offer', 'consent', 'terms']) {
+  for (const name of ['offer', 'consent', 'terms', 'privacy']) {
     const legal = await readFile(resolve(dist, `${name}/index.html`), 'utf8');
     assert.match(legal, /Колесников Иван Дмитриевич/);
     assert.match(legal, /ivan.kolesnikov143@mail.ru/);

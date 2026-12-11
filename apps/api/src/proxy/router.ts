@@ -8,6 +8,7 @@ import { activeProxyRequests, proxyAccountingAnomalies, proxyDuration, proxyRequ
 import { enabledEndpoint, nativeHeaders, prepareInference, upstreamHeaders } from './request.js';
 import type { Protocol } from './protocols.js';
 import { PublicEventStream } from './public-stream.js';
+import { publicModelProblem } from './model-errors.js';
 import { isJsonMediaType, mediaType } from './response-type.js';
 import { withModelDatabase } from './database.js';
 import { StreamUsageTracker, extractUsage } from './usage.js';
@@ -48,11 +49,10 @@ async function markDegraded(sql: Database, credential: CredentialContext, reason
   `;
 }
 
-function updateClientHeaders(response: Response, reply: FastifyReply, requestId: string) {
+function updateClientHeaders(response: Response, reply: FastifyReply) {
   const retryAfter = response.headers.get('retry-after');
   if (retryAfter) reply.header('retry-after', retryAfter);
   reply.header('cache-control', 'no-store');
-  reply.header('x-proxy-request-id', requestId);
 }
 
 async function readBody(response: Response, limit: number, onFirstByte?: () => void): Promise<Buffer> {
@@ -123,6 +123,7 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
       throw error;
     }
     const { credential } = lease;
+    reply.header('x-proxy-request-id', lease.requestId);
     const provider = credential.providerSlug;
     const started = performance.now();
     let statusLabel = '502';
@@ -163,9 +164,13 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
       const contentType = mediaType(response.headers.get('content-type'));
       if (!response.ok) {
         if (bearerBlocked.has(response.status)) shouldDegrade = `Inference returned HTTP ${response.status}`;
-        await response.body?.cancel().catch(() => undefined);
-        await finalize({ usage: null, status: 'FAILED', httpStatus: response.status, errorCode: 'UPSTREAM_HTTP_ERROR' });
-        updateClientHeaders(response, reply, lease.requestId);
+        let problem: ReturnType<typeof publicModelProblem>;
+        if ([400, 415, 422].includes(response.status) && isJsonMediaType(contentType)) {
+          try { problem = publicModelProblem(JSON.parse((await readBody(response, 64 * 1024)).toString('utf8'))); }
+          catch { /* Keep the HTTP status when the provider diagnostic is missing, oversized or malformed. */ }
+        } else await response.body?.cancel().catch(() => undefined);
+        await finalize({ usage: null, status: 'FAILED', httpStatus: response.status, errorCode: problem?.code ?? 'UPSTREAM_HTTP_ERROR' });
+        updateClientHeaders(response, reply);
         reply.type('application/json');
         if (shouldDegrade) {
           statusLabel = '503';
@@ -174,11 +179,12 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
         const status = response.status >= 400 ? response.status : 502;
         statusLabel = String(status);
         if (status === 429) throw new AppError(429, 'MODEL_BUSY', 'The model is busy. Retry shortly');
+        if (problem) throw new AppError(status, problem.code, problem.message);
         if (status < 500) throw new AppError(status, 'MODEL_REQUEST_REJECTED', 'The model rejected the request. Check the request fields and model');
         throw new AppError(status, 'MODEL_UNAVAILABLE', 'The model is temporarily unavailable');
       }
 
-      updateClientHeaders(response, reply, lease.requestId);
+      updateClientHeaders(response, reply);
       reply.code(response.status);
       if (!body.countOnly && contentType === 'text/event-stream' && response.body) {
         reply.type('text/event-stream; charset=utf-8');
@@ -258,7 +264,10 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
       await finalize({ usage: measured,
         status: ok ? 'SUCCEEDED' : 'FAILED', httpStatus: response.status,
         errorCode: !measured && !body.images ? 'USAGE_UNCONFIRMED' : ok ? undefined : 'UPSTREAM_RESPONSE_FAILED' });
-      if (!ok) throw new AppError(502, 'MODEL_RESPONSE_FAILED', 'The model could not complete the request');
+      if (!ok) {
+        const problem = publicModelProblem(parsed);
+        throw new AppError(502, problem?.code ?? 'MODEL_RESPONSE_FAILED', problem?.message ?? 'The model could not complete the request');
+      }
       return reply.send(payload);
     } catch (error) {
       if (finalized) throw error;

@@ -36,8 +36,10 @@ export interface Product {
   unpricedModels: ModelOption[];
 }
 
+// Keep dormant payment screens out of the public build. Re-enable together with CRYPTO_PAYMENTS_ENABLED on the API.
+export const cryptoPayments = false;
 export type PaymentMethod = 'robokassa' | 'nowpayments' | 'ton' | 'mock';
-export type PaymentCurrency = 'RUB' | 'USDT';
+export type PaymentCurrency = 'RUB' | 'USD' | 'USDT';
 
 export interface StoreCatalog {
   videoGenerationEnabled?: boolean;
@@ -45,15 +47,13 @@ export interface StoreCatalog {
   paymentMethods: PaymentMethod[];
   testPaymentMethods?: PaymentMethod[];
   paymentCurrencies: PaymentCurrency[];
-  cryptoCurrency: string | null;
-  cryptoNetwork: string | null;
-  currency: 'USDT';
+  currency: 'USD';
 }
 
 export interface PriceRates {
-  usdtToRub: string;
+  usdToRub: string;
   checkedAt: string;
-  source: 'coingecko' | 'configured';
+  source: 'cbr' | 'configured';
 }
 
 export interface CustomerKeySummary {
@@ -64,7 +64,7 @@ export interface CustomerKeySummary {
   creditsTotal: string;
   creditsUsed: string;
   reservedCredits: string;
-  currency: 'USDT';
+  currency: 'USD';
   concurrencyLimit: number;
   expiresAt: string | null;
   testKey: boolean;
@@ -79,15 +79,16 @@ export interface CustomerKey extends CustomerKeySummary {
   modelOptions: ModelOption[];
 }
 
-export function money(value: string | number, locale: Locale, currency = 'USDT', maximumFractionDigits = 2) {
-  if (currency === 'USDT') return `${new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits }).format(Number(value))} USDT`;
+export function money(value: string | number, locale: Locale, currency = 'USD', maximumFractionDigits = 2) {
+  if (currency === 'USD') return `${new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits }).format(Number(value))} USD`;
   return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits }).format(Number(value));
 }
 
 export function paymentMethodLabel(method: string, locale: Locale) {
   if (method === 'admin_grant') return locale === 'ru' ? 'Бесплатный пробный ключ' : 'Free trial key';
   if (method === 'robokassa') return locale === 'ru' ? 'СБП · Robokassa' : 'SBP · Robokassa';
-  if (['nowpayments', 'ton'].includes(method)) return 'USDT · TON';
+  if (method === 'archived') return locale === 'ru' ? 'Архивный заказ' : 'Archived order';
+  if (cryptoPayments && ['nowpayments', 'ton'].includes(method)) return 'USDT · TON';
   return method;
 }
 

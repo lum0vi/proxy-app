@@ -11,7 +11,7 @@ interface ProviderKey {
   externalId: string; name: string; keyHint: string; groupId: string | null; groupName: string | null;
   status: string; active: boolean; present: boolean; quotaUsd: string | null; quotaUsedUsd: string; remainingUsd: string | null;
   checkedAt: string; expiresAt: string | null; credentialId: string | null; credentialLabel: string | null;
-  customerKeys: { keyId: string; keyHint: string; label: string; userId: string; email: string; remainingUsdt: string }[];
+  customerKeys: { keyId: string; keyHint: string; label: string; userId: string; email: string; remainingUsd: string }[];
 }
 interface Inventory {
   keys: ProviderKey[]; total: number; page: number; pageSize: number;
@@ -48,7 +48,7 @@ export function ProviderKeys() {
     <div className="panel-head admin-panel-head"><h2>{ru ? 'Ключи в аккаунте CE' : 'Keys in the CE account'}</h2>
       <button className="button ghost small" disabled={busy || !data?.sync.enabled || data.sync.requested} onClick={() => void sync()}><RefreshCw size={15}/>{ru ? 'Синхронизировать с CE' : 'Sync from CE'}</button>
     </div>
-    <p className="form-hint">{ru ? 'Остаток CE общий для привязанных клиентских ключей. Баланс покупателя в USDT показан отдельно. Здесь нет полных секретов ключей.' : 'The CE balance is shared by linked customer keys. Each customer balance in USDT is shown separately. Full key secrets are not displayed here.'}</p>
+    <p className="form-hint">{ru ? 'Остаток CE общий для привязанных клиентских ключей. Баланс покупателя в USD показан отдельно. Здесь нет полных секретов ключей.' : 'The CE balance is shared by linked customer keys. Each customer balance in USD is shown separately. Full key secrets are not displayed here.'}</p>
     {data && !data.sync.enabled && <p className="form-hint">{ru ? 'Включите CE_KEY_SYNC_ENABLED и укажите доступ к аккаунту в .env.ce. Автовыпуск CE также включает синхронизацию.' : 'Enable CE_KEY_SYNC_ENABLED and set account credentials in .env.ce. Automatic CE provisioning also enables sync.'}</p>}
     {data?.sync.requested && <p role="status">{ru ? 'Обновление в очереди worker. Обычно начинается в течение минуты.' : 'Refresh queued for the worker. It normally starts within a minute.'}</p>}
     {data?.sync.checkedAt && <p className="form-hint">{ru ? 'Проверено: ' : 'Checked: '}{new Date(data.sync.checkedAt).toLocaleString(locale)}</p>}
@@ -64,7 +64,7 @@ export function ProviderKeys() {
           {key.expiresAt && <small className="catalog-status">{new Date(key.expiresAt).toLocaleString(locale)}</small>}</td>
         <td>{money(key.quotaUsedUsd, locale, 'USD', 4)} / {key.quotaUsd === null ? (ru ? 'Без лимита ключа' : 'No key limit') : money(key.quotaUsd, locale, 'USD')}</td>
         <td>{key.remainingUsd === null ? (ru ? 'Общий счёт / подписка' : 'Account / subscription') : money(key.remainingUsd, locale, 'USD', 4)}</td>
-        <td>{key.customerKeys.map(customer => <div className="provider-key-customer" key={customer.keyId}><Link to={`/admin/users/${customer.userId}/keys`}>{customer.email}</Link><small>{customer.keyHint} · {money(customer.remainingUsdt, locale, 'USDT', 4)}</small></div>)}
+        <td>{key.customerKeys.map(customer => <div className="provider-key-customer" key={customer.keyId}><Link to={`/admin/users/${customer.userId}/keys`}>{customer.email}</Link><small>{customer.keyHint} · {money(customer.remainingUsd, locale, 'USD', 4)}</small></div>)}
           {!key.customerKeys.length && (key.credentialId ? (ru ? 'Нет активных клиентских ключей' : 'No active customer keys') : (ru ? 'Не подключён к Ksapi' : 'Not connected to Ksapi'))}</td>
       </tr>)}</tbody></table></div>
     {data && !data.keys.length && <p>{ru ? 'Ключей по этому фильтру пока нет.' : 'No keys match this filter.'}</p>}
@@ -74,7 +74,7 @@ export function ProviderKeys() {
 
 interface UserKey {
   id: string; label: string; keyHint: string; status: string; active: boolean; creditsTotal: string; creditsUsed: string;
-  remainingUsdt: string; expiresAt: string | null; trialKey: boolean;
+  remainingUsd: string; expiresAt: string | null; trialKey: boolean;
   upstreams: { id: string; label: string; keyHint: string; status: string; providerName: string;
     localRemainingUsd: string | null; externalId: string | null; remoteStatus: string | null; remotePresent: boolean | null;
     remoteQuotaUsd: string | null; remoteRemainingUsd: string | null; remoteStale: boolean; remoteCheckedAt: string | null; sharedKeyCount: number }[];
@@ -104,7 +104,7 @@ export function AdminUserKeys() {
       <div className="panel-head"><label className="inventory-filter"><input type="checkbox" checked={activeOnly} onChange={event => { setActiveOnly(event.target.checked); setPage(1); }}/>{ru ? 'Только активные с остатком' : 'Only active keys with a balance'}</label>
         <button className="button ghost small" disabled={remote.loading} onClick={() => void remote.reload()}><RefreshCw size={15}/>{ru ? 'Обновить' : 'Refresh'}</button></div>
       {remote.error && <p className="form-error" role="alert">{remote.error}</p>}
-      <p className="form-hint">{ru ? 'Баланс клиента — в USDT. Остатки поставщика — в его исходных USD и могут быть общими для нескольких клиентов.' : 'Customer balances are in USDT. Provider balances are in native USD and may be shared by several customers.'}</p>
+      <p className="form-hint">{ru ? 'Баланс клиента — в USD. Остатки поставщика — в его исходных USD и могут быть общими для нескольких клиентов.' : 'Customer balances are in USD. Provider balances are in native USD and may be shared by several customers.'}</p>
       <div className="table-scroll"><table><thead><tr>{(ru ? ['Ключ', 'Статус', 'Зачислено', 'Потрачено', 'Осталось', 'Ключи провайдера']
         : ['Key', 'Status', 'Credited', 'Used', 'Remaining', 'Provider keys']).map(label => <th key={label}>{label}</th>)}</tr></thead>
         <tbody>{data?.keys.map(key => <tr key={key.id}>
@@ -113,7 +113,7 @@ export function AdminUserKeys() {
             {key.trialKey && key.status !== 'REVOKED' && <button className="text-button" disabled={!!revoking} onClick={() => void revoke(key.id)}>{ru ? 'Отозвать пробный ключ' : 'Revoke trial key'}</button>}
           </td>
           <td><span className={`status-pill ${key.active ? 'active' : 'disabled'}`}><i/>{key.status}</span></td>
-          <td>{money(key.creditsTotal, locale)}</td><td>{money(key.creditsUsed, locale, 'USDT', 8)}</td><td>{money(key.remainingUsdt, locale, 'USDT', 8)}</td>
+          <td>{money(key.creditsTotal, locale)}</td><td>{money(key.creditsUsed, locale, 'USD', 8)}</td><td>{money(key.remainingUsd, locale, 'USD', 8)}</td>
           <td>{key.upstreams.map(upstream => <div className="provider-key-customer" key={upstream.id}>
             <b>{upstream.providerName} · {upstream.label}</b><code>{upstream.keyHint}</code>
             <small>{upstream.externalId ? `CE #${upstream.externalId} · ${upstream.remotePresent ? upstream.remoteStatus : ru ? 'нет в аккаунте' : 'no longer listed'}` : upstream.status}</small>

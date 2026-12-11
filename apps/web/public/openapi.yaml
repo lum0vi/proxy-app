@@ -3,7 +3,7 @@ info:
   title: Ksapi API
   version: 0.1.0
   description: |
-    Store API and inference gateway for prepaid API keys. The selected package amount becomes the key's USDT balance. Pay in RUB through Robokassa or in USDT on TON through NOWPayments.
+    Store API and inference gateway for prepaid API keys. The selected package amount becomes the key's USD balance. Pay in RUB via SBP through Robokassa.
     OpenAI-compatible, Anthropic Messages, and Gemini requests draw from this shared balance.
     The gateway does not store prompt or response bodies and accepts stateless requests.
     Synchronous inference briefly waits for a concurrency slot (10 seconds by default).
@@ -92,11 +92,11 @@ paths:
                   appName: { type: string }
                   paymentCurrencies:
                     type: array
-                    items: { enum: [USDT, RUB] }
+                    items: { enum: [RUB] }
                     description: Enabled checkout currencies; a method also needs complete provider credentials.
                   paymentMethods:
                     type: array
-                    items: { enum: [robokassa, nowpayments, ton, mock] }
+                    items: { enum: [robokassa] }
   /api/auth/register/code:
     post:
       tags: [Authentication]
@@ -178,7 +178,7 @@ paths:
   /api/profile:
     patch:
       tags: [Authentication]
-      summary: Update profile, locale, theme, and optional public wallet address
+      summary: Update profile, locale and theme
       operationId: updateProfile
       security: [{ sessionCookie: [] }]
       requestBody:
@@ -213,23 +213,19 @@ paths:
                     items: { $ref: '#/components/schemas/Product' }
                   paymentCurrencies:
                     type: array
-                    items: { enum: [USDT, RUB] }
+                    items: { enum: [RUB] }
                   paymentMethods:
                     type: array
-                    items: { enum: [robokassa, nowpayments, ton, mock] }
+                    items: { enum: [robokassa] }
                   testPaymentMethods:
                     type: array
                     items: { enum: [mock, robokassa] }
                     description: Methods currently issuing test keys; test funds cannot top up live keys.
-                  cryptoCurrency:
-                    type: [string, 'null']
-                    description: USDT when crypto checkout is enabled.
-                  cryptoNetwork: { type: [string, 'null'], enum: [TON, null] }
-                  currency: { const: USDT }
+                  currency: { const: USD }
   /api/price-rates:
     get:
       tags: [Store]
-      summary: Get the USDT to RUB exchange rate
+      summary: Get the USD to RUB exchange rate
       operationId: getPriceRates
       responses:
         '200':
@@ -242,17 +238,17 @@ paths:
                 properties:
                   rates:
                     type: [object, 'null']
-                    required: [usdtToRub, checkedAt, source]
+                    required: [usdToRub, checkedAt, source]
                     properties:
-                      usdtToRub: { type: string, example: '82.40000000' }
-                      source: { enum: [coingecko, configured] }
+                      usdToRub: { type: string, example: '82.40000000' }
+                      source: { enum: [cbr, configured] }
                       checkedAt: { type: string, format: date-time }
   /api/products/{id}/estimate:
     parameters:
       - $ref: '#/components/parameters/UuidId'
     get:
       tags: [Store]
-      summary: Estimate the USDT charge for a text or image request at the current retail rate
+      summary: Estimate the USD charge for a text or image request at the current retail rate
       operationId: estimateProductUsage
       parameters:
         - { name: model, in: query, required: true, schema: { type: string, maxLength: 200 } }
@@ -275,8 +271,8 @@ paths:
                 type: object
                 required: [cost, requestsPerKey, longContextApplied, peakApplied]
                 properties:
-                  currency: { const: USDT }
-                  cost: { type: string, description: Estimated USDT charge per request, example: '0.00364000' }
+                  currency: { const: USD }
+                  cost: { type: string, description: Estimated USD charge per request, example: '0.00364000' }
                   requestsPerKey: { type: [string, 'null'], description: The package price divided by cost and rounded down. Null if cost is zero., example: '5494' }
                   longContextApplied: { type: boolean }
                   peakApplied: { type: boolean }
@@ -305,7 +301,7 @@ paths:
       summary: Create a one-time checkout for a new key or an existing key top-up
       description: >-
         Omit topUpKeyId to buy a new API key. Include the ID of an owned, eligible key
-        to add the selected USDT amount to its balance after payment confirmation. Robokassa charges RUB at a locked exchange rate; NOWPayments charges USDT on TON. Key IDs
+        to add the selected USD amount to its balance after payment confirmation. Robokassa charges RUB at a locked exchange rate via SBP. Key IDs
         are available from GET /api/keys. The key secret and existing usage stay attached to the same key.
       operationId: createOrder
       security: [{ sessionCookie: [] }]
@@ -318,11 +314,11 @@ paths:
               required: [productId, paymentProvider]
               properties:
                 productId: { type: string, format: uuid }
-                paymentProvider: { enum: [robokassa, nowpayments, ton, mock] }
+                paymentProvider: { enum: [robokassa] }
                 paymentCurrency:
                   type: string
-                  enum: [RUB, USDT]
-                  description: Payment currency. Robokassa supports RUB, NOWPayments supports USDT, and local mock payments support both. If omitted, defaults to RUB for Robokassa and USDT otherwise. The server locks the RUB exchange rate when creating the invoice; the key balance is always credited in USDT.
+                  enum: [RUB]
+                  description: Pay in RUB via SBP. The server locks the exchange rate when creating the invoice and credits the key in USD.
                 topUpKeyId: { type: string, format: uuid }
       responses:
         '201':
@@ -967,7 +963,7 @@ paths:
     get:
       tags: [Admin]
       operationId: listAdminUserKeys
-      summary: List a customer's keys, USDT balances and provider assignments
+      summary: List a customer's keys, USD balances and provider assignments
       security: [{ sessionCookie: [] }]
       parameters:
         - { in: query, name: activeOnly, schema: { type: boolean, default: true } }
@@ -1003,7 +999,7 @@ paths:
         key and audit entry are created atomically. Requires an active product and
         a verified provider key with capacity and sufficient balance; test-only
         provider keys cannot be used. Works in production even when sales are closed.
-        The user pays zero; the key's USDT allowance is spent at the product's retail
+        The user pays zero; the key's USD allowance is spent at the product's retail
         model rates fixed at issuance, while provider usage is a cost to the service.
         Trial keys cannot be topped up. Retry with the same requestId, admin, user and
         parameters to retrieve the existing key without issuing a second grant.
@@ -1100,99 +1096,6 @@ paths:
               schema: { type: string, example: OK12345 }
         '400': { description: Invalid confirmation. }
         '503': { description: Configuration or database unavailable; retry delivery. }
-  /api/orders/{id}/payment-claim:
-    post:
-      tags: [Store]
-      summary: Submit a TON transaction hash for manual review; does not credit a payment
-      security: [{ sessionCookie: [] }]
-      parameters:
-        - in: path
-          name: id
-          required: true
-          schema: { type: string, format: uuid }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [transactionHash]
-              properties:
-                transactionHash: { type: string, minLength: 43, maxLength: 64 }
-      responses:
-        '200': { description: Review request saved for the authenticated order owner }
-        '404': { description: Unpaid TON order not found }
-  /api/admin/payments/ton:
-    get:
-      tags: [Admin]
-      summary: TON wallet configuration, scan health, verified receipts and customer review requests
-      security: [{ sessionCookie: [] }]
-      responses:
-        '200': { description: Up to 200 latest receipts and open orders; requires ADMIN }
-  /api/admin/payments/ton/inspect:
-    post:
-      tags: [Admin]
-      summary: Fetch and verify finalized USDT actions by transaction hash from TON Center
-      security: [{ sessionCookie: [] }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [orderId, transactionHash]
-              properties:
-                orderId: { type: string, format: uuid }
-                transactionHash: { type: string, minLength: 43, maxLength: 64 }
-      responses:
-        '200': { description: Verified receipts saved; exact invoice matches may be credited automatically }
-        '409': { description: No finalized USDT transfer to the invoice wallet }
-        '503': { description: Indexer unavailable; no unverified payment credited }
-  /api/admin/payments/ton/{id}/review:
-    post:
-      tags: [Admin]
-      summary: Approve or reject an indexed TON receipt with an audited reason
-      description: Approval requires a full payment to the invoice wallet after order creation. A transfer cannot be reused. Rejecting does not initiate an on-chain refund.
-      security: [{ sessionCookie: [] }]
-      parameters:
-        - in: path
-          name: id
-          required: true
-          schema: { type: string, format: uuid }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [decision, note]
-              properties:
-                decision: { enum: [approve, reject] }
-                orderId: { type: string, format: uuid, description: Required when the receipt has no matched invoice }
-                note: { type: string, minLength: 10, maxLength: 1000 }
-      responses:
-        '200': { description: Decision committed atomically with order payment and audit log }
-        '409': { description: Underpaid, reused, mismatched or already settled payment }
-  /api/webhooks/nowpayments:
-    post:
-      tags: [Store]
-      operationId: confirmNowPaymentsPayment
-      summary: Verify the signed IPN and reconcile a full USDT-on-TON payment
-      security: []
-      parameters:
-        - in: header
-          name: x-nowpayments-sig
-          required: true
-          schema: { type: string, pattern: '^[a-fA-F0-9]{128}$' }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { type: object, additionalProperties: true }
-      responses:
-        '200': { description: Signed notification accepted; repeats are idempotent. }
-        '400': { description: Invalid signature, coin, amount or payment ID. }
-        '503': { description: Checkout not saved yet; retry delivery. }
 
   /v1/models/{model}:
     parameters: [{ $ref: '#/components/parameters/GeminiModel' }]
@@ -1535,7 +1438,7 @@ components:
               label: { type: string }
               userId: { type: string, format: uuid }
               email: { type: string }
-              remainingUsdt: { type: string }
+              remainingUsd: { type: string }
     AdminCustomerKey:
       type: object
       properties:
@@ -1545,11 +1448,11 @@ components:
         status: { type: string }
         active: { type: boolean }
         trialKey: { type: boolean, description: Free production trial issued by an administrator. }
-        currency: { const: USDT }
+        currency: { const: USD }
         creditsTotal: { type: string }
         creditsUsed: { type: string }
         reservedCredits: { type: string, description: Balance held for unfinished requests and video jobs. }
-        remainingUsdt: { type: string }
+        remainingUsd: { type: string }
         expiresAt: { type: [string, 'null'], format: date-time }
         lastUsedAt: { type: [string, 'null'], format: date-time }
         upstreams:
@@ -1626,8 +1529,6 @@ components:
       required: [name]
       properties:
         name: { type: string, minLength: 2, maxLength: 100 }
-        walletNetwork: { type: [string, 'null'], maxLength: 50 }
-        walletAddress: { type: [string, 'null'], maxLength: 256, description: Public address only }
         locale: { enum: [ru, en] }
         theme: { enum: [SYSTEM, LIGHT, DARK] }
     User:
@@ -1638,8 +1539,6 @@ components:
         email: { type: string, format: email }
         name: { type: [string, 'null'] }
         role: { enum: [ADMIN, USER] }
-        walletNetwork: { type: [string, 'null'] }
-        walletAddress: { type: [string, 'null'] }
         locale: { enum: [ru, en] }
         theme: { enum: [SYSTEM, LIGHT, DARK] }
         createdAt: { type: string, format: date-time }
@@ -1656,9 +1555,9 @@ components:
         name: { type: string }
         slug: { type: string }
         description: { type: string }
-        usageAllowance: { type: string, description: Prepaid USDT balance equal to the selected package amount. }
+        usageAllowance: { type: string, description: Prepaid USD balance equal to the selected package amount. }
         retailPrice: { type: string }
-        currency: { const: USDT }
+        currency: { const: USD }
         durationDays: { type: [integer, 'null'] }
         concurrencyLimit: { type: integer }
         inventory: { type: integer, minimum: 0 }
@@ -1687,7 +1586,7 @@ components:
         cachedInputPerMillion: { type: string }
         outputPerMillion: { type: string }
         perRequest: { type: string }
-        perSecond: { type: string, description: Price per completed video second in USDT. }
+        perSecond: { type: string, description: Price per completed video second in USD. }
         mediaOptions:
           type: object
           additionalProperties: { type: array, items: { type: [string, number, boolean] } }
@@ -1703,7 +1602,7 @@ components:
         requestId: { type: string, format: uuid, description: Client-generated idempotency ID; reuse for retries of the same grant. }
         productId: { type: string, format: uuid, description: Active product defining the provider pool and retail usage rates. }
         label: { type: string, minLength: 2, maxLength: 100, default: Trial key }
-        credits: { type: string, pattern: '^\d{1,4}(?:\.\d{1,2})?$', default: '1', description: 'USDT allowance from 0.01 to 1000 inclusive, with at most two decimal places. This is not a payment.' }
+        credits: { type: string, pattern: '^\d{1,4}(?:\.\d{1,2})?$', default: '1', description: 'USD allowance from 0.01 to 1000 inclusive, with at most two decimal places. This is not a payment.' }
         durationDays: { type: integer, minimum: 1, maximum: 365, default: 7 }
         concurrencyLimit: { type: integer, minimum: 1, maximum: 1000, default: 1 }
     TrialKeyGrant:
@@ -1721,7 +1620,7 @@ components:
             label: { type: string }
             keyHint: { type: string }
             status: { enum: [ACTIVE, PAUSED, EXHAUSTED, EXPIRED, REVOKED] }
-            creditsTotal: { type: string, description: Free USDT usage allowance. }
+            creditsTotal: { type: string, description: Free USD usage allowance. }
             expiresAt: { type: string, format: date-time }
             concurrencyLimit: { type: integer }
             trialKey: { const: true }
@@ -1731,21 +1630,16 @@ components:
       properties:
         id: { type: string, format: uuid }
         status: { enum: [PENDING, PAID, FULFILLED, FAILED, EXPIRED, REFUNDED] }
-        paymentProvider: { enum: [robokassa, nowpayments, ton, mock, stripe, yookassa, admin_grant], description: 'admin_grant is an administrator-issued free trial and is never accepted at checkout. Stripe and YooKassa are historical providers.' }
-        amount: { type: string, description: Amount charged in the payment currency; zero for admin_grant. }
-        currency: { type: string, description: RUB or USDT for new orders; original currency for historical orders. }
-        creditAmount: { type: string, description: USDT credited exactly once after payment confirmation or administrative grant. }
-        usdtRubRate: { type: [string, 'null'], description: RUB per USDT locked when a RUB invoice is created. }
+        paymentProvider: { enum: [robokassa, archived, mock, stripe, yookassa, admin_grant], description: 'admin_grant is an administrator-issued free trial and is never accepted at checkout. Stripe and YooKassa are historical providers.' }
+        amount: { type: [string, 'null'], description: Amount charged in the payment currency; zero for admin_grant. }
+        currency: { type: [string, 'null'], description: RUB for new payments. Archived payment details may be omitted. }
+        creditAmount: { type: string, description: USD credited exactly once after payment confirmation or administrative grant. }
+        usdRubRate: { type: [string, 'null'], description: RUB per USD locked when a RUB invoice is created. }
         exchangeRateAt: { type: [string, 'null'], format: date-time }
         metadata:
           type: object
           additionalProperties: true
           properties:
-            asset: { const: USDT }
-            network: { const: TON }
-            payAmount: { type: [string, number] }
-            payAddress: { type: string }
-            payinExtraId: { type: [string, 'null'] }
             testPayment: { type: boolean, description: Test-mode payment; never usable for production inference. }
             freeTrial: { type: boolean, description: An administrator-issued grant that permits production inference. }
         checkoutUrl: { type: [string, 'null'], format: uri }
@@ -1759,10 +1653,10 @@ components:
         label: { type: string }
         keyHint: { type: string }
         status: { enum: [ACTIVE, PAUSED, EXHAUSTED, EXPIRED, REVOKED] }
-        currency: { const: USDT }
-        creditsTotal: { type: string, description: Total USDT credited by the purchase and confirmed top-ups, or the free trial allowance. }
-        creditsUsed: { type: string, description: Total USDT charged to the key. }
-        reservedCredits: { type: string, description: Total USDT held by unexpired reservations. }
+        currency: { const: USD }
+        creditsTotal: { type: string, description: Total USD credited by the purchase and confirmed top-ups, or the free trial allowance. }
+        creditsUsed: { type: string, description: Total USD charged to the key. }
+        reservedCredits: { type: string, description: Total USD held by unexpired reservations. }
         concurrencyLimit: { type: integer }
         expiresAt: { type: [string, 'null'], format: date-time, description: Null for a key that does not expire. }
         testKey: { type: boolean, description: Payment testing key; blocked for production inference. }
@@ -1798,7 +1692,7 @@ components:
         cacheWrite1hTokens: { type: string }
         imageCount: { type: integer }
         videoSeconds: { type: integer }
-        cost: { type: string, description: USDT charged from the key's allowance. }
+        cost: { type: string, description: USD charged from the key's allowance. }
         status: { enum: [STARTED, SUCCEEDED, FAILED, CANCELLED] }
         httpStatus: { type: [integer, 'null'] }
         errorCode: { type: [string, 'null'] }

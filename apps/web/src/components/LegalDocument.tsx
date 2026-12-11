@@ -5,12 +5,9 @@ import remarkGfm from 'remark-gfm';
 import offer from '../content/offer.md?raw';
 import consent from '../content/consent.md?raw';
 import terms from '../content/terms.md?raw';
-import privacyDraft from '../../../../docs/PRIVACY_POLICY_RU.md?raw';
+import privacy from '../../../../docs/PRIVACY_POLICY_RU.md?raw';
 import './legal-document.css';
 
-const privacy = '# Политика конфиденциальности и обработки персональных данных Ksapi\n\n'
-  + '> Проект от 10 декабря 2026 года. Реквизиты, сроки хранения и сведения о получателях ещё уточняются. Поля «ЗАПОЛНИТЬ» не являются утверждёнными условиями.\n\n'
-  + '## 1.' + privacyDraft.split('\n## 1.')[1];
 const documents = { offer, terms, consent, privacy };
 const headingId = (heading: string) => 'legal-' + heading.toLowerCase().replace(/[^a-zа-яё0-9]+/g, '-').replace(/-$/, '');
 

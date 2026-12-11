@@ -81,7 +81,7 @@ export function UsageEstimator({ products, exchange }: { products: Product[]; ex
     <div className="estimate-form">
       <div className="estimate-selects">
         <label className="field"><span>{ru ? 'Пакет' : 'Package'}</span><select value={product.id} onChange={(event) => setSelectedProduct(event.target.value)}>
-          {products.map((item) => <option key={item.id} value={item.id}>{item.name} · {money(item.retailPrice, locale)}</option>)}
+          {products.map((item) => <option key={item.id} value={item.id}>{item.name}{exchange && ` · ≈ ${money(Number(item.retailPrice) * Number(exchange.usdToRub), locale, 'RUB')}`}</option>)}
         </select></label>
         <label className="field"><span>{ru ? 'Модель' : 'Model'}</span><select value={model?.model ?? ''} disabled={!model} onChange={(event) => setSelectedModel(event.target.value)}>
           {!model && <option value="">{ru ? 'Тарифы пока не заданы' : 'Rates are unavailable'}</option>}
@@ -108,8 +108,8 @@ export function UsageEstimator({ products, exchange }: { products: Product[]; ex
       <div aria-live="polite">
         <span>{ru ? 'Примерно запросов на пакет' : 'Estimated requests per package'}</span>
         <strong>{result?.requestsPerKey != null ? new Intl.NumberFormat(locale).format(BigInt(result.requestsPerKey)) : '—'}</strong>
-        <p>{ru ? 'Расход на запрос' : 'Cost per request'} {result ? money(result.cost, locale, 'USDT', 8) : '—'}</p>
-        {result && exchange && <p>≈ {money(Number(result.cost) * Number(exchange.usdtToRub), locale, 'RUB', 4)}</p>}
+        <p>{ru ? 'Стоимость запроса' : 'Cost per request'} {result && exchange ? `≈ ${money(Number(result.cost) * Number(exchange.usdToRub), locale, 'RUB', 8)}` : '—'}</p>
+        {result && <p>{ru ? 'Расход с баланса' : 'Key credit used'} · {money(result.cost, locale, 'USD', 8)}</p>}
         {result?.longContextApplied && <p>{ru ? 'Учтена ставка для длинного контекста' : 'Long-context rate applied'}</p>}
         {result?.peakApplied && <p>{ru ? 'Применена ставка часов пик' : 'Peak-hour rate applied'}</p>}
         {url && quote.url === url && !result && <button type="button" className="text-button" onClick={() => { setQuote({ url: '' }); setAttempt(attempt + 1); }}>{ru ? 'Повторить расчёт' : 'Retry estimate'}</button>}
@@ -122,9 +122,9 @@ export function UsageEstimator({ products, exchange }: { products: Product[]; ex
 export function ModelCatalog({ products, exchange }: { products: Product[]; exchange: PriceRates | null }) {
   const { locale } = usePreferences();
   const ru = locale === 'ru';
-  const [currency, setCurrency] = useState<'USDT' | 'RUB'>('USDT');
-  const displayCurrency = exchange ? currency : 'USDT';
-  const ratePrice = (value: string) => money(Number(value) * (displayCurrency === 'RUB' ? Number(exchange!.usdtToRub) : 1), locale, displayCurrency, 8);
+  const [currency, setCurrency] = useState<'USD' | 'RUB'>('RUB');
+  const displayCurrency = exchange ? currency : 'USD';
+  const ratePrice = (value: string) => money(Number(value) * (displayCurrency === 'RUB' ? Number(exchange!.usdToRub) : 1), locale, displayCurrency, 8);
   const [selectedFamily, setSelectedFamily] = useState('');
   const product = products.find(({ models, unpricedModels }) => models.length + unpricedModels.length > 0);
   if (!product) return <p className="store-muted">{ru ? 'Тарифы моделей пока не опубликованы.' : 'Model rates have not been published yet.'}</p>;
@@ -138,9 +138,9 @@ export function ModelCatalog({ products, exchange }: { products: Product[]; exch
         </select></label>
       </div>
       {exchange && <div className="catalog-currency"><div className="segmented" aria-label={ru ? 'Валюта ставок' : 'Rate currency'}>
-        {(['USDT', 'RUB'] as const).map(value => <button type="button" key={value} disabled={value === 'RUB' && !exchange} aria-pressed={displayCurrency === value} className={displayCurrency === value ? 'active' : ''} onClick={() => setCurrency(value)}>{value === 'RUB' ? '₽' : 'USDT'}</button>)}
+        {(['USD', 'RUB'] as const).map(value => <button type="button" key={value} disabled={value === 'RUB' && !exchange} aria-pressed={displayCurrency === value} className={displayCurrency === value ? 'active' : ''} onClick={() => setCurrency(value)}>{value === 'RUB' ? '₽' : 'USD'}</button>)}
       </div>
-      {displayCurrency === 'RUB' && <p className="catalog-currency-note">{ru ? 'Справочный эквивалент по текущему курсу. Списание с баланса — в USDT.' : 'Indicative equivalent at the current exchange rate. Usage is charged in USDT.'}</p>}</div>}
+      {displayCurrency === 'RUB' && <p className="catalog-currency-note">{ru ? 'Справочный эквивалент по текущему курсу. Списание с баланса — в USD.' : 'Indicative equivalent at the current exchange rate. Usage is charged in USD.'}</p>}</div>}
       <div className="table-scroll"><table>
         <caption>{ru ? 'Ставки пакета' : 'Rates for'} {product.name}</caption>
         <thead><tr>{[ru ? 'Модель' : 'Model', ru ? 'Вход (млн. токенов)' : 'Input (1M tokens)', ru ? 'Кэш (млн. токенов)' : 'Cache (1M tokens)', ru ? 'Ответ (млн. токенов)' : 'Output (1M tokens)', ru ? 'Изображения / видео' : 'Images / video', ru ? 'Доступ' : 'Access'].map((label) => <th key={label}>{label}</th>)}</tr></thead>

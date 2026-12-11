@@ -9,3 +9,10 @@ export function robokassaConfigured() {
 export function availablePaymentMethods() {
   return config.paymentMethods.filter(method => method !== 'robokassa' || robokassaConfigured());
 }
+
+// Keep historical orders accessible without publishing old payment instructions.
+export function visibleOrder(order: Record<string, unknown>) {
+  const archived = order.currency === 'USDT' || ['ton', 'nowpayments'].includes(String(order.paymentProvider));
+  if (config.CRYPTO_PAYMENTS_ENABLED || !archived) return order;
+  return { ...order, paymentProvider: 'archived', amount: null, currency: null, externalId: null, checkoutUrl: null, metadata: {} };
+}

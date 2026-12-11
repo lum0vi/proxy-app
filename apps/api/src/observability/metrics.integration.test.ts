@@ -19,12 +19,12 @@ integration('monitoring aggregates', () => {
     await sql`INSERT INTO upstream_credentials (id, pool_id, label, encrypted_key, key_hint)
       VALUES (${credential}, ${pool}, 'Monitoring fixture', 'private-provider-secret', 'private-provider-hint')`;
     await sql`INSERT INTO products (id, pool_id, name, slug, wholesale_credits, currency)
-      VALUES (${product}, ${pool}, 'Monitoring fixture', ${`metrics-${product}`}, 10, 'USDT')`;
+      VALUES (${product}, ${pool}, 'Monitoring fixture', ${`metrics-${product}`}, 10, 'USD')`;
     for (let i = 0; i < keyIds.length; i++) {
       await sql`INSERT INTO orders (id, user_id, product_id, upstream_credential_id, pool_id, payment_provider, status,
         currency, amount, credit_amount, price_markup, wholesale_credits, reserved_until, grant_label, grant_concurrency_limit)
         VALUES (${orderIds[i]!}, ${user}, ${product}, ${credential}, ${pool}, 'mock', 'FULFILLED',
-          'USDT', 20, 20, 2, 10, now(), 'Monitoring fixture', 2)`;
+          'USD', 20, 20, 2, 10, now(), 'Monitoring fixture', 2)`;
       await sql`INSERT INTO api_keys (id, user_id, product_id, order_id, upstream_credential_id,
         key_hash, encrypted_key, key_hint, label, credits_total, status)
         VALUES (${keyIds[i]!}, ${user}, ${product}, ${orderIds[i]!}, ${credential}, ${randomUUID()},
@@ -68,7 +68,7 @@ integration('monitoring aggregates', () => {
     expect(body).toContain(`proxiapp_key_request_leases{provider="${slug}",state="active"} 2`);
     expect(body).toContain(`proxiapp_key_request_leases{provider="${slug}",state="held"} 1`);
     expect(body).toContain(`proxiapp_key_request_leases{provider="${slug}",state="expired"} 1`);
-    expect(body).toContain(`proxiapp_customer_reserved_credits_usdt{provider="${slug}"} 2.5`);
+    expect(body).toContain(`proxiapp_customer_reserved_credits_usd{provider="${slug}"} 2.5`);
   });
 
   it('clears stale series and returns zero after requests complete', async () => {
@@ -79,7 +79,7 @@ integration('monitoring aggregates', () => {
     expect(body).toContain(`proxiapp_customer_keys{provider="${slug}",status="REVOKED"} 2`);
     expect(body).toContain(`proxiapp_busy_customer_keys{provider="${slug}"} 0`);
     expect(body).toContain(`proxiapp_key_request_leases{provider="${slug}",state="active"} 0`);
-    expect(body).toContain(`proxiapp_customer_reserved_credits_usdt{provider="${slug}"} 0`);
+    expect(body).toContain(`proxiapp_customer_reserved_credits_usd{provider="${slug}"} 0`);
   });
 
   it('counts early 429 responses using a route template instead of private URL parameters', async () => {

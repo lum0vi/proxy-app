@@ -51,7 +51,7 @@ integration('administrator-issued free trial keys', () => {
       VALUES (${poolId}, 'Trial QA', ${encryptSecret(suffix)}, 'synthetic-only', ${upstreamKeyFingerprint(suffix)}, 'ACTIVE', ARRAY['trial-model'], now() + interval '1 day') RETURNING id`;
     credentialId = credential!.id;
     const [product] = await sql<{ id: string }[]>`INSERT INTO products (pool_id, name, slug, wholesale_credits, currency, duration_days)
-      VALUES (${poolId}, 'Trial QA', ${`trial-${suffix}`}, 10, 'USDT', NULL) RETURNING id`;
+      VALUES (${poolId}, 'Trial QA', ${`trial-${suffix}`}, 10, 'USD', NULL) RETURNING id`;
     productId = product!.id;
     await sql`INSERT INTO model_rates (pool_id, model, input_per_million, cached_input_per_million, output_per_million)
       VALUES (${poolId}, 'trial-model', 1, 0.1, 2)`;

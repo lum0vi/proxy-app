@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 const origin = new URL(process.argv[2] ?? 'http://127.0.0.1:5187');
 const request = path => fetch(new URL(path, origin), { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
-const paths = ['/', '/api-keys', '/tokens', '/codex-api', '/setup', '/docs', '/offer', '/consent', '/terms'];
+const paths = ['/', '/api-keys', '/tokens', '/codex-api', '/setup', '/docs', '/offer', '/consent', '/terms', '/privacy'];
 for (const path of paths) {
   const response = await request(path);
   assert.equal(response.status, 200, path);
@@ -23,8 +23,9 @@ const index = await request('/index.html');
 assert.equal(index.status, 308); assert.equal(index.headers.get('location'), '/');
 const privacy = await request('/privacy');
 assert.equal(privacy.status, 200);
-assert.match(privacy.headers.get('x-robots-tag'), /noindex/);
-assert.match(await privacy.text(), /Проект от 10 декабря 2026 года/);
+const privacyHtml = await privacy.text();
+assert.match(privacyHtml, /Политика вступает в силу \d{1,2} [а-яё]+ \d{4} года/);
+assert.doesNotMatch(privacyHtml, /Проект от|ЗАПОЛНИТЬ/iu);
 for (const path of ['/login', '/register', '/password-reset?token=example', '/dashboard', '/dashboard/keys/123/setup', '/admin/providers']) {
   const response = await request(path);
   assert.equal(response.status, 200, path);

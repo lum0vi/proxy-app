@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { usePreferences } from '../lib/preferences';
 
 export const guideCards = [
-  { slug: 'api-keys', icon: KeyRound, ru: ['Как купить API-ключ', 'Покупка, способы оплаты, несколько ключей и пополнение.'], en: ['How to buy an API key', 'Checkout, payment methods, multiple keys and top-ups.'] },
+  { slug: 'api-keys', icon: KeyRound, ru: ['Как купить API-ключ', 'Покупка, оплата через СБП, несколько ключей и пополнение.'], en: ['How to buy an API key', 'Checkout, SBP payments, multiple keys and top-ups.'] },
   { slug: 'tokens', icon: Wallet, ru: ['Токены и стоимость', 'Как считать расход и выбирать модель под свой бюджет.'], en: ['Tokens and pricing', 'Estimate usage and choose a model within your budget.'] },
   { slug: 'codex-api', icon: TerminalSquare, ru: ['API для Codex', 'Что нужно для подключения и работы с кодом.'], en: ['Codex API', 'What you need to connect and start coding.'] },
 ] as const;

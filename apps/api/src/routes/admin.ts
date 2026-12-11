@@ -1,3 +1,4 @@
+import { visibleOrder } from '../services/payment-options.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { TransactionSql } from 'postgres';
 import { z } from 'zod';
@@ -55,7 +56,7 @@ const productSchema = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/).max(80),
   description: z.string().max(1000).default(''),
   wholesaleCredits: z.string().regex(/^\d+(?:\.\d+)?$/),
-  currency: z.string().transform((value) => value.toUpperCase()).pipe(z.literal('USDT')),
+  currency: z.string().transform((value) => value.toUpperCase()).pipe(z.literal('USD')),
   durationDays: z.number().int().positive().nullable().optional(),
   concurrencyLimit: z.number().int().min(1).max(1000),
   active: z.boolean().default(true),
@@ -90,20 +91,22 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', requireAdmin);
   await adminVideoRoutes(app);
 
-  app.get('/api/admin/payments/ton', tonPaymentOverview);
-  app.post('/api/admin/payments/ton/inspect', async request => {
-    const body = z.object({ orderId: z.string().uuid(), transactionHash: z.string().trim().min(43).max(64) }).parse(request.body);
-    await inspectTonTransaction(body.orderId, body.transactionHash);
-    await audit(request, 'INSPECT_PAYMENT', 'ORDER', body.orderId);
-    return { verified: true };
-  });
-  app.post('/api/admin/payments/ton/:id/review', async request => {
-    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
-    const body = z.object({ decision: z.enum(['approve', 'reject']), orderId: z.string().uuid().optional(),
-      note: z.string().trim().min(10).max(1000) }).parse(request.body);
-    await reviewTonPayment({ ...body, id, actorId: (request as AuthenticatedRequest).authUser.id });
-    return { reviewed: true };
-  });
+  if (config.paymentMethods.includes('ton')) {
+    app.get('/api/admin/payments/ton', tonPaymentOverview);
+    app.post('/api/admin/payments/ton/inspect', async request => {
+      const body = z.object({ orderId: z.string().uuid(), transactionHash: z.string().trim().min(43).max(64) }).parse(request.body);
+      await inspectTonTransaction(body.orderId, body.transactionHash);
+      await audit(request, 'INSPECT_PAYMENT', 'ORDER', body.orderId);
+      return { verified: true };
+    });
+    app.post('/api/admin/payments/ton/:id/review', async request => {
+      const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+      const body = z.object({ decision: z.enum(['approve', 'reject']), orderId: z.string().uuid().optional(),
+        note: z.string().trim().min(10).max(1000) }).parse(request.body);
+      await reviewTonPayment({ ...body, id, actorId: (request as AuthenticatedRequest).authUser.id });
+      return { reviewed: true };
+    });
+  }
 
   app.get('/api/admin/provider-keys', request => listProviderKeys(keyListQuery.parse(request.query)));
 
@@ -156,9 +159,9 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         (SELECT count(*)::int FROM orders WHERE status = 'PAID') AS paid_orders
     `;
     const usageRevenue = new Decimal(String(stats?.usageRevenue ?? 0));
-    const wholesaleUsdt = new Decimal(String(stats?.wholesaleCost ?? 0)).mul(config.BILLING_USDT_PER_USD);
+    const wholesaleUsd = new Decimal(String(stats?.wholesaleCost ?? 0));
     const markup = new Decimal(config.PRICE_MARKUP);
-    return { stats: { ...stats, usageGrossProfit: usageRevenue.sub(wholesaleUsdt).toFixed(8) },
+    return { stats: { ...stats, usageGrossProfit: usageRevenue.sub(wholesaleUsd).toFixed(8) },
       economics: { markup: markup.toString(), grossMarginPercent: new Decimal(1).sub(new Decimal(1).div(markup)).mul(100).toFixed(2),
         exampleRevenue: '20', exampleCost: new Decimal(20).div(markup).toFixed(2),
         exampleGrossProfit: new Decimal(20).sub(new Decimal(20).div(markup)).toFixed(2) } };
@@ -343,7 +346,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       FROM products p JOIN upstream_pools up ON up.id = p.pool_id
       ORDER BY p.created_at
     `;
-    return { products, priceMarkup: config.PRICE_MARKUP, billingUsdtPerUsd: config.BILLING_USDT_PER_USD };
+    return { products, priceMarkup: config.PRICE_MARKUP };
   });
 
   app.post('/api/admin/products', async (request, reply) => {
@@ -432,7 +435,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/api/admin/users', async () => {
     const users = await sql<Record<string, unknown>[]>`
-      SELECT u.id, u.email::text, u.name, u.role, u.status, u.wallet_network, u.wallet_address,
+      SELECT u.id, u.email::text, u.name, u.role, u.status,
         u.created_at,
         (SELECT count(*)::int FROM api_keys ak WHERE ak.user_id = u.id) AS key_count,
         (SELECT COALESCE(sum(o.credit_amount), 0)::text FROM orders o
@@ -464,7 +467,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       JOIN upstream_pools up ON up.id = o.pool_id
       ORDER BY o.created_at DESC LIMIT 500
     `;
-    return { orders };
+    return { orders: orders.map(visibleOrder) };
   });
 }
 

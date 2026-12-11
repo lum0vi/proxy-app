@@ -58,6 +58,15 @@ integration('currency migration from an existing installation', () => {
         .rejects.toMatchObject({ code: '23514' });
       await expect(db`UPDATE orders SET currency = 'USDT', amount = 21 WHERE id = ${pending!.id}`)
         .rejects.toMatchObject({ code: '23514' });
+
+      for (const file of (await readdir(directory)).filter(file => file.endsWith('.sql') && file >= '011' && file < '027').sort()) {
+        await db.unsafe(await readFile(new URL(file, directory), 'utf8'));
+      }
+      expect(await db`SELECT credits_total::text, credits_used::text, key_hash, encrypted_key FROM api_keys WHERE id = ${key!.id}`).toEqual(before);
+      expect(await db`SELECT DISTINCT currency FROM api_keys`).toEqual([{ currency: 'USD' }]);
+      expect(await db`SELECT DISTINCT currency FROM products`).toEqual([{ currency: 'USD' }]);
+      expect(await db`SELECT cost::text, retail_cost::text FROM usage_records`).toEqual(usage);
+      expect(await db`SELECT currency, external_id FROM orders WHERE id = ${pending!.id}`).toEqual([{ currency: 'USD', externalId: '987654' }]);
     } finally {
       await db.end();
       await sql.unsafe(`DROP DATABASE ${name}`);

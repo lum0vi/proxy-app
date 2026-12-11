@@ -13,7 +13,7 @@ import { requireRubRate } from './price-rates.js';
 
 const integration = process.env.RUN_INTEGRATION_TESTS === 'true' ? describe : describe.skip;
 
-integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
+integration('RUB checkout and USD ledger with HTTP payment providers', () => {
   let app: FastifyInstance;
   let provider: FastifyInstance;
   let poolId = '', productId = '', userId = '', keyId = '';
@@ -55,7 +55,7 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
   beforeAll(async () => {
     provider = Fastify();
     provider.get('/price', async (_request, reply) => quoteAvailable
-      ? { tether: { rub: rubRate, last_updated_at: Math.floor(Date.now() / 1000) } } : reply.code(503).send({}));
+      ? `<ValCurs Date="${new Date(Date.now()).toISOString().slice(0, 10).split("-").reverse().join(".")}"><Valute><CharCode>USD</CharCode><Nominal>1</Nominal><Value>${rubRate}</Value></Valute></ValCurs>` : reply.code(503).send({}));
     provider.post('/v1/payment', async request => {
       cryptoCheckoutRequests++;
       const payload = request.body as Record<string, any>;
@@ -74,6 +74,7 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
       if (url.origin === base) return originalFetch(input, init);
       throw new Error(`Unexpected outbound request to ${url.hostname}`);
     });
+    config.paymentCurrencies.push('USDT');
     config.paymentMethods.push('robokassa', 'nowpayments');
     const suffix = randomUUID();
     const [pool] = await sql<{ id: string }[]>`INSERT INTO upstream_pools (name, slug, base_url, credential_capacity)
@@ -82,7 +83,7 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
     await sql`INSERT INTO upstream_credentials (pool_id, label, encrypted_key, key_hint, key_fingerprint, available_models, catalog_valid_until, status)
       VALUES (${poolId}, 'Currency test', ${encryptSecret(suffix)}, 'synthetic', ${upstreamKeyFingerprint(suffix)}, ARRAY['currency-model'], now() + interval '1 day', 'ACTIVE')`;
     const [product] = await sql<{ id: string }[]>`INSERT INTO products (pool_id, name, slug, wholesale_credits, currency, duration_days, concurrency_limit)
-      VALUES (${poolId}, 'Currency key', ${`currency-${suffix}`}, 10, 'USDT', NULL, 2) RETURNING id`;
+      VALUES (${poolId}, 'Currency key', ${`currency-${suffix}`}, 10, 'USD', NULL, 2) RETURNING id`;
     productId = product!.id;
     await sql`INSERT INTO model_rates (pool_id, model, input_per_million, cached_input_per_million, output_per_million)
       VALUES (${poolId}, 'currency-model', 1, 0.1, 2)`;
@@ -99,6 +100,7 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
   afterAll(async () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    config.paymentCurrencies.splice(config.paymentCurrencies.indexOf('USDT'), 1);
     config.paymentMethods.splice(0, config.paymentMethods.length, ...originalMethods);
     await app?.close();
     await provider?.close();
@@ -119,9 +121,9 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
     }
   });
 
-  it('locks 2000 RUB for 20 USDT and credits once after expiry and a rate change, only on a signed ResultURL', async () => {
+  it('locks 2000 RUB for 20 USD and credits once after expiry and a rate change, only on a signed ResultURL', async () => {
     const order = await buy('robokassa');
-    expect(order).toMatchObject({ amount: '2000.00000000', currency: 'RUB', creditAmount: '20.00000000', usdtRubRate: '100.00000000' });
+    expect(order).toMatchObject({ amount: '2000.00000000', currency: 'RUB', creditAmount: '20.00000000', usdRubRate: '100.00000000' });
     const url = new URL(String(order.checkoutUrl));
     expect(url.origin).toBe('https://auth.robokassa.ru');
     expect(url.searchParams.get('IncCurrLabel')).toBe('SBP');
@@ -132,7 +134,7 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
     expect(await sql`SELECT id FROM api_keys WHERE user_id = ${userId}`).toHaveLength(0);
     rubRate = 150;
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6 * 60_000);
-    expect((await requireRubRate()).usdtToRub).toBe('150.00000000');
+    expect((await requireRubRate()).usdToRub).toBe('150.00000000');
     await sql`UPDATE orders SET status = 'EXPIRED', reserved_until = now() - interval '1 minute' WHERE id = ${String(order.id)}`;
     // Live notifications may have six decimals rather than checkout's two.
     payment.OutSum = '2000.000000';
@@ -143,11 +145,11 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
     expect(await sql`SELECT id FROM payment_events WHERE provider = 'robokassa' AND event_id = ${`${payment.InvId}:succeeded`}`).toHaveLength(1);
     const keys = await sql<{ id: string; creditsTotal: string; currency: string }[]>`
       SELECT id, credits_total::text, currency FROM api_keys WHERE user_id = ${userId}`;
-    expect(keys).toMatchObject([{ creditsTotal: '20.00000000', currency: 'USDT' }]);
+    expect(keys).toMatchObject([{ creditsTotal: '20.00000000', currency: 'USD' }]);
     keyId = keys[0]!.id;
   });
 
-  it('charges USDT, not RUB, for usage of a key bought in rubles', async () => {
+  it('charges USD, not RUB, for usage of a key bought in rubles', async () => {
     const [key] = await sql<{ encryptedKey: string }[]>`SELECT encrypted_key FROM api_keys WHERE id = ${keyId}`;
     const response = await app.inject({ method: 'POST', url: '/v1/responses',
       headers: { authorization: `Bearer ${decryptSecret(key!.encryptedKey)}` }, payload: { model: 'currency-model', input: 'test' } });
@@ -242,7 +244,7 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
     finally { Object.assign(config, { ROBOKASSA_TEST_MODE: false }); }
   });
 
-  it('locks a RUB mock invoice and tops up its test key in USDT exactly once through the authenticated endpoints', () => withMockOnly(async () => {
+  it('locks a RUB mock invoice and tops up its test key in USD exactly once through the authenticated endpoints', () => withMockOnly(async () => {
     rubRate = 100;
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6 * 60_000);
     const created = await app.inject({ method: 'POST', url: '/api/orders', headers: sessionHeaders,
@@ -251,20 +253,20 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
     const order = created.json().order;
     orderIds.push(order.id);
     expect(order).toMatchObject({ amount: '2000.00000000', currency: 'RUB', creditAmount: '20.00000000',
-      usdtRubRate: '100.00000000', metadata: { mode: 'mock' } });
+      usdRubRate: '100.00000000', metadata: { mode: 'mock' } });
     expect(Number.isFinite(Date.parse(order.exchangeRateAt))).toBe(true);
 
     rubRate = 160;
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6 * 60_000);
-    expect((await requireRubRate()).usdtToRub).toBe('160.00000000');
+    expect((await requireRubRate()).usdToRub).toBe('160.00000000');
     const complete = (id: string) => app.inject({ method: 'POST', url: `/api/payments/mock/${id}/complete`, headers: sessionHeaders });
     const completions = await Promise.all([complete(order.id), complete(order.id)]);
     expect(completions.map(response => response.statusCode)).toEqual([200, 200]);
     const [mockKey] = await sql<{ id: string; creditsTotal: string; creditsUsed: string; currency: string }[]>`
       SELECT id, credits_total::text, credits_used::text, currency FROM api_keys WHERE order_id = ${order.id}`;
-    expect(mockKey).toMatchObject({ creditsTotal: '20.00000000', creditsUsed: '0.00000000', currency: 'USDT' });
-    expect(await sql`SELECT amount::text, credit_amount::text, usdt_rub_rate::text, status FROM orders WHERE id = ${order.id}`)
-      .toEqual([{ amount: '2000.00000000', creditAmount: '20.00000000', usdtRubRate: '100.00000000', status: 'FULFILLED' }]);
+    expect(mockKey).toMatchObject({ creditsTotal: '20.00000000', creditsUsed: '0.00000000', currency: 'USD' });
+    expect(await sql`SELECT amount::text, credit_amount::text, usd_rub_rate::text, status FROM orders WHERE id = ${order.id}`)
+      .toEqual([{ amount: '2000.00000000', creditAmount: '20.00000000', usdRubRate: '100.00000000', status: 'FULFILLED' }]);
 
     const topUpResponse = await app.inject({ method: 'POST', url: '/api/orders', headers: sessionHeaders,
       payload: { productId, paymentProvider: 'mock', paymentCurrency: 'RUB', topUpKeyId: mockKey!.id } });
@@ -272,21 +274,21 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
     const topUp = topUpResponse.json().order;
     orderIds.push(topUp.id);
     expect(topUp).toMatchObject({ currency: 'RUB', amount: '3200.00000000', creditAmount: '20.00000000',
-      usdtRubRate: '160.00000000', topUpKeyId: mockKey!.id });
+      usdRubRate: '160.00000000', topUpKeyId: mockKey!.id });
     const topUpCompletions = await Promise.all([complete(topUp.id), complete(topUp.id)]);
     expect(topUpCompletions.map(response => response.statusCode)).toEqual([200, 200]);
     expect(await sql`SELECT id, credits_total::text, credits_used::text, currency FROM api_keys WHERE order_id IN (${order.id}, ${topUp.id})`)
-      .toEqual([{ id: mockKey!.id, creditsTotal: '40.00000000', creditsUsed: '0.00000000', currency: 'USDT' }]);
+      .toEqual([{ id: mockKey!.id, creditsTotal: '40.00000000', creditsUsed: '0.00000000', currency: 'USD' }]);
   }));
 
-  it('preserves default USDT mock checkout when paymentCurrency is omitted', () => withMockOnly(async () => {
+  it('preserves default USD mock checkout when paymentCurrency is omitted', () => withMockOnly(async () => {
     const response = await app.inject({ method: 'POST', url: '/api/orders', headers: sessionHeaders,
       payload: { productId, paymentProvider: 'mock' } });
     expect(response.statusCode).toBe(201);
     const order = response.json().order;
     orderIds.push(order.id);
-    expect(order).toMatchObject({ currency: 'USDT', amount: '20.00000000', creditAmount: '20.00000000',
-      usdtRubRate: null, exchangeRateAt: null, metadata: { mode: 'mock' } });
+    expect(order).toMatchObject({ currency: 'USD', amount: '20.00000000', creditAmount: '20.00000000',
+      usdRubRate: null, exchangeRateAt: null, metadata: { mode: 'mock' } });
   }));
 
   it('rejects payment currencies incompatible with real providers before creating an order or calling checkout', async () => {
@@ -316,8 +318,8 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
   });
 
   it('creates and tops up a clearly marked Robokassa test key without allowing real funds to top it up', async () => {
-    const savedRate = config.USDT_RUB_RATE;
-    Object.assign(config, { ROBOKASSA_TEST_MODE: true, USDT_RUB_RATE: '100' });
+    const savedRate = config.USD_RUB_RATE;
+    Object.assign(config, { ROBOKASSA_TEST_MODE: true, USD_RUB_RATE: '100' });
     try {
       const order = await buy('robokassa');
       expect((order.metadata as Record<string, unknown>).testPayment).toBe(true);
@@ -334,25 +336,25 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
       expect(confirmations.map(response => response.statusCode)).toEqual([200, 200]);
       expect(await sql`SELECT credits_total::text FROM api_keys WHERE id = ${testKey!.id}`).toEqual([{ creditsTotal: '40.00000000' }]);
       await expect(buy('nowpayments', testKey!.id)).rejects.toMatchObject({ code: 'TOP_UP_PAYMENT_METHOD_MISMATCH' });
-    } finally { Object.assign(config, { ROBOKASSA_TEST_MODE: false, USDT_RUB_RATE: savedRate }); }
+    } finally { Object.assign(config, { ROBOKASSA_TEST_MODE: false, USD_RUB_RATE: savedRate }); }
   });
 
   it('shows the RUB equivalent but rejects RUB checkout before reserving stock when rubles are disabled', async () => {
     const original = [...config.paymentCurrencies];
-    const originalRate = config.USDT_RUB_RATE;
-    Object.assign(config, { USDT_RUB_RATE: '90' });
-    config.paymentCurrencies.splice(0, config.paymentCurrencies.length, 'USDT');
+    const originalRate = config.USD_RUB_RATE;
+    Object.assign(config, { USD_RUB_RATE: '90' });
+    config.paymentCurrencies.splice(0, config.paymentCurrencies.length, 'USD');
     const before = await sql`SELECT id FROM orders WHERE user_id = ${userId} ORDER BY id`;
     try {
-      expect((await app.inject('/api/config')).json().paymentCurrencies).toEqual(['USDT']);
-      expect((await app.inject('/api/products')).json().paymentCurrencies).toEqual(['USDT']);
-      expect((await app.inject('/api/price-rates')).json().rates).toMatchObject({ usdtToRub: '90.00000000', source: 'configured' });
+      expect((await app.inject('/api/config')).json().paymentCurrencies).toEqual(['USD']);
+      expect((await app.inject('/api/products')).json().paymentCurrencies).toEqual(['USD']);
+      expect((await app.inject('/api/price-rates')).json().rates).toMatchObject({ usdToRub: '90.00000000', source: 'configured' });
       const response = await app.inject({ method: 'POST', url: '/api/orders', headers: sessionHeaders,
         payload: { productId, paymentProvider: 'mock', paymentCurrency: 'RUB' } });
       expect(response.statusCode).toBe(400);
       expect(response.json().error.code).toBe('PAYMENT_CURRENCY_DISABLED');
       expect(await sql`SELECT id FROM orders WHERE user_id = ${userId} ORDER BY id`).toEqual(before);
-    } finally { config.paymentCurrencies.splice(0, config.paymentCurrencies.length, ...original); Object.assign(config, { USDT_RUB_RATE: originalRate }); }
+    } finally { config.paymentCurrencies.splice(0, config.paymentCurrencies.length, ...original); Object.assign(config, { USD_RUB_RATE: originalRate }); }
   });
 
   it('blocks keys originally paid with the Robokassa test shop in production', async () => {

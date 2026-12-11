@@ -89,6 +89,7 @@ integration('direct USDT payments with real HTTP indexer and PostgreSQL', () => 
       if (url.hostname === 'toncenter.invalid') return originalFetch(`${base}${url.pathname}${url.search}`, init);
       throw new Error(`Unexpected external call: ${url.hostname}`);
     });
+    config.paymentCurrencies.push('USDT');
     config.paymentMethods.push('ton');
     const suffix = randomUUID();
     const [pool] = await sql<{ id: string }[]>`INSERT INTO upstream_pools (name, slug, base_url, credential_capacity)
@@ -97,7 +98,7 @@ integration('direct USDT payments with real HTTP indexer and PostgreSQL', () => 
     await sql`INSERT INTO upstream_credentials (pool_id, label, encrypted_key, key_hint, key_fingerprint, available_models, catalog_valid_until, status)
       VALUES (${poolId}, 'TON QA', ${encryptSecret(suffix)}, 'synthetic', ${upstreamKeyFingerprint(suffix)}, ARRAY['ton-model'], now() + interval '1 day', 'ACTIVE')`;
     const [product] = await sql<{ id: string }[]>`INSERT INTO products (pool_id, name, slug, wholesale_credits, currency, duration_days, concurrency_limit)
-      VALUES (${poolId}, 'TON key', ${`ton-${suffix}`}, 10, 'USDT', NULL, 2) RETURNING id`;
+      VALUES (${poolId}, 'TON key', ${`ton-${suffix}`}, 10, 'USD', NULL, 2) RETURNING id`;
     productId = product!.id;
     await sql`INSERT INTO model_rates (pool_id, model, input_per_million, cached_input_per_million, output_per_million)
       VALUES (${poolId}, 'ton-model', 1, 0.1, 2)`;
@@ -119,6 +120,7 @@ integration('direct USDT payments with real HTTP indexer and PostgreSQL', () => 
   afterAll(async () => {
     vi.unstubAllGlobals();
     Object.assign(config, { TON_AUTO_APPROVE: true });
+    config.paymentCurrencies.splice(config.paymentCurrencies.indexOf('USDT'), 1);
     config.paymentMethods.splice(0, config.paymentMethods.length, ...methods);
     await app?.close(); await indexer?.close();
     await clearInvoices();

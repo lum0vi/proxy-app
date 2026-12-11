@@ -1,4 +1,4 @@
-const publicError = { code: 'MODEL_RESPONSE_FAILED', message: 'The model could not complete the request' };
+import { publicModelProblem } from './model-errors.js';
 const pageSize = 16 * 1024;
 const maxFrameBytes = 32 * 1024 * 1024;
 
@@ -29,12 +29,15 @@ function publicFrame(frame: string, protocol?: Protocol) {
   if (data.startsWith('{')) {
     try { body = JSON.parse(data) as Record<string, unknown>; } catch { /* Preserve frames without JSON. */ }
   }
+  const failed = event === 'response.failed' || body?.type === 'response.failed';
+  if (!failed && event !== 'error' && body?.type !== 'error' && !body?.error) return frame;
+  const publicError = publicModelProblem(body) ?? { code: 'MODEL_RESPONSE_FAILED', message: 'The model could not complete the request' };
   const sequence = typeof body?.sequence_number === 'number' ? { sequence_number: body.sequence_number } : {};
   if (event === 'error' || body?.type === 'error' || body?.error) {
     if (protocol === 'ANTHROPIC') return `event: error\ndata: ${JSON.stringify(nativeError('/v1/messages', 502, publicError.code, publicError.message))}`;
     if (protocol === 'GEMINI') return `data: ${JSON.stringify(nativeError('/v1beta/models', 502, publicError.code, publicError.message))}`;
   }
-  if (event === 'response.failed' || body?.type === 'response.failed') {
+  if (failed) {
     const response = body?.response as Record<string, unknown> | undefined;
     return `event: response.failed\ndata: ${JSON.stringify({
       type: 'response.failed', ...sequence,

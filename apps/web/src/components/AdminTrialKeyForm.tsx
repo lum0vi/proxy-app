@@ -63,7 +63,7 @@ export function AdminTrialKeyForm({ userId, onCreated }: { userId: string; onCre
           <label className="field"><span>{ru ? 'Товар / набор моделей' : 'Product / model set'}</span><select name="productId" required defaultValue={active[0]?.id}>
             {active.map(product => <option key={product.id} value={product.id}>{product.name} · {product.providerName}</option>)}
           </select></label>
-          <label className="field"><span>{ru ? 'Лимит расхода, USDT' : 'Usage allowance, USDT'}</span><input name="credits" type="number" min="0.01" max="1000" step="0.01" defaultValue="1" required/></label>
+          <label className="field"><span>{ru ? 'Лимит расхода, USD' : 'Usage allowance, USD'}</span><input name="credits" type="number" min="0.01" max="1000" step="0.01" defaultValue="1" required/></label>
           <label className="field"><span>{ru ? 'Срок, дней' : 'Validity, days'}</span><input name="durationDays" type="number" min="1" max="365" step="1" defaultValue="7" required/></label>
           <label className="field"><span>{ru ? 'Запросов одновременно' : 'Concurrent requests'}</span><input name="concurrencyLimit" type="number" min="1" max="1000" step="1" defaultValue="1" required/></label>
         </fieldset>

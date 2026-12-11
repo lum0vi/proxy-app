@@ -85,7 +85,7 @@ export async function createCheckout(
     throw new AppError(503, 'PAYMENT_PROVIDER_UNAVAILABLE', 'NOWPayments is not configured');
   }
   if (order.currency !== 'USDT') throw new AppError(400, 'INVALID_CURRENCY', 'Crypto checkout requires USDT');
-  const referenceAmount = new Decimal(order.amount).div(config.BILLING_USDT_PER_USD).toDecimalPlaces(8);
+  const referenceAmount = new Decimal(order.amount).toDecimalPlaces(8);
 
   let response: Response;
   let payload: Record<string, unknown> | null;

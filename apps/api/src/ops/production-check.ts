@@ -49,11 +49,11 @@ async function main() {
   const [capacity] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM sellable_upstream_slots
     WHERE NOT test_only AND (free_slots IS NULL OR free_slots > 0)`;
   check((capacity?.count ?? 0) > 0, 'Verified paid provider capacity available for sale');
-  const [products] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM products WHERE active AND wholesale_credits > 0 AND currency = 'USDT'`;
-  check((products?.count ?? 0) > 0, 'Active USDT packages configured');
+  const [products] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM products WHERE active AND wholesale_credits > 0 AND currency = 'USD'`;
+  check((products?.count ?? 0) > 0, 'Active USD packages configured');
   const [keys] = await sql<{ unprofitable: number; test: number }[]>`SELECT
     count(*) FILTER (WHERE o.payment_provider NOT IN ('mock', 'admin_grant') AND COALESCE(o.metadata->>'testPayment', 'false') <> 'true'
-      AND o.credit_amount <= o.wholesale_credits * ${config.BILLING_USDT_PER_USD}::numeric)::int AS unprofitable,
+      AND o.credit_amount <= o.wholesale_credits)::int AS unprofitable,
     count(*) FILTER (WHERE o.payment_provider = 'mock' OR o.metadata->>'testPayment' = 'true')::int AS test
     FROM api_keys ak JOIN orders o ON o.id = ak.order_id WHERE ak.status = 'ACTIVE'`;
   check((keys?.unprofitable ?? 0) === 0, 'Existing paid keys have a positive gross margin at the configured conversion');

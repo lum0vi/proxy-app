@@ -1,0 +1,12 @@
+[
+    {
+      "type": "timeseries", "title": "USDT TON scan lag (seconds)", "id": 16, "gridPos": { "h": 8, "w": 12, "x": 0, "y": 44 },
+      "targets": [{ "expr": "proxiapp_ton_scan_lag_seconds and on() (proxiapp_ton_monitor_enabled == 1)", "legendFormat": "Scan lag", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries", "title": "USDT transfers awaiting review", "id": 17, "gridPos": { "h": 8, "w": 12, "x": 12, "y": 44 },
+      "targets": [{ "expr": "proxiapp_ton_payments_review", "legendFormat": "Needs review", "refId": "A" }],
+      "fieldConfig": { "defaults": { "decimals": 0 }, "overrides": [] }
+    }
+]
