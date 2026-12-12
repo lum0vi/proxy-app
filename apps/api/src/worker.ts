@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { config } from './config.js';
 import { closeDatabase, sql } from './db/index.js';
+import { assertRubAccountingReady } from './db/billing-schema.js';
 import { ceLogin, checkCeBalance, ceProvisioningErrorCode, ceProvisioningSettings, listCeGroups, provisionCeKeys, syncCeKeys } from './services/ce-provisioning.js';
 import { providerKeyRefreshRequested, recordProviderKeyFailure } from './services/provider-keys.js';
 import { ceBalanceProvider, processProviderBalanceAlerts, recordProviderBalanceFailure } from './services/provider-balances.js';
@@ -43,6 +44,7 @@ async function healthCheckUpstreams(): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  await assertRubAccountingReady();
   let ceSettings: ReturnType<typeof ceProvisioningSettings>;
   try { ceSettings = ceProvisioningSettings(); }
   catch (error) { console.error(error instanceof Error ? error.message : 'Invalid CE provisioning configuration'); }

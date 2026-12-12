@@ -70,7 +70,7 @@ export async function createTrialKey(actor: Actor, input: TrialInput) {
       INSERT INTO orders (user_id, product_id, pool_id, upstream_credential_id, payment_provider, status, currency,
         amount, credit_amount, price_markup, wholesale_credits, external_id, metadata, reserved_until,
         grant_label, grant_duration_days, grant_concurrency_limit, fulfilled_at)
-      VALUES (${actor.userId}, ${selected.id}, ${selected.poolId}, ${credential.id}, 'admin_grant', 'FULFILLED', 'USD',
+      VALUES (${actor.userId}, ${selected.id}, ${selected.poolId}, ${credential.id}, 'admin_grant', 'FULFILLED', 'RUB',
         0, ${credits}, ${config.PRICE_MARKUP}, ${wholesale.toFixed(8)}, ${input.requestId},
         ${tx.json({ freeTrial: true, issuedBy: actor.actorId })}, now(), ${input.label}, ${input.durationDays}, ${input.concurrencyLimit}, now())
       RETURNING id`;

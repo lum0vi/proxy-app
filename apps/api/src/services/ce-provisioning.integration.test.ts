@@ -104,7 +104,7 @@ integration('CE PayGo key provisioning', () => {
     `;
     poolId = pool!.id;
     await sql`INSERT INTO products (pool_id, name, slug, wholesale_credits, currency, concurrency_limit)
-      VALUES (${poolId}, 'Provisioning test', ${slug}, 25, 'USD', 2)`;
+      VALUES (${poolId}, 'Provisioning test', ${slug}, 25, 'RUB', 2)`;
     await sql`INSERT INTO model_rates (pool_id, model, input_per_million, output_per_million)
       VALUES (${poolId}, 'priced-ce-model', 1, 1)`;
   });

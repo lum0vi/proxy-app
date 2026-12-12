@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const valid = {
+  DOTENV_CONFIG_PATH: '/dev/null',
   NODE_ENV: 'production', DATABASE_URL: 'postgres://qa:qa-only@127.0.0.1/unused',
   PUBLIC_APP_URL: 'https://checkout.example', ADDITIONAL_BROWSER_ORIGINS: '',
   SESSION_SECRET: 'production-guard-synthetic-secret-32-characters', KEY_ENCRYPTION_SECRET: 'ab'.repeat(32),
@@ -11,6 +12,7 @@ const valid = {
   NOWPAYMENTS_API_URL: 'https://api.nowpayments.io/v1',
   TONCENTER_API_URL: 'https://toncenter.com/api/v3', TON_RECEIVER_ADDRESS: `0:${'11'.repeat(32)}`, TONCENTER_API_KEY: 'synthetic-key',
   ROBOKASSA_MERCHANT_LOGIN: '', ROBOKASSA_PASSWORD_1: '', ROBOKASSA_PASSWORD_2: '', ROBOKASSA_TEST_MODE: 'false',
+  PRODAMUS_PAYMENT_URL: '', PRODAMUS_SECRET_KEY: '', PRODAMUS_SYS: '', PRODAMUS_TEST_MODE: 'false',
   UPSTREAM_BASE_URL: 'https://provider.example', SALES_ENABLED: 'false',
 };
 function run(overrides: Record<string, string>) {
@@ -28,14 +30,21 @@ describe('production configuration', () => {
   it('accepts direct TON payments without a payment processor', () => {
     expect(run({ PAYMENT_METHODS: 'ton', NOWPAYMENTS_API_KEY: '', NOWPAYMENTS_IPN_SECRET: '' }).status).toBe(0);
   });
-  it('keeps crypto available while Robokassa awaits credentials', () => {
-    expect(run({ PAYMENT_METHODS: 'ton,robokassa', PAYMENT_CURRENCIES: 'USDT,RUB', SALES_ENABLED: 'true' }).status).toBe(0);
+  it('keeps crypto available while Prodamus awaits credentials', () => {
+    expect(run({ PAYMENT_METHODS: 'ton,prodamus', PAYMENT_CURRENCIES: 'USDT,RUB', SALES_ENABLED: 'true' }).status).toBe(0);
   });
   it('accepts a configured live SBP shop', () => {
-    expect(run({ PAYMENT_METHODS: 'robokassa', PAYMENT_CURRENCIES: 'RUB', ROBOKASSA_MERCHANT_LOGIN: 'shop',
-      ROBOKASSA_PASSWORD_1: 'synthetic-one', ROBOKASSA_PASSWORD_2: 'synthetic-two' }).status).toBe(0);
+    expect(run({ PAYMENT_METHODS: 'prodamus', PAYMENT_CURRENCIES: 'RUB', PRODAMUS_PAYMENT_URL: 'https://merchant.payform.ru/',
+      PRODAMUS_SECRET_KEY: 'synthetic-one', PRODAMUS_SYS: 'synthetic-merchant' }).status).toBe(0);
   });
   it.each([
+    [{ PRODAMUS_TEST_MODE: 'true' }, 'PRODAMUS_TEST_MODE must be false'],
+    [{ PAYMENT_METHODS: 'prodamus', PRODAMUS_PAYMENT_URL: 'https://demo.payform.ru/' }, 'Use your own Prodamus merchant page'],
+    [{ PRODAMUS_PAYMENT_URL: 'http://shop.payform.ru/' }, 'PRODAMUS_PAYMENT_URL must be'],
+    [{ PRODAMUS_PAYMENT_URL: 'https://shop.payform.ru.untrusted.invalid/' }, 'PRODAMUS_PAYMENT_URL must be'],
+    [{ BALANCE_MIN_RUB: '200', BALANCE_DEFAULT_RUB: '100' }, 'BALANCE_MIN_RUB <='],
+    [{ BALANCE_MAX_RUB: '100', BALANCE_DEFAULT_RUB: '200' }, 'BALANCE_MIN_RUB <='],
+    [{ BALANCE_MIN_RUB: '1.001' }, 'Invalid environment configuration'],
     [{ PAYMENT_METHODS: 'robokassa', PAYMENT_CURRENCIES: 'RUB', ROBOKASSA_MERCHANT_LOGIN: 'shop',
       ROBOKASSA_PASSWORD_1: 'synthetic-one', ROBOKASSA_PASSWORD_2: 'synthetic-two', ROBOKASSA_TEST_MODE: 'true' }, 'ROBOKASSA_TEST_MODE must be false'],
     [{ PAYMENT_METHODS: 'mock' }, 'Mock payments cannot be enabled'],

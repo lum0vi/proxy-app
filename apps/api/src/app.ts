@@ -22,7 +22,7 @@ import { webhookRoutes } from './routes/webhooks.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
-    logger: { level: config.LOG_LEVEL, redact: ['req.headers.authorization', 'req.headers.cookie', 'req.headers["x-api-key"]', 'req.headers["x-goog-api-key"]', 'body.password', 'body.apiKey'] },
+    logger: { level: config.LOG_LEVEL, redact: ['req.headers.authorization', 'req.headers.sign', 'req.headers.cookie', 'req.headers["x-api-key"]', 'req.headers["x-goog-api-key"]', 'body.password', 'body.apiKey'] },
     trustProxy: config.TRUST_PROXY,
     requestTimeout: 60_000,
     bodyLimit: 2 * 1024 * 1024,

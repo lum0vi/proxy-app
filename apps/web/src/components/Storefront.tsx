@@ -1,9 +1,12 @@
 import { ArrowRight, BarChart3, ChevronDown, Clock3, Code2, SquareTerminal, KeyRound, Terminal, Zap } from 'lucide-react';
+import { useState } from 'react';
+import { BalanceSelector } from './BalanceSelector';
+import { normalizedBalance, validBalance } from '../lib/balance';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { usePreferences } from '../lib/preferences';
-import { concurrentRequestSummary, money, type PriceRates, type Product, type StoreCatalog } from '../lib/store';
+import { concurrentRequestSummary, money, type PriceRates, type StoreCatalog } from '../lib/store';
 import { useRemote } from '../lib/useRemote';
 import { ModelCatalog, UsageEstimator } from './UsageEstimator';
 import { Capabilities } from './Capabilities';
@@ -14,33 +17,12 @@ import { ProviderBenefits } from './ProviderBenefits';
 import { PurchaseGuideLinks } from './PurchaseGuideLinks';
 
 const faq = [
-  ['Что входит в пакет?', 'Персональный API-ключ с балансом на сумму покупки. Один баланс используется для всех доступных моделей.', 'What comes with a package?', 'A personal API key with a balance equal to the purchase price. All available models use that balance.'],
+  ['Что я получаю после оплаты?', 'Персональный API-ключ с балансом на сумму покупки. Один баланс используется для всех доступных моделей.', 'What do I receive after payment?', 'A personal API key with a balance equal to the purchase price. All available models use that balance.'],
   ['Как считается расход?', 'У каждой модели свои ставки за входные токены, кэш и ответ. При включённом тарифе для длинного контекста он тоже учитывается. В кабинете видны списания по запросам.', 'How is usage calculated?', 'Each model has its own rates for input, cached input, and output. A long-context rate applies when configured. The dashboard shows charges by request.'],
   ['Что значит «запросы одновременно»?', 'Пока модель отвечает, запрос считается активным. При лимите 2 на один ключ третий запрос вернёт ошибку 429, если первые два ещё выполняются. Повторите его, когда один из них завершится.', 'What does “requests at once” mean?', 'A model request counts as active until it finishes. With a limit of two per key, a third request returns a 429 error while the first two are still running. Retry after one of them finishes.'],
   ['Что делать, если баланс закончится?', 'Откройте «Расход» в кабинете и пополните нужный ключ. После оплаты можно продолжить работу с тем же ключом и настройками.', 'What happens when my balance runs out?', 'Open Usage in your dashboard and top up your key. Once the payment is credited, you can keep using the same key and settings.'],
   ['Где посмотреть модели моего ключа?', 'Откройте «API-ключи → Подключить» в кабинете или вызовите GET /v1/models с вашим ключом.', 'Where can I see models for my key?', 'Open API Keys → Connect in your dashboard or call GET /v1/models with your key.'],
 ] as const;
-
-function PackageCard({ product, rates, loadingRates }: { product: Product; rates: PriceRates | null; loadingRates: boolean }) {
-  const { t, locale } = usePreferences();
-  const ru = locale === 'ru';
-  const highlight = product.slug === 'developer-key';
-  const available = product.inventory > 0;
-  return <article className={`store-package${highlight ? ' featured' : ''}`}>
-    <div className="package-heading"><h3>{product.name}</h3>{highlight && <span>{ru ? 'Для работы' : 'For daily work'}</span>}</div>
-    <div className="package-price">{rates ? `≈ ${money(Number(product.retailPrice) * Number(rates.usdToRub), locale, 'RUB')}` : '—'}</div>
-    <div className="price-currencies">
-      <span>{ru ? 'На баланс' : 'Key credit'} · {money(product.retailPrice, locale, product.currency)}</span>
-      {!rates && <small>{loadingRates ? (ru ? 'Загружаем цену в рублях…' : 'Loading RUB price…') : (ru ? 'Цена в рублях временно недоступна' : 'RUB price temporarily unavailable')}</small>}
-    </div>
-    <ul className="package-details">
-      <li><Clock3 size={17}/>{product.durationDays ? `${product.durationDays} ${t('days')}` : t('noExpiry')}</li>
-      <li><Zap size={17}/><span>{concurrentRequestSummary(product.concurrencyLimit, locale)}</span></li>
-    </ul>
-    {available ? <Link className={`button wide${highlight ? '' : ' ghost'}`} to={`/dashboard/buy?product=${product.id}`}>{t('buy')} <ArrowRight size={16}/></Link>
-      : <button type="button" className="button wide ghost" disabled>{ru ? 'Продажи недоступны' : 'Sales unavailable'}</button>}
-  </article>;
-}
 
 export function Storefront() {
   const { user } = useAuth();
@@ -50,10 +32,15 @@ export function Storefront() {
   const exchange = useRemote(() => api<{ rates: PriceRates | null }>('/api/price-rates'));
   const products = catalog.data?.products ?? [];
   const rates = exchange.data?.rates ?? null;
-  const available = products.some((product) => product.inventory > 0);
+  const product = products.find(item => item.id === catalog.data?.purchaseProductId);
+  const bounds = catalog.data?.balancePurchase;
+  const [chosenBalance, setChosenBalance] = useState<string>();
+  const balance = chosenBalance ?? bounds?.default ?? '';
+  const balanceValid = bounds && validBalance(balance, bounds);
+  const available = Boolean(product && product.inventory > 0);
   const copy = ru
-    ? { headline: 'API-ключи и токены', accent: 'для нейросетей', description: 'Один API-ключ для доступных моделей GPT, Claude, Gemini, Grok, DeepSeek и GPT Image. Подключите Codex, Claude Code, OpenCode или своё приложение.', choose: 'Купить API-ключ', setup: 'Как подключить', keyPrice: 'Пакеты API-ключей', packages: 'Выберите сумму. После разовой оплаты выбранная сумма USD целиком поступит на баланс ключа. Баланс общий для всех доступных моделей.', calculation: 'Сколько стоит запрос?', calcNote: 'Сравните модели на своём контексте и подберите пакет.', models: 'Модели и ставки', rates: 'Розничные цены в USD за 1 млн токенов или за изображение. Доступность обновляется автоматически.', how: 'Как использовать Ksapi?' }
-    : { headline: 'API keys and tokens', accent: 'for AI models', description: 'One API key for available GPT, Claude, Gemini, Grok, DeepSeek, and GPT Image models. Connect Codex, Claude Code, OpenCode, or your own app.', choose: 'Buy an API key', setup: 'Set up your client', keyPrice: 'API key packages', packages: 'Choose an amount. Your selected USD amount goes in full to a balance shared across all available models.', calculation: 'What does a request cost?', calcNote: 'Compare models with your own context and choose a package.', models: 'Models and rates', rates: 'Retail rates in USD per million tokens or per image. Model availability updates automatically.', how: 'How do I use Ksapi?' };
+    ? { headline: 'API-ключи и токены', accent: 'для нейросетей', description: 'Один API-ключ для доступных моделей GPT, Claude, Gemini, Grok, DeepSeek и GPT Image. Подключите Codex, Claude Code, OpenCode или своё приложение.', choose: 'Купить API-ключ', setup: 'Как подключить', keyPrice: 'API-ключ с вашим балансом', packages: 'Укажите нужную сумму в рублях. Она целиком поступит на отдельный баланс вашего ключа и будет доступна для всех его моделей.', calculation: 'Сколько стоит запрос?', calcNote: 'Сравните модели на своём контексте и оцените расход.', models: 'Модели и ставки', rates: 'Розничные цены в рублях за 1 млн токенов или за изображение. Доступность обновляется автоматически.', how: 'Как использовать Ksapi?' }
+    : { headline: 'API keys and tokens', accent: 'for AI models', description: 'One API key for available GPT, Claude, Gemini, Grok, DeepSeek, and GPT Image models. Connect Codex, Claude Code, OpenCode, or your own app.', choose: 'Buy an API key', setup: 'Set up your client', keyPrice: 'An API key with your balance', packages: 'Choose an amount in RUB. It goes in full to your key’s own balance, shared across the models available to that key.', calculation: 'What does a request cost?', calcNote: 'Compare models with your own context and estimate your spending.', models: 'Models and rates', rates: 'Retail rates in RUB per million tokens or per image. Model availability updates automatically.', how: 'How do I use Ksapi?' };
   const guides = [
     {
       icon: SquareTerminal, title: ru ? 'Для разработки' : 'For development',
@@ -114,22 +101,35 @@ export function Storefront() {
 
       <section className="store-section" id="pricing">
         <div className="store-section-heading"><div><h2>{copy.keyPrice}</h2><p>{copy.packages}</p></div><Link to="/dashboard/usage">{ru ? 'Пополнить ключ' : 'Top up key'} <ArrowRight size={15}/></Link></div>
-        {catalog.loading ? <p role="status" className="store-muted">{ru ? 'Загружаем пакеты…' : 'Loading packages…'}</p> : catalog.error
-          ? <div className="store-notice" role="status"><span>{ru ? 'Не удалось загрузить пакеты.' : 'Could not load packages.'}</span><button type="button" className="button small ghost" onClick={() => void catalog.reload()}>{ru ? 'Повторить' : 'Retry'}</button></div>
-          : products.length > 0 ? <>
-            <div className="store-packages">{products.map((product) => <PackageCard key={product.id} product={product} rates={rates} loadingRates={exchange.loading}/>)}</div>
-            <p className="store-price-note">{ru ? 'Точная цена в рублях фиксируется в счёте до оплаты. В USD учитываются баланс ключа и расход.' : 'The invoice fixes the final RUB price before payment. Key credit and usage are tracked in USD.'}</p>
-          </> : <p className="store-muted">{ru ? 'Пакеты пока не опубликованы.' : 'Packages have not been published yet.'}</p>}
+        {catalog.loading ? <p role="status" className="store-muted">{ru ? 'Загружаем условия покупки…' : 'Loading purchase options…'}</p> : catalog.error
+          ? <div className="store-notice" role="status"><span>{ru ? 'Не удалось загрузить условия покупки.' : 'Could not load purchase options.'}</span><button type="button" className="button small ghost" onClick={() => void catalog.reload()}>{ru ? 'Повторить' : 'Retry'}</button></div>
+          : product && bounds ? <div className="balance-purchase-panel">
+            <BalanceSelector value={balance} onChange={setChosenBalance} bounds={bounds}/>
+            <aside className="balance-purchase-summary">
+              <span className="checkout-kicker">{ru ? 'ВАШ API-КЛЮЧ' : 'YOUR API KEY'}</span>
+              <div className="balance-summary-price"><small>{ru ? 'К оплате' : 'Amount to pay'}</small><strong>{balanceValid ? money(normalizedBalance(balance), locale) : '—'}</strong></div>
+              <div className="summary-credit"><span>{ru ? 'На баланс ключа' : 'Key balance'}</span><b>{balanceValid ? money(normalizedBalance(balance), locale) : '—'}</b></div>
+              <ul className="package-details">
+                <li><Clock3 size={17}/>{ru ? 'Баланс без срока действия' : 'Balance with no expiry'}</li>
+                <li><Zap size={17}/>{concurrentRequestSummary(product.concurrencyLimit, locale)}</li>
+                <li><KeyRound size={17}/>{ru ? 'Можно пополнять тот же ключ' : 'Top up the same key anytime'}</li>
+              </ul>
+              {available && balanceValid ? <Link className="button wide large" to={`/dashboard/buy?amount=${normalizedBalance(balance)}`}>{copy.choose}<ArrowRight size={18}/></Link>
+                : <button className="button wide" type="button" disabled>{available ? (ru ? 'Укажите сумму' : 'Enter an amount') : (ru ? 'Продажи недоступны' : 'Sales unavailable')}</button>}
+              <p>{ru ? 'Разовая оплата. Никаких автоматических списаний.' : 'One-time payment. No automatic charges.'}</p>
+            </aside>
+          </div> : <p className="store-muted">{ru ? 'Продажи пока недоступны.' : 'Sales are currently unavailable.'}</p>}
+        <p className="store-price-note">{ru ? 'Баланс и списания — в рублях. Выбранная сумма целиком поступает на ключ. Способы оплаты показаны при оформлении.' : 'Balance and usage are in RUB. The selected amount is credited in full. Available payment methods are shown at checkout.'}</p>
       </section>
 
       <section className="store-section" id="calculator">
         <div className="store-section-heading"><div><h2>{copy.calculation}</h2><p>{copy.calcNote}</p></div></div>
-        {catalog.data && <UsageEstimator products={products} exchange={rates}/>}
+        {catalog.data && <UsageEstimator products={product ? [product] : products} exchange={rates} balanceRub={balanceValid ? normalizedBalance(balance) : undefined}/>}
       </section>
 
       <section className="store-section" id="models">
         <div className="store-section-heading centered"><div><h2>{copy.models}</h2><p>{copy.rates}</p></div><Link to="/docs#api">{ru ? 'Описание API' : 'API reference'} <ArrowRight size={15}/></Link></div>
-        {catalog.data && <ModelCatalog products={products} exchange={rates}/>}
+        {catalog.data && <ModelCatalog products={product ? [product] : products} exchange={rates}/>}
       </section>
 
       <PurchaseGuideLinks/>

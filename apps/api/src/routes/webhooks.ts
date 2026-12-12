@@ -7,6 +7,7 @@ import { paymentEvents } from '../observability/metrics.js';
 import { markOrderPaid, tryFulfillPaidOrder } from '../services/orders.js';
 import { parseStripeWebhook, verifyNowPaymentsWebhook, type PaymentProviderName } from '../services/payments.js';
 import { verifyRobokassaResult } from '../services/robokassa.js';
+import { verifyProdamusNotification } from '../services/prodamus.js';
 import { config } from '../config.js';
 
 interface PaymentOrder {
@@ -24,6 +25,8 @@ interface PaymentConfirmation {
   currency: string;
   crypto?: { paid: Decimal; currency: string };
   testPayment?: boolean;
+  merchantDomain?: string;
+  providerPaymentId?: string;
 }
 
 const uuid = z.string().uuid();
@@ -57,6 +60,8 @@ async function processEvent(
         || !providerAmount || !confirmation.amount.eq(providerAmount)) throw paymentMismatch();
       if (provider === 'robokassa' && (order.metadata.testPayment !== confirmation.testPayment
         || order.metadata.merchantLogin !== config.ROBOKASSA_MERCHANT_LOGIN)) throw paymentMismatch();
+      if (provider === 'prodamus' && (order.metadata.testPayment !== confirmation.testPayment
+        || order.metadata.merchantDomain !== confirmation.merchantDomain)) throw paymentMismatch();
       if (confirmation.crypto) {
         const expected = decimal(order.metadata.payAmount);
         if (!expected || expected.lte(0) || confirmation.crypto.paid.lt(expected)
@@ -79,6 +84,8 @@ async function processEvent(
     if (!confirmation || !order) return { processed: true, fulfill: false };
     // A delayed confirmation must not re-open an order already refunded.
     if (order.status === 'REFUNDED') return { processed: true, fulfill: false };
+    if (confirmation.providerPaymentId) await transaction`UPDATE orders SET metadata = metadata ||
+      ${transaction.json({ providerPaymentId: confirmation.providerPaymentId })} WHERE id = ${confirmation.orderId}`;
     await markOrderPaid(confirmation.orderId, transaction);
     return { processed: true, fulfill: order.status !== 'FULFILLED' };
   });
@@ -90,6 +97,11 @@ async function processEvent(
 const payableStripeEvents = new Set(['checkout.session.completed', 'checkout.session.async_payment_succeeded']);
 
 export async function webhookRoutes(app: FastifyInstance): Promise<void> {
+  app.post('/api/webhooks/prodamus', { bodyLimit: 65_536 }, async (request, reply) => {
+    const event = verifyProdamusNotification(request.body, request.headers.sign);
+    await processEvent('prodamus', `${event.paymentId}:${event.status}`, event.status, event.confirmation);
+    return reply.type('text/plain; charset=utf-8').send('success');
+  });
   app.route({
     method: ['GET', 'POST'], url: '/api/webhooks/robokassa', bodyLimit: 16_384,
     handler: async (request, reply) => {

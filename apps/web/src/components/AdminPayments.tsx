@@ -87,12 +87,12 @@ export function AdminPayments({ onChange }: { onChange: () => Promise<unknown> }
       </form></details>}
     <div className="receipt-list">{data.receipts.length === 0 ? <div className="payment-empty"><Wallet/><h3>{ru ? 'Здесь появятся переводы' : 'Transfers will appear here'}</h3><p>{ru ? 'Подтверждённые поступления и платежи, которым нужна ваша помощь.' : 'Confirmed deposits and payments that need your attention.'}</p></div>
       : data.receipts.map(receipt => <article className="receipt-card" key={receipt.id}>
-        <div className="receipt-heading"><div><strong>{money(receipt.amount, locale)}</strong><small>{receipt.userEmail ?? (ru ? 'Клиент не определён' : 'Customer not matched')}</small></div>
+        <div className="receipt-heading"><div><strong>{money(receipt.amount, locale, 'USDT')}</strong><small>{receipt.userEmail ?? (ru ? 'Клиент не определён' : 'Customer not matched')}</small></div>
           <span className={`receipt-status ${receipt.status.toLowerCase()}`}>{receipt.status === 'APPROVED' ? (ru ? 'Зачислено' : 'Credited') : receipt.status === 'REJECTED' ? (ru ? 'Отклонено' : 'Rejected') : (ru ? 'На проверке' : 'Needs review')}</span></div>
         <p>{reasonLabels[receipt.reason] ?? receipt.reason} · {new Date(receipt.transferredAt).toLocaleString(locale)}</p>
         <div className="receipt-reference"><code>{receipt.comment ?? (ru ? 'Без комментария' : 'No comment')}</code><a target="_blank" rel="noreferrer" href={`https://tonviewer.com/transaction/${receipt.transactionHash}`}>TON Explorer <ArrowUpRight size={14}/></a></div>
-        {receipt.expectedAmount && <p>{ru ? 'Сумма счёта / зачисления' : 'Invoice / credit amount'}: {money(receipt.expectedAmount, locale)}.
-          {Number(receipt.amount) > Number(receipt.expectedAmount) && <span className="warning-text"> {ru ? 'Излишек' : 'Excess'}: {money(Number(receipt.amount) - Number(receipt.expectedAmount), locale)}.
+        {receipt.expectedAmount && <p>{ru ? 'Сумма криптоплатежа' : 'Crypto payment amount'}: {money(receipt.expectedAmount, locale, 'USDT')}.
+          {Number(receipt.amount) > Number(receipt.expectedAmount) && <span className="warning-text"> {ru ? 'Излишек' : 'Excess'}: {money(Number(receipt.amount) - Number(receipt.expectedAmount), locale, 'USDT')}.
             {ru ? ' Сверьте отдельный возврат; автоматического возврата нет.' : ' Reconcile a separate refund; refunds are not automatic.'}</span>}</p>}
         {receipt.status !== 'APPROVED' && <form onSubmit={event => void reviewPayment(event, receipt)}>
           {!receipt.orderId && <label className="field"><span>{ru ? 'Заказ для зачисления' : 'Order to credit'}</span><select name="orderId"><option value="">{ru ? 'Не выбран' : 'Not selected'}</option>{data.claims.map(order => <option key={order.id} value={order.id}>{order.userEmail} · {order.amount} USDT · {order.id.slice(0, 8)}</option>)}</select></label>}

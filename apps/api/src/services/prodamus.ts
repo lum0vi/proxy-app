@@ -1,0 +1,156 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { Decimal } from 'decimal.js';
+import { z } from 'zod';
+import { config } from '../config.js';
+import { AppError } from '../lib/errors.js';
+import { prodamusConfigured } from './payment-options.js';
+import type { CheckoutOrder, CheckoutResult } from './payments.js';
+
+type Fields = Record<string, unknown>;
+const invalid = () => new AppError(400, 'INVALID_WEBHOOK_SIGNATURE', 'Invalid Prodamus notification');
+const unsafeKey = (key: string) => ['__proto__', 'constructor', 'prototype'].includes(key);
+const record = (value: unknown): value is Fields => value !== null && typeof value === 'object'
+  && [Object.prototype, null].includes(Object.getPrototypeOf(value));
+
+// Matches Prodamus Hmac.php: recursive strval + ksort + JSON_UNESCAPED_UNICODE.
+// Arrays retain their indices; booleans/null use PHP's string representation.
+function canonical(value: unknown, depth = 0): unknown {
+  if (depth > 12) throw invalid();
+  if (Array.isArray(value)) return value.map(item => canonical(item, depth + 1));
+  if (record(value)) {
+    const output: Fields = Object.create(null);
+    for (const key of Object.keys(value).sort()) {
+      if (unsafeKey(key)) throw invalid();
+      output[key] = canonical(value[key], depth + 1);
+    }
+    return output;
+  }
+  if (value === null || value === false) return '';
+  if (value === true) return '1';
+  if (typeof value !== 'string' && (typeof value !== 'number' || !Number.isFinite(value))) throw invalid();
+  return String(value);
+}
+
+export function prodamusSignature(fields: Fields, secret: string): string {
+  const json = JSON.stringify(canonical(fields)).replace(/\//g, '\\/').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  return createHmac('sha256', secret).update(json, 'utf8').digest('hex');
+}
+
+export function parseProdamusForm(input: unknown): Fields {
+  if (record(input)) return input;
+  if (typeof input !== 'string' && !Buffer.isBuffer(input)) throw invalid();
+  const result: Fields = Object.create(null);
+  const pairs = [...new URLSearchParams(String(input))];
+  if (pairs.length === 0 || pairs.length > 300) throw invalid();
+  for (const [name, value] of pairs) {
+    if (name.length > 250 || value.length > 16_384 || !/^[A-Za-z0-9_]+(?:\[[A-Za-z0-9_]+\])*$/.test(name)) throw invalid();
+    const path = name.match(/[A-Za-z0-9_]+/g)!;
+    if (path.length > 10 || path.some(unsafeKey)) throw invalid();
+    let node = result;
+    for (const part of path.slice(0, -1)) {
+      if (!Object.hasOwn(node, part)) node[part] = Object.create(null);
+      if (!record(node[part])) throw invalid();
+      node = node[part] as Fields;
+    }
+    const last = path.at(-1)!;
+    if (Object.hasOwn(node, last)) throw invalid();
+    node[last] = value;
+  }
+  const arrays = (value: unknown): unknown => {
+    if (!record(value)) return value;
+    const keys = Object.keys(value);
+    if (keys.length && keys.every((key, index) => key === String(index))) return keys.map(key => arrays(value[key]));
+    return Object.fromEntries(keys.map(key => [key, arrays(value[key])]));
+  };
+  return arrays(result) as Fields;
+}
+
+function encodeForm(fields: Fields): URLSearchParams {
+  const form = new URLSearchParams();
+  const append = (key: string, value: unknown) => {
+    if (value !== null && typeof value === 'object') {
+      for (const [nested, entry] of Object.entries(value)) append(`${key}[${nested}]`, entry);
+    } else form.append(key, String(value));
+  };
+  for (const [key, value] of Object.entries(fields)) append(key, value);
+  return form;
+}
+
+export async function createProdamusCheckout(order: CheckoutOrder): Promise<CheckoutResult> {
+  if (!prodamusConfigured()) throw new AppError(503, 'PAYMENT_PROVIDER_UNAVAILABLE', 'Prodamus is not configured');
+  const amount = new Decimal(order.amount);
+  if (order.currency !== 'RUB' || !amount.isFinite() || amount.lte(0) || amount.decimalPlaces() > 2) {
+    throw new AppError(400, 'INVALID_PAYMENT_CURRENCY', 'Prodamus requires a positive RUB amount');
+  }
+  const merchant = new URL(config.PRODAMUS_PAYMENT_URL);
+  const returnUrl = `${config.PUBLIC_APP_URL.replace(/\/$/, '')}/dashboard/orders/${order.id}`;
+  const fields: Fields = {
+    do: 'link', sys: config.PRODAMUS_SYS, order_id: order.id,
+    customer_email: order.userEmail,
+    products: [{ name: order.productName.slice(0, 200), price: amount.toFixed(2), quantity: '1', sku: order.id,
+      paymentMethod: '3', paymentObject: '4' }],
+    currency: 'rub', payment_method: 'SBP', available_payment_methods: 'SBP',
+    payments_limit: '1', installments_disabled: '1',
+    urlReturn: `${returnUrl}?payment=cancelled`, urlSuccess: returnUrl,
+    urlNotification: `${config.PUBLIC_APP_URL.replace(/\/$/, '')}/api/webhooks/prodamus`,
+    _param_ksapi_test: config.PRODAMUS_TEST_MODE ? '1' : '0',
+    ...(config.PRODAMUS_TEST_MODE && { demo_mode: '1' }),
+  };
+  fields.signature = prodamusSignature(fields, config.PRODAMUS_SECRET_KEY);
+  try {
+    const response = await fetch(merchant, { method: 'POST', body: encodeForm(fields), redirect: 'error', signal: AbortSignal.timeout(15_000) });
+    if (!response.ok || Number(response.headers.get('content-length') ?? 0) > 4096) throw new Error('Checkout failed');
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error('Missing link');
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.length;
+        if (size > 4096) throw new Error('Invalid link');
+        chunks.push(value);
+      }
+    } finally { await reader.cancel().catch(() => undefined); }
+    const link = new URL(Buffer.concat(chunks).toString('utf8').trim());
+    if (link.protocol !== 'https:' || link.username || link.password
+      || !(link.hostname === 'payform.ru' || link.hostname.endsWith('.payform.ru'))) throw new Error('Invalid link origin');
+    return { externalId: order.id, checkoutUrl: link.href, metadata: {
+      merchantDomain: merchant.hostname, testPayment: config.PRODAMUS_TEST_MODE, paymentMethod: 'SBP',
+    } };
+  } catch {
+    // Never return the provider's raw response: it can contain email/signatures.
+    throw new AppError(502, 'PAYMENT_PROVIDER_UNAVAILABLE', 'Prodamus did not return a valid payment link');
+  }
+}
+
+export function verifyProdamusNotification(body: unknown, signature: unknown) {
+  if (!prodamusConfigured()) throw new AppError(503, 'PAYMENT_PROVIDER_UNAVAILABLE', 'Prodamus is not configured');
+  if (typeof signature !== 'string' || !/^[a-f0-9]{64}$/i.test(signature)) throw invalid();
+  const payload = parseProdamusForm(body);
+  const matches = (data: Fields, key: string) => timingSafeEqual(Buffer.from(prodamusSignature(data, key), 'hex'), Buffer.from(signature, 'hex'));
+  const candidates = [payload, ...(record(payload.submit) ? [payload.submit] : [])];
+  // Only inspect the exact object covered by Sign, never unsigned envelope fields.
+  const fields = candidates.find(data => matches(data, config.PRODAMUS_SECRET_KEY)
+    || (config.NODE_ENV !== 'production' && config.PRODAMUS_TEST_MODE && matches(data, config.PRODAMUS_SECRET_KEY + 'demo')));
+  if (!fields) throw invalid();
+  const demoSignature = !matches(fields, config.PRODAMUS_SECRET_KEY);
+  const paymentId = String(fields.order_id ?? '');
+  const status = String(fields.payment_status ?? '');
+  if (!/^\d{1,35}$/.test(paymentId) || !/^[a-z_]{1,50}$/.test(status)) throw invalid();
+  if (status !== 'success') return { paymentId, status, confirmation: null };
+  const orderId = z.string().uuid().safeParse(fields.order_num);
+  const amount = String(fields.sum ?? '');
+  const test = String(fields._param_ksapi_test ?? '');
+  const demo = fields.demo_mode !== undefined && String(fields.demo_mode) !== '0';
+  if (!orderId.success || !/^\d{1,12}(?:\.\d{1,2})?$/.test(amount) || new Decimal(amount).lte(0)
+    || fields.currency !== 'rub' || fields.subscription !== undefined
+    || !['0', '1'].includes(test) || ((demo || demoSignature) && test !== '1')
+    || (test === '1' && (config.NODE_ENV === 'production' || !config.PRODAMUS_TEST_MODE))
+    || fields.domain !== new URL(config.PRODAMUS_PAYMENT_URL).hostname) throw invalid();
+  return { paymentId, status, confirmation: {
+    orderId: orderId.data, externalId: orderId.data, amount: new Decimal(amount), currency: 'rub',
+    testPayment: test === '1', merchantDomain: String(fields.domain), providerPaymentId: paymentId,
+  } };
+}

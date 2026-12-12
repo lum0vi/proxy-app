@@ -49,11 +49,11 @@ try {
     const commerce = await channel('OPENAI', null, 'load-checkout');
     await tx`
       INSERT INTO products (id, pool_id, name, slug, wholesale_credits, currency, concurrency_limit)
-      VALUES (${checkoutProduct}, ${commerce.id}, 'Synthetic checkout', 'load-checkout', 10, 'USD', 16)
+      VALUES (${checkoutProduct}, ${commerce.id}, 'Synthetic checkout', 'load-checkout', 10, 'RUB', 16)
     `;
     const [{ id: product }] = await tx`
       INSERT INTO products (pool_id, name, slug, wholesale_credits, currency, concurrency_limit)
-      VALUES (${root.id}, 'Synthetic balance', 'load-balance', 10000000, 'USD', 16) RETURNING id
+      VALUES (${root.id}, 'Synthetic balance', 'load-balance', 10000000, 'RUB', 16) RETURNING id
     `;
 
     const passwordHash = await hashPassword(password);
@@ -66,7 +66,7 @@ try {
       const byEmail = new Map(buyers.map(buyer => [buyer.email, buyer.id]));
       const orders = await tx`INSERT INTO orders ${tx(rows.map(({ index, email }) => ({
         user_id: byEmail.get(email), product_id: product, upstream_credential_id: root.credentials[index % shards].id,
-        payment_provider: 'mock', status: 'FULFILLED', currency: 'USD', amount: 10000000, credit_amount: 10000000,
+        payment_provider: 'mock', status: 'FULFILLED', currency: 'RUB', amount: 10000000, credit_amount: 10000000,
         price_markup: 1, wholesale_credits: 10000000, reserved_until: new Date(), pool_id: root.id,
         grant_label: 'Load key', grant_concurrency_limit: 16, paid_at: new Date(), fulfilled_at: new Date(),
       })))} RETURNING id, user_id`;

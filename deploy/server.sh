@@ -69,6 +69,26 @@ if (!process.argv[2] || !['postgres:', 'postgresql:'].includes(database.protocol
 }
 NODE
 
+rub_cutover=$("${compose[@]}" exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT NOT EXISTS (SELECT 1 FROM schema_migrations WHERE filename = '\''027_rub_balances_and_prodamus.sql'\'')"')
+[[ $rub_cutover == t || $rub_cutover == f ]] || fail 'Unable to determine RUB migration status.'
+if [[ $rub_cutover == t ]]; then
+  printf 'Checking RUB conversion settings before stopping application…\n'
+  "${compose[@]}" run --rm -T --no-deps --entrypoint node migrate --input-type=module - <<'NODE'
+const { config } = await import('./apps/api/dist/config.js');
+const { sql, closeDatabase } = await import('./apps/api/dist/db/index.js');
+try {
+  const [existing] = await sql`SELECT EXISTS (SELECT 1 FROM orders) AS populated`;
+  if (existing.populated && !(Number(config.BALANCE_MIGRATION_USD_RUB_RATE || config.BALANCE_MIGRATION_USDT_RUB_RATE) > 0)) {
+    throw new Error('Set BALANCE_MIGRATION_USD_RUB_RATE before migrating existing balances. See docs/PRODAMUS_RU.md.');
+  }
+} finally { await closeDatabase(); }
+NODE
+  # Old processes hold in-memory USD accounting snapshots. Drain them before
+  # converting the database; never restart the old image against RUB balances.
+  printf 'Draining API and worker for the one-time RUB currency conversion…\n'
+  "${compose[@]}" stop --timeout 930 api worker
+fi
+
 backup="$state_dir/backups/latest.dump"
 [[ ! -d $backup ]] || fail 'The latest backup path must be a file.'
 backup_partial="$backup.partial"
@@ -93,7 +113,7 @@ for old_backup in "$state_dir/backups/"*.dump "$state_dir/backups/"*.dump.partia
 done
 
 printf 'Applying migrations…\n'
-"${compose[@]}" run --rm -T --no-deps migrate
+"${compose[@]}" run --rm -T --no-deps -e BALANCE_MIGRATION_OFFLINE=true migrate
 printf 'Updating application and monitoring containers…\n'
 "${compose[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 180 \
   api worker nginx postgres-exporter nginx-exporter node-exporter prometheus grafana

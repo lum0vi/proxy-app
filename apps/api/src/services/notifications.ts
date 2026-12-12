@@ -79,8 +79,8 @@ function message(notice: NoticeRow): { subject: string; text: string } {
   if (notice.kind === 'KEY_CREATED') {
     const balance = new Decimal(notice.detail || 0).toFixed(2);
     return ru
-      ? { subject: 'Ваш ключ Ksapi готов', text: `Ключ «${notice.label}» активирован. Баланс ${balance} USD. Откройте кабинет, чтобы скопировать ключ.` }
-      : { subject: 'Your Ksapi is ready', text: `Key “${notice.label}” is active with a ${balance} USD balance. Open your dashboard to copy the key.` };
+      ? { subject: 'Ваш ключ Ksapi готов', text: `Ключ «${notice.label}» активирован. Баланс ${balance} RUB. Откройте кабинет, чтобы скопировать ключ.` }
+      : { subject: 'Your Ksapi is ready', text: `Key “${notice.label}” is active with a ${balance} RUB balance. Open your dashboard to copy the key.` };
   }
   if (notice.kind === 'KEY_EXPIRY') {
     return ru
@@ -89,8 +89,8 @@ function message(notice: NoticeRow): { subject: string; text: string } {
   }
   const remaining = new Decimal(notice.detail || 0).toFixed(4);
   return ru
-    ? { subject: 'На API-ключе мало средств', text: `На ключе «${notice.label}» осталось не более ${notice.threshold}% выделенного баланса (примерно ${remaining} USD).` }
-    : { subject: 'API key balance is running low', text: `Key “${notice.label}” has no more than ${notice.threshold}% of its balance remaining (about ${remaining} USD).` };
+    ? { subject: 'На API-ключе мало средств', text: `На ключе «${notice.label}» осталось не более ${notice.threshold}% выделенного баланса (примерно ${remaining} RUB).` }
+    : { subject: 'API key balance is running low', text: `Key “${notice.label}” has no more than ${notice.threshold}% of its balance remaining (about ${remaining} RUB).` };
 }
 
 export async function processNotifications(deliver: typeof sendMail = sendMail, smtpConfigured = Boolean(config.SMTP_HOST)): Promise<void> {

@@ -33,9 +33,23 @@ const envSchema = z.object({
   PRICE_MARKUP: z.string().regex(/^\d+(?:\.\d+)?$/).default('2.5'),
   USD_RATES_URL: z.string().url().default('https://www.cbr.ru/scripts/XML_daily.asp'),
   USD_RUB_RATE: z.string().regex(/^(?:\d+(?:\.\d{1,8})?)?$/).default(''),
+  PRICE_RATES_URL: z.string().url().default('https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=usd,rub&include_last_updated_at=true'),
+  PRICE_RATES_API_KEY: z.string().default(''),
+  USDT_RUB_RATE: z.string().regex(/^(?:\d+(?:\.\d{1,8})?)?$/).default(''),
+  BILLING_USDT_PER_USD: z.string().regex(/^\d+(?:\.\d{1,8})?$/).default('1'),
+  BILLING_RUB_PER_USD: z.string().regex(/^\d+(?:\.\d{1,8})?$/).default('100'),
+  BALANCE_MIGRATION_USD_RUB_RATE: z.string().regex(/^(?:\d+(?:\.\d{1,8})?)?$/).default(''),
+  // Compatibility with the previously documented setting, before the USD migration was merged.
+  BALANCE_MIGRATION_USDT_RUB_RATE: z.string().regex(/^(?:\d+(?:\.\d{1,8})?)?$/).default(''),
+  BALANCE_MIN_RUB: z.coerce.number().min(1).max(1_000_000).multipleOf(0.01).default(100),
+  BALANCE_MAX_RUB: z.coerce.number().min(1).max(1_000_000).multipleOf(0.01).default(100_000),
+  BALANCE_DEFAULT_RUB: z.coerce.number().min(1).max(1_000_000).multipleOf(0.01).default(1000),
+  CUSTOM_BALANCE_PRODUCT_ID: z.union([z.literal(''), z.string().uuid()]).default(''),
   USERS_PER_UPSTREAM_KEY: z.coerce.number().int().positive().default(2),
   UPSTREAM_KEY_SLOT_LIMIT: z.preprocess(value => value === '' ? undefined : value,
     z.coerce.number().int().min(0).max(1000).optional()),
+  // Accept the old setting during upgrades; customer accounting is now always RUB.
+  DEFAULT_CURRENCY: z.enum(['RUB', 'USD', 'USDT']).default('RUB').transform(() => 'RUB' as const),
   DEFAULT_UPSTREAM_NAME: z.string().default('Codex Everywhere'),
   DEFAULT_UPSTREAM_SLUG: z.string().regex(/^[a-z0-9-]+$/).default('codex-everywhere'),
   UPSTREAM_BASE_URL: z.string().url().default('https://codex-everywhere.com'),
@@ -68,7 +82,7 @@ const envSchema = z.object({
   AFFINITY_TTL_HOURS: z.coerce.number().int().positive().default(24),
   PROXY_ALLOWED_PATHS: z.string().default('/v1/models,/v1/responses,/v1/responses/compact,/v1/chat/completions,/v1/images/generations,/v1/images/edits,/v1/videos,/v1/messages,/v1/messages/count_tokens,/v1beta/models,/v1beta/generateContent,/v1beta/streamGenerateContent,/v1beta/countTokens'),
   CRYPTO_PAYMENTS_ENABLED: booleanString(),
-  PAYMENT_METHODS: z.string().default('robokassa'),
+  PAYMENT_METHODS: z.string().default('prodamus'),
   PAYMENT_CURRENCIES: z.string().default('RUB'),
   SALES_ENABLED: envBoolean.optional(),
   ALLOW_MOCK_PAYMENTS: booleanString(),
@@ -85,6 +99,10 @@ const envSchema = z.object({
   TONCENTER_API_URL: z.string().url().default('https://toncenter.com/api/v3'),
   TON_AUTO_APPROVE: booleanString(true),
   TON_INVOICE_TTL_MINUTES: z.coerce.number().int().min(10).max(1440).default(15),
+  PRODAMUS_PAYMENT_URL: z.string().trim().default(''),
+  PRODAMUS_SECRET_KEY: z.string().default(''),
+  PRODAMUS_SYS: z.string().trim().max(100).default(''),
+  PRODAMUS_TEST_MODE: booleanString(),
   ROBOKASSA_MERCHANT_LOGIN: z.string().trim().max(100).default(''),
   ROBOKASSA_PASSWORD_1: z.string().default(''),
   ROBOKASSA_PASSWORD_2: z.string().default(''),
@@ -110,21 +128,34 @@ if (!parsed.success) {
 }
 
 const paymentMethods = parsed.data.PAYMENT_METHODS.split(',')
-  .map((value) => value.trim().toLowerCase())
+  .map((value) => value.trim().toLowerCase()).map(value => value === 'robokassa' ? 'prodamus' : value)
   .filter(method => method && (parsed.data.CRYPTO_PAYMENTS_ENABLED || !['ton', 'nowpayments'].includes(method)));
 const allowedPaymentCurrencies = [...new Set(parsed.data.PAYMENT_CURRENCIES.split(',').map(value => value.trim().toUpperCase()).filter(Boolean))];
 if (!allowedPaymentCurrencies.length || allowedPaymentCurrencies.some(value => !['USD', 'USDT', 'RUB'].includes(value))) {
   throw new Error('PAYMENT_CURRENCIES contains an unsupported currency');
 }
-const paymentCurrencies = allowedPaymentCurrencies.filter(currency => paymentMethods.some(method => (method === 'mock' && currency !== 'USDT')
-  || (currency === 'RUB' && method === 'robokassa')
-  || (currency === 'USDT' && ['nowpayments', 'ton'].includes(method))));
+const paymentCurrencies = allowedPaymentCurrencies.filter(currency => currency !== 'USD' && paymentMethods.some(method => method === 'mock'
+  || (currency === 'RUB' ? ['prodamus', 'robokassa'].includes(method) : ['nowpayments', 'ton'].includes(method))));
 
-if (!/[1-9]/.test(parsed.data.PRICE_MARKUP)) throw new Error('PRICE_MARKUP must be positive');
 if (parsed.data.USD_RUB_RATE && !/[1-9]/.test(parsed.data.USD_RUB_RATE)) throw new Error('USD_RUB_RATE must be positive');
+if (!/[1-9]/.test(parsed.data.PRICE_MARKUP)) throw new Error('PRICE_MARKUP must be positive');
+if (!/[1-9]/.test(parsed.data.BILLING_USDT_PER_USD)) throw new Error('BILLING_USDT_PER_USD must be positive');
+if (!/[1-9]/.test(parsed.data.BILLING_RUB_PER_USD)) throw new Error('BILLING_RUB_PER_USD must be positive');
+if (parsed.data.BALANCE_MIN_RUB > parsed.data.BALANCE_DEFAULT_RUB || parsed.data.BALANCE_DEFAULT_RUB > parsed.data.BALANCE_MAX_RUB) {
+  throw new Error('BALANCE_MIN_RUB <= BALANCE_DEFAULT_RUB <= BALANCE_MAX_RUB is required');
+}
+if (parsed.data.PRODAMUS_PAYMENT_URL) {
+  const url = new URL(parsed.data.PRODAMUS_PAYMENT_URL);
+  const localTest = parsed.data.NODE_ENV === 'test' && ['127.0.0.1', 'localhost'].includes(url.hostname);
+  if ((!localTest && (url.protocol !== 'https:' || !/^[a-z0-9-]+\.payform\.ru$/.test(url.hostname)))
+    || url.username || url.password || url.search || url.hash || !['', '/'].includes(url.pathname)) {
+    throw new Error('PRODAMUS_PAYMENT_URL must be the HTTPS merchant page at https://shop.payform.ru/');
+  }
+}
+if (parsed.data.USDT_RUB_RATE && !/[1-9]/.test(parsed.data.USDT_RUB_RATE)) throw new Error('USDT_RUB_RATE must be positive');
 
 for (const method of paymentMethods) {
-  if (!['robokassa', 'nowpayments', 'ton', 'mock'].includes(method)) {
+  if (!['prodamus', 'robokassa', 'nowpayments', 'ton', 'mock'].includes(method)) {
     throw new Error(`Unsupported payment method: ${method}`);
   }
 }
@@ -140,6 +171,10 @@ if (parsed.data.NODE_ENV === 'production') {
   if (env.SALES_ENABLED && paymentMethods.length === 0) throw new Error('Enable a real payment method before enabling production sales');
   if (env.SALES_ENABLED && paymentCurrencies.length === 0) throw new Error('No enabled payment method supports PAYMENT_CURRENCIES');
   if (env.ALLOW_MOCK_PAYMENTS) throw new Error('ALLOW_MOCK_PAYMENTS must be false in production');
+  if (env.PRODAMUS_TEST_MODE) throw new Error('PRODAMUS_TEST_MODE must be false in production');
+  if (paymentMethods.includes('prodamus') && new URL(env.PRODAMUS_PAYMENT_URL || 'https://unconfigured.invalid').hostname === 'demo.payform.ru') {
+    throw new Error('Use your own Prodamus merchant page in production');
+  }
   if (new URL(env.DATABASE_URL).password === 'change-me-in-production') throw new Error('Replace the default PostgreSQL password before starting in production');
   if (['local-development-session-secret-32-chars', 'replace-with-at-least-32-random-characters'].includes(env.SESSION_SECRET)
     || env.KEY_ENCRYPTION_SECRET.toLowerCase() === '0123456789abcdef'.repeat(4)
@@ -154,7 +189,7 @@ if (parsed.data.NODE_ENV === 'production') {
     throw new Error('Configure TON_RECEIVER_ADDRESS and TONCENTER_API_KEY before enabling direct TON payments');
   }
   if (env.TONCENTER_API_URL !== 'https://toncenter.com/api/v3') throw new Error('Use the mainnet TON Center API in production');
-  if (paymentMethods.includes('robokassa') && env.ROBOKASSA_MERCHANT_LOGIN
+  if (env.ROBOKASSA_MERCHANT_LOGIN
     && env.ROBOKASSA_PASSWORD_1 && env.ROBOKASSA_PASSWORD_2 && env.ROBOKASSA_TEST_MODE) {
     throw new Error('ROBOKASSA_TEST_MODE must be false in production; use a separate staging environment');
   }

@@ -36,24 +36,29 @@ export interface Product {
   unpricedModels: ModelOption[];
 }
 
-// Keep dormant payment screens out of the public build. Re-enable together with CRYPTO_PAYMENTS_ENABLED on the API.
+// Crypto screens remain disabled in the current public build.
 export const cryptoPayments = false;
-export type PaymentMethod = 'robokassa' | 'nowpayments' | 'ton' | 'mock';
-export type PaymentCurrency = 'RUB' | 'USD' | 'USDT';
+export type PaymentMethod = 'prodamus' | 'nowpayments' | 'ton' | 'mock';
+export type PaymentCurrency = 'RUB' | 'USDT';
 
 export interface StoreCatalog {
+  balancePurchase: { currency: 'RUB'; min: string; max: string; default: string; step: string };
+  purchaseProductId: string | null;
   videoGenerationEnabled?: boolean;
   products: Product[];
   paymentMethods: PaymentMethod[];
   testPaymentMethods?: PaymentMethod[];
   paymentCurrencies: PaymentCurrency[];
-  currency: 'USD';
+  cryptoCurrency: string | null;
+  cryptoNetwork: string | null;
+  currency: 'RUB';
 }
 
 export interface PriceRates {
+  usdtToRub?: string;
   usdToRub: string;
   checkedAt: string;
-  source: 'cbr' | 'configured';
+  source: 'cbr' | 'coingecko' | 'configured';
 }
 
 export interface CustomerKeySummary {
@@ -64,7 +69,7 @@ export interface CustomerKeySummary {
   creditsTotal: string;
   creditsUsed: string;
   reservedCredits: string;
-  currency: 'USD';
+  currency: 'RUB';
   concurrencyLimit: number;
   expiresAt: string | null;
   testKey: boolean;
@@ -79,16 +84,17 @@ export interface CustomerKey extends CustomerKeySummary {
   modelOptions: ModelOption[];
 }
 
-export function money(value: string | number, locale: Locale, currency = 'USD', maximumFractionDigits = 2) {
-  if (currency === 'USD') return `${new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits }).format(Number(value))} USD`;
+export function money(value: string | number, locale: Locale, currency = 'RUB', maximumFractionDigits = 2) {
+  if (currency === 'USDT') return `${new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits }).format(Number(value))} USDT`;
   return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits }).format(Number(value));
 }
 
 export function paymentMethodLabel(method: string, locale: Locale) {
   if (method === 'admin_grant') return locale === 'ru' ? 'Бесплатный пробный ключ' : 'Free trial key';
-  if (method === 'robokassa') return locale === 'ru' ? 'СБП' : 'SBP';
   if (method === 'archived') return locale === 'ru' ? 'Архивный заказ' : 'Archived order';
-  if (cryptoPayments && ['nowpayments', 'ton'].includes(method)) return 'USDT · TON';
+  if (method === 'robokassa') return locale === 'ru' ? 'СБП · Robokassa' : 'SBP · Robokassa';
+  if (method === 'prodamus') return locale === 'ru' ? 'СБП · Prodamus' : 'SBP · Prodamus';
+  if (['nowpayments', 'ton'].includes(method)) return 'USDT · TON';
   return method;
 }
 

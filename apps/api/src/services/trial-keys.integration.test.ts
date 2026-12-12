@@ -54,7 +54,7 @@ integration('administrator-issued free trial keys', () => {
       VALUES (${poolId}, 'Trial QA', ${encryptSecret(suffix)}, 'synthetic-only', ${upstreamKeyFingerprint(suffix)}, 'ACTIVE', ARRAY['trial-model'], now() + interval '1 day') RETURNING id`;
     credentialId = credential!.id;
     const [product] = await sql<{ id: string }[]>`INSERT INTO products (pool_id, name, slug, wholesale_credits, currency, duration_days)
-      VALUES (${poolId}, 'Trial QA', ${`trial-${suffix}`}, 10, 'USD', NULL) RETURNING id`;
+      VALUES (${poolId}, 'Trial QA', ${`trial-${suffix}`}, 10, 'RUB', NULL) RETURNING id`;
     productId = product!.id;
     await sql`INSERT INTO model_rates (pool_id, model, input_per_million, cached_input_per_million, output_per_million)
       VALUES (${poolId}, 'trial-model', 1, 0.1, 2)`;
@@ -166,10 +166,10 @@ integration('administrator-issued free trial keys', () => {
   it('cannot be purchased through checkout or topped up and can be revoked only by an administrator', async () => {
     Object.assign(config, { salesEnabled: true });
     const forbidden = await app.inject({ method: 'POST', url: '/api/orders', headers: userHeaders,
-      payload: { ...offerAcceptance, productId, paymentProvider: 'admin_grant' } });
+      payload: { ...offerAcceptance, productId, balanceRub: '2000.00', paymentProvider: 'admin_grant' } });
     expect(forbidden.statusCode).toBe(400);
     const topUp = await app.inject({ method: 'POST', url: '/api/orders', headers: userHeaders,
-      payload: { ...offerAcceptance, productId, paymentProvider: 'mock', topUpKeyId: keyId } });
+      payload: { ...offerAcceptance, productId, balanceRub: '2000.00', paymentProvider: 'mock', topUpKeyId: keyId } });
     expect(topUp.json().error.code).toBe('KEY_TOP_UP_UNAVAILABLE');
     expect((await revoke(keyId, userId, userHeaders)).statusCode).toBe(403);
     expect((await revoke(keyId, otherId)).statusCode).toBe(404);

@@ -73,6 +73,7 @@ integration('direct USDT payments with real HTTP indexer and PostgreSQL', () => 
   }
 
   beforeAll(async () => {
+    Object.assign(config, { BILLING_RUB_PER_USD: '100' });
     indexer = Fastify();
     indexer.get('/v3/actions', async (request, reply) => {
       requestCount++;
@@ -101,7 +102,7 @@ integration('direct USDT payments with real HTTP indexer and PostgreSQL', () => 
     await sql`INSERT INTO upstream_credentials (pool_id, label, encrypted_key, key_hint, key_fingerprint, available_models, catalog_valid_until, status)
       VALUES (${poolId}, 'TON QA', ${encryptSecret(suffix)}, 'synthetic', ${upstreamKeyFingerprint(suffix)}, ARRAY['ton-model'], now() + interval '1 day', 'ACTIVE')`;
     const [product] = await sql<{ id: string }[]>`INSERT INTO products (pool_id, name, slug, wholesale_credits, currency, duration_days, concurrency_limit)
-      VALUES (${poolId}, 'TON key', ${`ton-${suffix}`}, 10, 'USD', NULL, 2) RETURNING id`;
+      VALUES (${poolId}, 'TON key', ${`ton-${suffix}`}, 10, 'RUB', NULL, 2) RETURNING id`;
     productId = product!.id;
     await sql`INSERT INTO model_rates (pool_id, model, input_per_million, cached_input_per_million, output_per_million)
       VALUES (${poolId}, 'ton-model', 1, 0.1, 2)`;
@@ -121,6 +122,7 @@ integration('direct USDT payments with real HTTP indexer and PostgreSQL', () => 
     await clearInvoices();
   });
   afterAll(async () => {
+    Object.assign(config, { BILLING_RUB_PER_USD: '1' });
     vi.unstubAllGlobals();
     Object.assign(config, { TON_AUTO_APPROVE: true });
     config.paymentCurrencies.splice(config.paymentCurrencies.indexOf('USDT'), 1);
@@ -156,7 +158,7 @@ integration('direct USDT payments with real HTTP indexer and PostgreSQL', () => 
     expect((await state(other.id)).status).toBe('PENDING');
     const keys = await sql`SELECT credits_total::text AS total FROM api_keys WHERE order_id = ${order.id}`;
     expect(keys).toHaveLength(1);
-    expect(Number(keys[0]!.total)).toBe(20);
+    expect(Number(keys[0]!.total)).toBe(2000);
   });
 
   it.each(['20.000123', '20.009'])('still verifies a previously issued invoice for %s without rounding it', async amount => {
@@ -170,7 +172,7 @@ integration('direct USDT payments with real HTTP indexer and PostgreSQL', () => 
     expect(response.statusCode).toBe(200);
     expect(await state(order.id)).toMatchObject({ status: 'FULFILLED', metadata: { payAmount: amount } });
     const [key] = await sql<{ total: string }[]>`SELECT credits_total::text AS total FROM api_keys WHERE order_id = ${order.id}`;
-    expect(Number(key!.total)).toBe(20);
+    expect(Number(key!.total)).toBe(2000);
   });
 
   it('allocates only two distinct amounts under concurrency and reuses an amount after its reservation expires', async () => {
@@ -280,12 +282,12 @@ integration('direct USDT payments with real HTTP indexer and PostgreSQL', () => 
     await Promise.all([scanTonPayments(), scanTonPayments()]); await scanTonPayments();
     expect((await state(order.id)).status).toBe('FULFILLED');
     const keys = await sql<{ id: string; creditsTotal: string }[]>`SELECT id, credits_total::text FROM api_keys WHERE order_id = ${order.id}`;
-    expect(keys).toHaveLength(1); expect(Number(keys[0]!.creditsTotal)).toBe(20);
+    expect(keys).toHaveLength(1); expect(Number(keys[0]!.creditsTotal)).toBe(2000);
     const topup = await legacyInvoice(keys[0]!.id); actions = [transfer(topup)];
     await sql`DELETE FROM ton_payment_scans WHERE address = ${receiver}`;
     await scanTonPayments(); await scanTonPayments();
     const [key] = await sql<{ total: string }[]>`SELECT credits_total::text AS total FROM api_keys WHERE id = ${keys[0]!.id}`;
-    expect(Number(key!.total)).toBe(40);
+    expect(Number(key!.total)).toBe(4000);
   });
   it.each(['fake-token', 'wrong-wallet', 'failed', 'not-final', 'encrypted', 'wrong-comment'])('does not credit %s', async scenario => {
     const order = await legacyInvoice(), action = transfer(order);
@@ -314,7 +316,7 @@ integration('direct USDT payments with real HTTP indexer and PostgreSQL', () => 
     expect((await state(order.id)).status).toBe('FULFILLED');
     expect((await review(row.id, 'approve')).json().error.code).toBe('PAYMENT_ALREADY_USED');
     const [key] = await sql<{ total: string }[]>`SELECT credits_total::text AS total FROM api_keys WHERE order_id = ${order.id}`;
-    expect(Number(key!.total)).toBe(20);
+    expect(Number(key!.total)).toBe(2000);
     const audit = await sql`SELECT id FROM audit_logs WHERE entity_id = ${row.id} AND action = 'APPROVE_PAYMENT'`;
     expect(audit).toHaveLength(1);
   });
@@ -367,6 +369,6 @@ integration('direct USDT payments with real HTTP indexer and PostgreSQL', () => 
       FROM orders WHERE status IN ('PAID', 'FULFILLED') AND payment_provider <> 'mock' AND COALESCE(metadata->>'testPayment', 'false') <> 'true'`;
     const response = await app.inject({ url: '/api/admin/stats', headers: adminHeaders });
     expect(response.statusCode).toBe(200); expect(response.json().stats.grossRevenue).toBe(real[0]!.revenue);
-    expect(response.json().economics).toMatchObject({ markup: '2', exampleCost: '10.00', exampleGrossProfit: '10.00', grossMarginPercent: '50.00' });
+    expect(response.json().economics).toMatchObject({ markup: '2', exampleCost: '1000.00', exampleGrossProfit: '1000.00', grossMarginPercent: '50.00' });
   });
 });

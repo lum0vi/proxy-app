@@ -159,7 +159,7 @@ const keyRequests = new Gauge({ name: 'proxiapp_key_request_leases', help: 'Requ
   labelNames: ['provider', 'state'] as const, registers: [metricsRegistry] });
 const busyKeys = new Gauge({ name: 'proxiapp_busy_customer_keys', help: 'Distinct customer keys with unexpired in-flight requests in each serving pool',
   labelNames: ['provider'] as const, registers: [metricsRegistry] });
-const reservedCredits = new Gauge({ name: 'proxiapp_customer_reserved_credits_usd', help: 'USD reserved by unexpired request leases in each serving pool',
+const reservedCredits = new Gauge({ name: 'proxiapp_customer_reserved_credits_rub', help: 'RUB reserved by unexpired request leases in each serving pool',
   labelNames: ['provider'] as const, registers: [metricsRegistry] });
 const tonMonitoring = new Gauge({ name: 'proxiapp_ton_monitor_enabled', help: 'Direct TON payment monitoring enabled', registers: [metricsRegistry] });
 const tonScanLag = new Gauge({ name: 'proxiapp_ton_scan_lag_seconds', help: 'Oldest TON scan watermark lag; 86400 when not started', registers: [metricsRegistry] });

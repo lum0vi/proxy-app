@@ -71,7 +71,7 @@ integration('Codex steering and request admission', () => {
     await sql`INSERT INTO model_rates (pool_id, model, input_per_million, output_per_million)
       VALUES (${poolId}, 'steering-model', 1, 2)`;
     const [product] = await sql`INSERT INTO products (pool_id, name, slug, wholesale_credits, currency, duration_days, concurrency_limit)
-      VALUES (${poolId}, 'Steering fixture', ${slug}, 10, 'USD', NULL, 1) RETURNING id`;
+      VALUES (${poolId}, 'Steering fixture', ${slug}, 10, 'RUB', NULL, 1) RETURNING id`;
     productId = String(product!.id);
     const email = `${slug}@example.test`;
     const [user] = await sql`INSERT INTO users (email, password_hash) VALUES (${email}, 'unused') RETURNING id`;

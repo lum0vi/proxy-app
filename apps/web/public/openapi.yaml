@@ -3,7 +3,7 @@ info:
   title: Ksapi API
   version: 0.1.0
   description: |
-    Store API and inference gateway for prepaid API keys. The selected package amount becomes the key's USD balance. Pay in RUB via SBP.
+    Store API and inference gateway for prepaid API keys. The buyer chooses a RUB amount which is credited in full to the key's own balance. Pay in RUB via SBP.
     OpenAI-compatible, Anthropic Messages, and Gemini requests draw from this shared balance.
     The gateway does not store prompt or response bodies and accepts stateless requests.
     Synchronous inference briefly waits for a concurrency slot (10 seconds by default).
@@ -96,7 +96,7 @@ paths:
                     description: Enabled checkout currencies; a method also needs complete provider credentials.
                   paymentMethods:
                     type: array
-                    items: { enum: [robokassa] }
+                    items: { enum: [prodamus, mock] }
   /api/auth/register/code:
     post:
       tags: [Authentication]
@@ -216,12 +216,22 @@ paths:
                     items: { enum: [RUB] }
                   paymentMethods:
                     type: array
-                    items: { enum: [robokassa] }
+                    items: { enum: [prodamus, mock] }
                   testPaymentMethods:
                     type: array
-                    items: { enum: [mock, robokassa] }
+                    items: { enum: [mock, prodamus] }
                     description: Methods currently issuing test keys; test funds cannot top up live keys.
-                  currency: { const: USD }
+                  currency: { const: RUB }
+                  purchaseProductId: { type: [string, 'null'], format: uuid, description: Internal access template for new keys. }
+                  balancePurchase:
+                    type: object
+                    required: [currency, min, max, default, step]
+                    properties:
+                      currency: { const: RUB }
+                      min: { type: string, example: '100.00' }
+                      max: { type: string, example: '100000.00' }
+                      default: { type: string, example: '1000.00' }
+                      step: { type: string, example: '0.01' }
   /api/price-rates:
     get:
       tags: [Store]
@@ -248,9 +258,10 @@ paths:
       - $ref: '#/components/parameters/UuidId'
     get:
       tags: [Store]
-      summary: Estimate the USD charge for a text or image request at the current retail rate
+      summary: Estimate the RUB charge for a text or image request at the current retail rate
       operationId: estimateProductUsage
       parameters:
+        - { name: balanceRub, in: query, description: Selected RUB balance; defaults to BALANCE_DEFAULT_RUB., schema: { type: string, pattern: '^\d{1,7}(\.\d{1,2})?$' } }
         - { name: model, in: query, required: true, schema: { type: string, maxLength: 200 } }
         - { name: inputTokens, in: query, schema: { type: integer, minimum: 0, maximum: 1100000, default: 0 } }
         - name: cachedInputTokens
@@ -271,9 +282,9 @@ paths:
                 type: object
                 required: [cost, requestsPerKey, longContextApplied, peakApplied]
                 properties:
-                  currency: { const: USD }
-                  cost: { type: string, description: Estimated USD charge per request, example: '0.00364000' }
-                  requestsPerKey: { type: [string, 'null'], description: The package price divided by cost and rounded down. Null if cost is zero., example: '5494' }
+                  currency: { const: RUB }
+                  cost: { type: string, description: Estimated RUB charge per request, example: '0.00364000' }
+                  requestsPerKey: { type: [string, 'null'], description: The selected RUB balance divided by cost and rounded down. Null if cost is zero., example: '5494' }
                   longContextApplied: { type: boolean }
                   peakApplied: { type: boolean }
         '400': { $ref: '#/components/responses/Error' }
@@ -301,7 +312,7 @@ paths:
       summary: Create a one-time checkout for a new key or an existing key top-up
       description: >-
         Omit topUpKeyId to buy a new API key. Include the ID of an owned, eligible key
-        to add the selected USD amount to its balance after payment confirmation. SBP payments are made in RUB at a locked exchange rate. Key IDs
+        to add the selected RUB amount to its balance after payment confirmation. Prodamus charges the same amount in RUB via SBP. Key IDs
         are available from GET /api/keys. The key secret and existing usage stay attached to the same key.
         Requires a separate, initially unchecked acceptance of /offer for each checkout,
         including top-ups. Registration acceptance does not replace it. The current
@@ -315,17 +326,18 @@ paths:
           application/json:
             schema:
               type: object
-              required: [productId, paymentProvider, offerAccepted, offerVersion]
+              required: [productId, balanceRub, paymentProvider, offerAccepted, offerVersion]
               properties:
                 productId: { type: string, format: uuid }
-                paymentProvider: { enum: [robokassa] }
+                balanceRub: { type: string, pattern: '^\d{1,7}(\.\d{1,2})?$', description: 'Custom RUB balance for a new key or top-up. Bounds are returned in balancePurchase. No additional markup is applied to this amount.' }
+                paymentProvider: { enum: [prodamus, mock] }
                 paymentCurrency:
                   type: string
                   enum: [RUB]
-                  description: Pay in RUB via SBP. The server locks the exchange rate when creating the invoice and credits the key in USD.
+                  description: Pay in RUB via SBP. The invoice amount equals the RUB credit. Success redirects never confirm a payment.
                 topUpKeyId: { type: string, format: uuid }
                 offerAccepted: { type: boolean, const: true, description: Explicit acceptance of the public offer for this order. }
-                offerVersion: { type: string, enum: ['2026-12-11.2'], description: Version of /offer shown before checkout. Reload and reconfirm if outdated. }
+                offerVersion: { type: string, enum: ['2026-12-12.1'], description: Version of /offer shown before checkout. Reload and reconfirm if outdated. }
       responses:
         '201':
           description: Checkout created
@@ -969,7 +981,7 @@ paths:
     get:
       tags: [Admin]
       operationId: listAdminUserKeys
-      summary: List a customer's keys, USD balances and provider assignments
+      summary: List a customer's keys, RUB balances and provider assignments
       security: [{ sessionCookie: [] }]
       parameters:
         - { in: query, name: activeOnly, schema: { type: boolean, default: true } }
@@ -1005,7 +1017,7 @@ paths:
         key and audit entry are created atomically. Requires an active product and
         a verified provider key with capacity and sufficient balance; test-only
         provider keys cannot be used. Works in production even when sales are closed.
-        The user pays zero; the key's USD allowance is spent at the product's retail
+        The user pays zero; the key's RUB allowance is spent at the product's retail
         model rates fixed at issuance, while provider usage is a cost to the service.
         Trial keys cannot be topped up. Retry with the same requestId, admin, user and
         parameters to retrieve the existing key without issuing a second grant.
@@ -1056,6 +1068,39 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+  /api/webhooks/prodamus:
+    post:
+      tags: [Store]
+      operationId: confirmProdamusPayment
+      summary: Confirm a signed Prodamus one-time payment
+      description: >-
+        HMAC-SHA256 Sign header over recursively sorted fields, string values,
+        UTF-8 JSON with escaped slashes. Form bracket notation and JSON submit
+        envelopes are supported; only signed fields are used. order_num identifies
+        the Ksapi order, order_id identifies the Prodamus payment. Success requires
+        the saved merchant domain, test marker, currency and exact invoice amount.
+        Duplicate and concurrent deliveries cannot credit the balance twice.
+      security: []
+      parameters:
+        - in: header
+          name: Sign
+          required: true
+          schema: { type: string, pattern: '^[a-fA-F0-9]{64}$' }
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { type: object, additionalProperties: true }
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        '200':
+          description: Verified delivery recorded or non-payment notification ignored.
+          content:
+            text/plain:
+              schema: { type: string, example: success }
+        '400': { description: Invalid signature, demo/live mismatch or invoice mismatch. }
+        '503': { description: Configuration or database unavailable; retry delivery. }
   /api/webhooks/robokassa:
     post:
       tags: [Store]
@@ -1454,7 +1499,7 @@ components:
         status: { type: string }
         active: { type: boolean }
         trialKey: { type: boolean, description: Free production trial issued by an administrator. }
-        currency: { const: USD }
+        currency: { const: RUB }
         creditsTotal: { type: string }
         creditsUsed: { type: string }
         reservedCredits: { type: string, description: Balance held for unfinished requests and video jobs. }
@@ -1561,9 +1606,9 @@ components:
         name: { type: string }
         slug: { type: string }
         description: { type: string }
-        usageAllowance: { type: string, description: Prepaid USD balance equal to the selected package amount. }
+        usageAllowance: { type: string, description: Reference RUB price for the internal access template. Customers choose their own credit amount using balancePurchase. }
         retailPrice: { type: string }
-        currency: { const: USD }
+        currency: { const: RUB }
         durationDays: { type: [integer, 'null'] }
         concurrencyLimit: { type: integer }
         inventory: { type: integer, minimum: 0 }
@@ -1592,7 +1637,7 @@ components:
         cachedInputPerMillion: { type: string }
         outputPerMillion: { type: string }
         perRequest: { type: string }
-        perSecond: { type: string, description: Price per completed video second in USD. }
+        perSecond: { type: string, description: Price per completed video second in RUB. }
         mediaOptions:
           type: object
           additionalProperties: { type: array, items: { type: [string, number, boolean] } }
@@ -1608,7 +1653,7 @@ components:
         requestId: { type: string, format: uuid, description: Client-generated idempotency ID; reuse for retries of the same grant. }
         productId: { type: string, format: uuid, description: Active product defining the provider pool and retail usage rates. }
         label: { type: string, minLength: 2, maxLength: 100, default: Trial key }
-        credits: { type: string, pattern: '^\d{1,4}(?:\.\d{1,2})?$', default: '1', description: 'USD allowance from 0.01 to 1000 inclusive, with at most two decimal places. This is not a payment.' }
+        credits: { type: string, pattern: '^\d{1,4}(?:\.\d{1,2})?$', default: '1', description: 'RUB allowance from 0.01 to 1000 inclusive, with at most two decimal places. This is not a payment.' }
         durationDays: { type: integer, minimum: 1, maximum: 365, default: 7 }
         concurrencyLimit: { type: integer, minimum: 1, maximum: 1000, default: 1 }
     TrialKeyGrant:
@@ -1626,7 +1671,7 @@ components:
             label: { type: string }
             keyHint: { type: string }
             status: { enum: [ACTIVE, PAUSED, EXHAUSTED, EXPIRED, REVOKED] }
-            creditsTotal: { type: string, description: Free USD usage allowance. }
+            creditsTotal: { type: string, description: Free RUB usage allowance. }
             expiresAt: { type: string, format: date-time }
             concurrencyLimit: { type: integer }
             trialKey: { const: true }
@@ -1636,11 +1681,13 @@ components:
       properties:
         id: { type: string, format: uuid }
         status: { enum: [PENDING, PAID, FULFILLED, FAILED, EXPIRED, REFUNDED] }
-        paymentProvider: { enum: [robokassa, archived, mock, stripe, yookassa, admin_grant], description: 'admin_grant is an administrator-issued free trial and is never accepted at checkout. Stripe and YooKassa are historical providers.' }
+        paymentProvider: { enum: [prodamus, robokassa, archived, mock, stripe, yookassa, admin_grant], description: 'admin_grant is an administrator-issued free trial and is never accepted at checkout. Stripe and YooKassa are historical providers.' }
         amount: { type: [string, 'null'], description: Amount charged in the payment currency; zero for admin_grant. }
         currency: { type: [string, 'null'], description: RUB for new payments. Archived payment details may be omitted. }
-        creditAmount: { type: string, description: USD credited exactly once after payment confirmation or administrative grant. }
-        usdRubRate: { type: [string, 'null'], description: RUB per USD locked when a RUB invoice is created. }
+        creditCurrency: { const: RUB }
+        legacyCreditAmount: { type: [string, 'null'], description: Original USD credit before the one-time RUB migration. }
+        creditAmount: { type: string, description: RUB credited exactly once after payment confirmation or administrative grant. }
+        usdRubRate: { type: [string, 'null'], description: Historical RUB per USD rate from before the RUB balance migration; unchanged for reconciliation. }
         exchangeRateAt: { type: [string, 'null'], format: date-time }
         metadata:
           type: object
@@ -1659,10 +1706,10 @@ components:
         label: { type: string }
         keyHint: { type: string }
         status: { enum: [ACTIVE, PAUSED, EXHAUSTED, EXPIRED, REVOKED] }
-        currency: { const: USD }
-        creditsTotal: { type: string, description: Total USD credited by the purchase and confirmed top-ups, or the free trial allowance. }
-        creditsUsed: { type: string, description: Total USD charged to the key. }
-        reservedCredits: { type: string, description: Total USD held by unexpired reservations. }
+        currency: { const: RUB }
+        creditsTotal: { type: string, description: Total RUB credited by the purchase and confirmed top-ups, or the free trial allowance. }
+        creditsUsed: { type: string, description: Total RUB charged to the key. }
+        reservedCredits: { type: string, description: Total RUB held by unexpired reservations. }
         concurrencyLimit: { type: integer }
         expiresAt: { type: [string, 'null'], format: date-time, description: Null for a key that does not expire. }
         testKey: { type: boolean, description: Payment testing key; blocked for production inference. }
@@ -1698,7 +1745,7 @@ components:
         cacheWrite1hTokens: { type: string }
         imageCount: { type: integer }
         videoSeconds: { type: integer }
-        cost: { type: string, description: USD charged from the key's allowance. }
+        cost: { type: string, description: RUB charged from the key's allowance. }
         status: { enum: [STARTED, SUCCEEDED, FAILED, CANCELLED] }
         httpStatus: { type: [integer, 'null'] }
         errorCode: { type: [string, 'null'] }

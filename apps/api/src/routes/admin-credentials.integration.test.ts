@@ -34,7 +34,7 @@ integration('admin provider credentials', () => {
     await sql`INSERT INTO upstream_credentials (id, pool_id, label, encrypted_key, key_hint, key_fingerprint, spend_limit)
       VALUES (${credentialId}, ${poolId}, 'Original key', ${encryptSecret(providerKey)}, 'masked', ${upstreamKeyFingerprint(providerKey)}, 10)`;
     await sql`INSERT INTO products (id, pool_id, name, slug, wholesale_credits, currency)
-      VALUES (${productId}, ${poolId}, 'Admin test product', ${`admin-test-${productId}`}, 1, 'USD')`;
+      VALUES (${productId}, ${poolId}, 'Admin test product', ${`admin-test-${productId}`}, 1, 'RUB')`;
     await sql`INSERT INTO orders (id, user_id, product_id, upstream_credential_id, pool_id, payment_provider, status,
       currency, amount, credit_amount, price_markup, wholesale_credits, reserved_until, grant_label, grant_concurrency_limit)
       VALUES (${orderId}, ${buyerId}, ${productId}, ${credentialId}, ${poolId}, 'mock', 'FULFILLED', 'USD', 2, 2, 2, 1, now(), 'Test key', 2)`;

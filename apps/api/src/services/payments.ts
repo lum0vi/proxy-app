@@ -5,10 +5,11 @@ import { config } from '../config.js';
 import { AppError } from '../lib/errors.js';
 import { Decimal } from 'decimal.js';
 import { createRobokassaCheckout } from './robokassa.js';
+import { createProdamusCheckout } from './prodamus.js';
 import { USDT_TON_MASTER, tonAddress } from '../lib/ton.js';
 import { Address } from '@ton/core';
 
-export type PaymentProviderName = 'stripe' | 'nowpayments' | 'robokassa' | 'mock' | 'ton';
+export type PaymentProviderName = 'stripe' | 'nowpayments' | 'robokassa' | 'prodamus' | 'mock' | 'ton';
 
 export interface CheckoutOrder {
   id: string;
@@ -36,6 +37,7 @@ export async function createCheckout(
   order: CheckoutOrder,
 ): Promise<CheckoutResult> {
   if (provider === 'robokassa') return createRobokassaCheckout(order);
+  if (provider === 'prodamus') return createProdamusCheckout(order);
   if (provider === 'ton') {
     if (!config.TON_RECEIVER_ADDRESS) throw new AppError(503, 'PAYMENT_PROVIDER_UNAVAILABLE', 'TON payments are not configured');
     if (order.currency !== 'USDT') throw new AppError(400, 'INVALID_CURRENCY', 'TON checkout requires USDT');
@@ -85,7 +87,7 @@ export async function createCheckout(
     throw new AppError(503, 'PAYMENT_PROVIDER_UNAVAILABLE', 'NOWPayments is not configured');
   }
   if (order.currency !== 'USDT') throw new AppError(400, 'INVALID_CURRENCY', 'Crypto checkout requires USDT');
-  const referenceAmount = new Decimal(order.amount).toDecimalPlaces(8);
+  const referenceAmount = new Decimal(order.amount).div(config.BILLING_USDT_PER_USD).toDecimalPlaces(8);
 
   let response: Response;
   let payload: Record<string, unknown> | null;

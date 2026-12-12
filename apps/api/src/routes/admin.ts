@@ -56,7 +56,7 @@ const productSchema = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/).max(80),
   description: z.string().max(1000).default(''),
   wholesaleCredits: z.string().regex(/^\d+(?:\.\d+)?$/),
-  currency: z.string().transform((value) => value.toUpperCase()).pipe(z.literal('USD')),
+  currency: z.string().transform((value) => value.toUpperCase()).pipe(z.literal('RUB')),
   durationDays: z.number().int().positive().nullable().optional(),
   concurrencyLimit: z.number().int().min(1).max(1000),
   active: z.boolean().default(true),
@@ -159,12 +159,12 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         (SELECT count(*)::int FROM orders WHERE status = 'PAID') AS paid_orders
     `;
     const usageRevenue = new Decimal(String(stats?.usageRevenue ?? 0));
-    const wholesaleUsd = new Decimal(String(stats?.wholesaleCost ?? 0));
+    const wholesaleRub = new Decimal(String(stats?.wholesaleCost ?? 0)).mul(config.BILLING_RUB_PER_USD);
     const markup = new Decimal(config.PRICE_MARKUP);
-    return { stats: { ...stats, usageGrossProfit: usageRevenue.sub(wholesaleUsd).toFixed(8) },
+    return { stats: { ...stats, usageGrossProfit: usageRevenue.sub(wholesaleRub).toFixed(8) },
       economics: { markup: markup.toString(), grossMarginPercent: new Decimal(1).sub(new Decimal(1).div(markup)).mul(100).toFixed(2),
-        exampleRevenue: '20', exampleCost: new Decimal(20).div(markup).toFixed(2),
-        exampleGrossProfit: new Decimal(20).sub(new Decimal(20).div(markup)).toFixed(2) } };
+        exampleRevenue: '2000', exampleCost: new Decimal(2000).div(markup).toFixed(2),
+        exampleGrossProfit: new Decimal(2000).sub(new Decimal(2000).div(markup)).toFixed(2) } };
   });
 
   app.get('/api/admin/pools', async () => {
@@ -346,7 +346,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       FROM products p JOIN upstream_pools up ON up.id = p.pool_id
       ORDER BY p.created_at
     `;
-    return { products, priceMarkup: config.PRICE_MARKUP };
+    return { products, priceMarkup: config.PRICE_MARKUP, billingRubPerUsd: config.BILLING_RUB_PER_USD };
   });
 
   app.post('/api/admin/products', async (request, reply) => {

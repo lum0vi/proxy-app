@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { sql, closeDatabase } from './index.js';
+import { config } from '../config.js';
 
 async function migrate(): Promise<void> {
   await sql`
@@ -23,6 +24,10 @@ async function migrate(): Promise<void> {
 
     const migration = await readFile(join(migrationsDir, filename), 'utf8');
     await sql.begin(async (transaction) => {
+      if (filename === '027_rub_balances_and_prodamus.sql') {
+        await transaction`SELECT set_config('ksapi.balance_migration_rate', ${config.BALANCE_MIGRATION_USD_RUB_RATE || config.BALANCE_MIGRATION_USDT_RUB_RATE}, true),
+          set_config('ksapi.balance_migration_offline', ${process.env.BALANCE_MIGRATION_OFFLINE === 'true' ? 'true' : 'false'}, true)`;
+      }
       await transaction.unsafe(migration);
       await transaction`INSERT INTO schema_migrations (filename) VALUES (${filename})`;
     });

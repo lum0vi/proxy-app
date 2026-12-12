@@ -34,7 +34,7 @@ async function seed(): Promise<void> {
       'developer-key',
       '',
       10,
-      'USD',
+      'RUB',
       NULL,
       2
     )
@@ -51,17 +51,17 @@ async function seed(): Promise<void> {
       INSERT INTO products (
         pool_id, name, slug, wholesale_credits, currency, duration_days, concurrency_limit
       ) VALUES
-        (${pool.id}, 'Starter Key', 'starter-key', 1, 'USD', NULL, 1),
-        (${pool.id}, 'Extended Key', 'extended-key', 25, 'USD', NULL, 2)
+        (${pool.id}, 'Starter Key', 'starter-key', 1, 'RUB', NULL, 1),
+        (${pool.id}, 'Extended Key', 'extended-key', 25, 'RUB', NULL, 2)
       ON CONFLICT (slug) DO NOTHING
     `;
   }
 
   await sql`
     INSERT INTO products (pool_id, name, slug, wholesale_credits, currency, duration_days, concurrency_limit)
-    VALUES (${pool.id}, 'Mini Key', 'mini-key', 0.5, 'USD', NULL, 1),
-      (${pool.id}, 'Starter Key', 'starter-key', 1, 'USD', NULL, 1),
-      (${pool.id}, 'Basic Key', 'basic-key', 2.5, 'USD', NULL, 1)
+    VALUES (${pool.id}, 'Mini Key', 'mini-key', 0.5, 'RUB', NULL, 1),
+      (${pool.id}, 'Starter Key', 'starter-key', 1, 'RUB', NULL, 1),
+      (${pool.id}, 'Basic Key', 'basic-key', 2.5, 'RUB', NULL, 1)
     ON CONFLICT (slug) DO NOTHING
   `;
 

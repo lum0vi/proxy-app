@@ -28,6 +28,7 @@ else if (args.includes('login')) {
   if (readFileSync(0,'utf8').trim() !== 'test-registry-token') process.exit(2);
 } else if (args[0] === '--config' && args.includes('pull') && env.FAIL_PULL) process.exit(1);
 else if (args.includes('exec') && args.includes('printenv')) console.log('proxiapp_test');
+else if (args.some(arg => arg.includes('SELECT NOT EXISTS'))) console.log(env.MOCK_RUB_CUTOVER || 'f');
 else if (args.includes('pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc')) {
   if (env.EXPECT_SAVED_BACKUP && readFileSync(env.EXPECT_BACKUP_PATH,'utf8') !== env.EXPECT_SAVED_BACKUP) process.exit(2);
   if (env.FAIL_BACKUP) { process.stdout.write('incomplete-dump'); process.exit(1); }
@@ -64,8 +65,11 @@ function serverFixture() {
   writeFileSync(join(app, 'package.json'), '{"type":"module"}');
   writeFileSync(join(app, 'apps/api/dist/config.js'), `export const config = {
     NODE_ENV: process.env.MOCK_NODE_ENV || 'production',
+    BALANCE_MIGRATION_USD_RUB_RATE: process.env.MOCK_MIGRATION_RATE || '',
     DATABASE_URL: process.env.MOCK_DATABASE_URL || 'postgres://fixture:fixture@postgres:5432/proxiapp_test'
   };`);
+  mkdirSync(join(app, 'apps/api/dist/db'));
+  writeFileSync(join(app, 'apps/api/dist/db/index.js'), `export const sql = async () => [{populated: true}]; export const closeDatabase = async () => {};`);
   const current = join(f.root, '.deploy', 'current'); symlinkSync(previous, current);
   return { ...f, release, previous, current, originalEnv,
     run: (flags = {}) => spawnSync('bash', [join(release, 'deploy/server.sh'), f.root, 'existing-project', 'example', 'https://api.example.test/health/ready'],
@@ -289,4 +293,34 @@ test('real Compose merge uses pinned images, existing volumes and release monito
   assert.equal(config.services['node-exporter'].volumes[0].source, '/');
   assert.equal(config.services['node-exporter'].volumes[0].read_only, true);
   assert.ok(config.services.prometheus.volumes.some(volume => volume.target === '/etc/prometheus/recording.yml'));
+});
+
+test('RUB cutover validates the conversion rate before stopping, then drains before backup and migration', () => {
+  const f = serverFixture(), result = f.run({ MOCK_RUB_CUTOVER: 't', MOCK_MIGRATION_RATE: '90' });
+  assert.equal(result.status, 0, result.stderr);
+  const commands = f.commands();
+  const stop = commands.findIndex(args => args.includes('stop'));
+  const backup = commands.findIndex(args => args.some(arg => arg.startsWith('pg_dump ')));
+  const migration = commands.findIndex(args => args.includes('run') && !args.includes('--entrypoint'));
+  const up = commands.findIndex(args => args.includes('up'));
+  assert.ok(stop >= 0 && stop < backup && backup < migration && migration < up);
+  assert.ok(commands[stop].includes('api') && commands[stop].includes('worker'));
+  assert.ok(commands[migration].includes('BALANCE_MIGRATION_OFFLINE=true'));
+});
+
+test('missing conversion rate stops deployment before draining or overwriting the backup', () => {
+  const f = serverFixture(), result = f.run({ MOCK_RUB_CUTOVER: 't' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /BALANCE_MIGRATION_USD_RUB_RATE/);
+  assert.ok(!f.commands().some(args => args.includes('stop') || args.includes('up') || args.some(arg => arg.startsWith('pg_dump '))));
+  assert.equal(readlinkSync(f.current), f.previous);
+});
+
+test('failed RUB migration never restarts old containers against converted balances', () => {
+  const f = serverFixture(), result = f.run({ MOCK_RUB_CUTOVER: 't', MOCK_MIGRATION_RATE: '90', FAIL_MIGRATION: '1' });
+  assert.notEqual(result.status, 0);
+  assert.ok(f.commands().some(args => args.includes('stop')));
+  assert.ok(!f.commands().some(args => args.includes('up') || args.includes('start')));
+  assert.equal(readlinkSync(f.current), f.previous);
+  assert.equal(readFileSync(join(f.root, '.deploy/backups/latest.dump'), 'utf8'), 'test-pg-dump');
 });

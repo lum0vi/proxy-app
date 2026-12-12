@@ -112,7 +112,7 @@ integration('native SDKs, images and durable video billing', () => {
       credentials.push(cred!.id); await refreshUpstreamCatalog(cred!.id);
     }
     const [product] = await sql<{ id: string }[]>`INSERT INTO products(pool_id, name, slug, wholesale_credits, currency, duration_days, concurrency_limit)
-      VALUES (${pools[0]!}, 'SDK test', ${rootSlug}, 50, 'USD', NULL, 4) RETURNING id`;
+      VALUES (${pools[0]!}, 'SDK test', ${rootSlug}, 50, 'RUB', NULL, 4) RETURNING id`;
     productId = product!.id;
     for (let index = 0; index < 3; index++) {
       const [user] = await sql<{ id: string }[]>`INSERT INTO users(email, name, password_hash, role)
@@ -333,17 +333,17 @@ integration('native SDKs, images and durable video billing', () => {
     } finally { await sql`UPDATE api_keys SET credits_total = ${original!.total} WHERE id = ${keyIds[0]!}`; }
   });
 
-  it('buys 1, 2 and 5 USD top-ups and their RUB equivalents without changing the existing key', async () => {
-    const rate = config.USD_RUB_RATE; Object.assign(config, { USD_RUB_RATE: '82.43' });
+  it('buys arbitrary RUB top-ups paid in RUB or USDT without changing the existing key', async () => {
+    const rate = config.USDT_RUB_RATE; Object.assign(config, { USDT_RUB_RATE: '82.43' });
     const [before] = await sql<{ total: string; hash: string }[]>`SELECT credits_total::text AS total, key_hash AS hash FROM api_keys WHERE id = ${keyIds[1]!}`;
     try {
       for (const amount of [1, 2, 5]) {
         const [product] = await sql<{ id: string }[]>`INSERT INTO products(pool_id, name, slug, wholesale_credits, currency, duration_days, concurrency_limit)
-          VALUES (${pools[0]!}, 'Small package', ${`${rootSlug}-small-${amount}`}, ${amount / 2}, 'USD', NULL, 1) RETURNING id`;
-        for (const paymentCurrency of ['USD', 'RUB'] as const) {
+          VALUES (${pools[0]!}, 'Small package', ${`${rootSlug}-small-${amount}`}, ${amount / 2}, 'RUB', NULL, 1) RETURNING id`;
+        for (const paymentCurrency of ['USDT', 'RUB'] as const) {
           const order = await createOrder({ ...offerAcceptance, productId: product!.id, userId: users[1]!, userEmail: `${rootSlug}-1@example.test`,
-            paymentProvider: 'mock', paymentCurrency, topUpKeyId: keyIds[1]! });
-          expect(Number(order.amount)).toBeCloseTo(amount * (paymentCurrency === 'RUB' ? 82.43 : 1), 2);
+            paymentProvider: 'mock', balanceRub: String(amount), paymentCurrency, topUpKeyId: keyIds[1]! });
+          expect(Number(order.amount)).toBe(paymentCurrency === 'RUB' ? amount : Math.ceil(amount / 82.43 * 100) / 100);
           expect(Number(order.creditAmount)).toBe(amount);
           await sql.begin(tx => markOrderPaid(String(order.id), tx)); await tryFulfillPaidOrder(String(order.id));
           await tryFulfillPaidOrder(String(order.id));

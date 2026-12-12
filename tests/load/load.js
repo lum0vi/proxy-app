@@ -434,7 +434,7 @@ export function checkout() {
 
 function placeOrder(provider, index) {
   const headers = { ...browser(index), 'Content-Type': 'application/json' };
-  const orderResponse = http.post(target('/api/orders'), JSON.stringify({ productId: checkoutProduct, paymentProvider: provider, offerAccepted: true, offerVersion }),
+  const orderResponse = http.post(target('/api/orders'), JSON.stringify({ productId: checkoutProduct, balanceRub: '1000.00', paymentProvider: provider, offerAccepted: true, offerVersion }),
     params('order_create', [201], headers));
   if (!control(orderResponse, 'order_create', 201)) return false;
   const order = orderResponse.json('order');

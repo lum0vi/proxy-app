@@ -12,21 +12,24 @@ import { AppError, assertFound } from '../lib/errors.js';
 import { customerKeys } from '../services/customer-keys.js';
 import { createOrder, markOrderPaid, tryFulfillPaidOrder } from '../services/orders.js';
 import { activePeakMultiplier, calculateUsageCost, moneyString, retailMultiplier, retailPrice, retailUsageCost } from '../services/pricing.js';
+import { balancePurchaseOptions, balanceRubSchema } from '../services/balance-purchase.js';
 import type { Protocol } from '../proxy/protocols.js';
-import { getPriceRates } from '../services/price-rates.js';
+import { getPriceRates, getUsdPriceRates } from '../services/price-rates.js';
 import type { AuthenticatedRequest } from '../types.js';
 import { checkoutOfferSchema } from '../legal/offer.js';
 
 const createOrderSchema = checkoutOfferSchema.extend({
   productId: z.string().uuid(),
-  paymentProvider: z.enum(['robokassa', 'nowpayments', 'ton', 'mock']),
-  paymentCurrency: z.enum(['RUB', 'USD', 'USDT']).optional(),
+  paymentProvider: z.enum(['prodamus', 'nowpayments', 'ton', 'mock']),
+  balanceRub: balanceRubSchema,
+  paymentCurrency: z.enum(['RUB', 'USDT']).optional(),
   topUpKeyId: z.string().uuid().optional(),
 });
 
 const passwordSchema = z.object({ password: z.string().min(1).max(200) });
 
 const estimateSchema = z.object({
+  balanceRub: balanceRubSchema.optional(),
   model: z.string().min(1).max(200),
   inputTokens: z.coerce.number().int().min(0).max(1_100_000).default(0),
   imageCount: z.coerce.number().int().min(1).max(10).optional(),
@@ -90,6 +93,9 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
       ORDER BY p.wholesale_credits ASC, p.slug ASC
     `;
     return {
+      balancePurchase: balancePurchaseOptions(),
+      purchaseProductId: config.CUSTOM_BALANCE_PRODUCT_ID || rows.find(product => product.slug === 'developer-key' && product.durationDays === null)?.id
+        || rows.find(product => product.durationDays === null && product.inventory > 0)?.id || rows.find(product => product.durationDays === null)?.id || null,
       videoGenerationEnabled: config.VIDEO_GENERATION_ENABLED,
       products: rows.map(({ wholesaleCredits, models, ...product }) => {
         const price = retailPrice(wholesaleCredits);
@@ -109,13 +115,16 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
         };
       }),
       paymentMethods: config.salesEnabled ? availablePaymentMethods() : [],
-      testPaymentMethods: availablePaymentMethods().filter(method => method === 'mock' || (method === 'robokassa' && config.ROBOKASSA_TEST_MODE)),
+      testPaymentMethods: availablePaymentMethods().filter(method => method === 'mock' || (method === 'prodamus' && config.PRODAMUS_TEST_MODE)
+        || (method === 'robokassa' && config.ROBOKASSA_TEST_MODE)),
       paymentCurrencies: config.salesEnabled ? config.paymentCurrencies : [],
-      currency: 'USD',
+      cryptoCurrency: config.paymentMethods.some(method => ['nowpayments', 'ton'].includes(method)) && config.salesEnabled ? 'USDT' : null,
+      cryptoNetwork: config.paymentMethods.some(method => ['nowpayments', 'ton'].includes(method)) && config.salesEnabled ? 'TON' : null,
+      currency: 'RUB',
     };
   });
 
-  app.get('/api/price-rates', async () => ({ rates: await getPriceRates() }));
+  app.get('/api/price-rates', async () => ({ rates: await (config.CRYPTO_PAYMENTS_ENABLED ? getPriceRates() : getUsdPriceRates()) }));
 
   app.get('/api/products/:id/estimate', async (request) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
@@ -145,8 +154,8 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
     }), retailMultiplier(price, terms.wholesaleCredits));
     return {
       cost: cost.toFixed(8),
-      currency: 'USD',
-      requestsPerKey: cost.gt(0) ? price.dividedToIntegerBy(cost).toFixed(0) : null,
+      currency: 'RUB',
+      requestsPerKey: cost.gt(0) ? new Decimal(usage.balanceRub ?? config.BALANCE_DEFAULT_RUB).dividedToIntegerBy(cost).toFixed(0) : null,
       longContextApplied: !imageCount && terms.longContextThreshold !== null && usage.inputTokens > terms.longContextThreshold,
       peakApplied: Number(peak) > 1,
     };
@@ -166,7 +175,7 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
     const userId = (request as AuthenticatedRequest).authUser.id;
     const orders = await sql<Record<string, unknown>[]>`
       SELECT o.id, o.status, o.payment_provider, o.amount::text, o.currency,
-        COALESCE(o.credit_amount, o.amount)::text AS credit_amount, o.usd_rub_rate::text, o.exchange_rate_at, o.checkout_url,
+        o.credit_amount::text, o.credit_currency, o.legacy_credit_amount::text, o.usdt_rub_rate::text, o.usd_rub_rate::text, o.exchange_rate_at, o.checkout_url,
         o.metadata, o.reserved_until, o.paid_at, o.fulfilled_at, o.created_at,
         o.grant_label AS product_name, o.top_up_key_id, ak.id AS api_key_id, ak.key_hint
       FROM orders o
@@ -183,7 +192,7 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
     const userId = (request as AuthenticatedRequest).authUser.id;
     const [order] = await sql<Record<string, unknown>[]>`
       SELECT o.id, o.status, o.payment_provider, o.amount::text, o.currency,
-        COALESCE(o.credit_amount, o.amount)::text AS credit_amount, o.usd_rub_rate::text, o.exchange_rate_at, o.checkout_url,
+        o.credit_amount::text, o.credit_currency, o.legacy_credit_amount::text, o.usdt_rub_rate::text, o.usd_rub_rate::text, o.exchange_rate_at, o.checkout_url,
         o.metadata, o.reserved_until, o.paid_at, o.fulfilled_at, o.created_at,
         o.grant_label AS product_name, o.top_up_key_id, ak.id AS api_key_id, ak.key_hint
       FROM orders o
@@ -270,7 +279,7 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
     `;
     const usage = rows.slice(0, limit);
     const nextCursor = rows.length > limit ? usage.at(-1)?.id ?? null : null;
-    return reply.header('cache-control', 'private, no-store').send({ usage, nextCursor, currency: 'USD' });
+    return reply.header('cache-control', 'private, no-store').send({ usage, nextCursor, currency: 'RUB' });
   });
 
   app.post('/api/keys/:id/reveal', { preHandler: requireAuth }, async (request, reply) => {
