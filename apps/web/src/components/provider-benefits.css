@@ -20,7 +20,7 @@
   --glow-color: var(--model-accent);
   --model-glow: color-mix(in srgb, var(--glow-color) var(--glow-strength), transparent);
   --glow-strength: 100%;
-  --logo-delay: 0s;
+  --benefit-float-delay: -.7s;
   padding: 22px 20px 24px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -31,19 +31,20 @@
 }
 
 .provider-benefit-openai {
+  --model-accent: #000;
   --glow-color: #76ceff;
   --glow-strength: 67%;
+  --benefit-float-delay: -2.2s;
 }
 .provider-benefit-anthropic {
   --model-accent: #cb6a4c;
   --glow-strength: 62%;
-  --logo-delay: -1.8s;
 }
 .provider-benefit-google {
   --model-accent: #4285f4;
   --glow-color: #d0a44a;
   --glow-strength: 58%;
-  --logo-delay: -3.6s;
+  --benefit-float-delay: -3.6s;
 }
 
 .provider-benefit h3 { margin: 0; font-size: 1rem; font-weight: 680; }
@@ -66,7 +67,6 @@
   color: var(--model-accent);
   background: linear-gradient(145deg, var(--bg-elevated), color-mix(in srgb, var(--model-glow) 15%, var(--bg-elevated)));
   box-shadow: 0 10px 22px color-mix(in srgb, var(--model-glow) 17%, transparent);
-  animation: provider-logo-float 5.4s ease-in-out var(--logo-delay) infinite;
 }
 
 .provider-benefit-rate {
@@ -80,6 +80,8 @@
 }
 
 .provider-benefit-rate strong {
+  position: relative;
+  justify-self: center;
   color: var(--primary-strong);
   font-size: clamp(2rem, 4.25vw, 3.5rem);
   line-height: 1.05;
@@ -87,10 +89,89 @@
   font-variant-numeric: tabular-nums;
 }
 
+.benefit-rate-figure { display: none; }
 
-@keyframes provider-logo-float {
-  0%, 100% { transform: translateY(2px); }
-  50% { transform: translateY(-6px); }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  @supports (background-clip: text) {
+    .benefit-rate-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .benefit-rate-figure {
+      --digit-width: calc(1ch - .06em);
+      --separator-width: .23em;
+      display: flex;
+      white-space: nowrap;
+    }
+
+    .benefit-rate-glyph {
+      width: var(--digit-width);
+    }
+
+    .benefit-rate-separator {
+      --float-height: 2px;
+      width: var(--separator-width);
+      text-align: center;
+    }
+
+    .benefit-rate-percent {
+      position: relative;
+      width: .84em;
+    }
+
+    .benefit-rate-percent > span {
+      position: absolute;
+      inset: 0;
+      background-color: var(--primary-strong);
+    }
+
+    .benefit-rate-percent-top {
+      --percent-delay: 0s;
+      mask-image: radial-gradient(circle at .16em .28em, transparent .061em, #000 .071em .125em, transparent .135em);
+    }
+
+    .benefit-rate-percent-slash {
+      --percent-delay: -1.25s;
+      clip-path: polygon(76% 15%, 89% 15%, 25% 77%, 12% 77%);
+    }
+
+    .benefit-rate-percent-bottom {
+      --percent-delay: -2.5s;
+      mask-image: radial-gradient(circle at .69em .68em, transparent .061em, #000 .071em .125em, transparent .135em);
+    }
+
+    [data-sweep-started] :is(.benefit-rate-glyph, .benefit-rate-percent > span) {
+      /* Offset each piece so the highlight crosses the whole value as one band. */
+      background-image: linear-gradient(105deg,
+        transparent 47%, color-mix(in srgb, var(--primary-strong) 65%, white) 50%, transparent 53%);
+      background-size: 4.5em 100%;
+      background-repeat: no-repeat;
+      animation:
+        provider-benefit-float 5.4s ease-in-out calc(var(--benefit-float-delay) + var(--glyph-delay) + var(--percent-delay, 0s)) infinite,
+        provider-benefit-sweep 4s ease-in-out infinite;
+    }
+
+    [data-sweep-started] .benefit-rate-glyph {
+      background-color: var(--primary-strong);
+      background-clip: text;
+      color: transparent;
+    }
+  }
+}
+
+@keyframes provider-benefit-sweep {
+  0% { background-position: calc(-2.8em - var(--glyph-offset)) 50%; }
+  37.5%, 100% { background-position: calc(1.7em - var(--glyph-offset)) 50%; }
+}
+
+@keyframes provider-benefit-float {
+  0%, 100% { transform: translateY(1px); }
+  50% { transform: translateY(calc(-1 * var(--float-height, 5px))); }
 }
 
 @media (max-width: 640px) {
@@ -118,8 +199,4 @@
     border-top: 0;
     border-inline-start: 1px solid var(--line);
   }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .provider-model-logo { animation: none; }
 }

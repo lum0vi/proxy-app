@@ -114,7 +114,7 @@
 .model-chat-messages { display: grid; gap: 28px; width: min(100%, var(--chat-content-width)); margin-inline: auto; padding: calc(var(--chat-toolbar-height) + 24px) var(--chat-gutter) 28px; }
 .model-chat-message { min-width: 0; font-size: 15px; line-height: 1.7; }
 .model-chat-message.user { justify-self: end; max-width: 86%; padding: 10px 15px; border: 1px solid var(--line); border-radius: 16px 16px 4px 16px; background: var(--bg-soft); }
-.model-chat-pane[data-family="chatgpt"] .model-chat-message.user { padding: 10px 18px; border: 0; border-radius: 24px; background: rgb(58 131 247 / 10%); color: #0d0d0d; }
+.model-chat-pane[data-family="chatgpt"] .model-chat-message.user { padding: 10px 18px; border: 0; border-radius: 24px; background: #e8f3fe; color: #0d0d0d; }
 [data-theme="dark"] .model-chat-pane[data-family="chatgpt"] .model-chat-message.user { background: rgb(58 131 247 / 15%); color: #f5faff; }
 .model-chat-message-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; color: var(--chat-tone); font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }
 .model-chat-text { white-space: pre-wrap; overflow-wrap: anywhere; }
