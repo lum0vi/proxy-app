@@ -7,7 +7,14 @@ import { prodamusConfigured } from './payment-options.js';
 import type { CheckoutOrder, CheckoutResult } from './payments.js';
 
 type Fields = Record<string, unknown>;
-const invalid = () => new AppError(400, 'INVALID_WEBHOOK_SIGNATURE', 'Invalid Prodamus notification');
+// Keep diagnostic codes server-side. Never expose the payload, Sign or the
+// failed check to the caller, even when authentication failed.
+export class ProdamusNotificationError extends AppError {
+  constructor(readonly reason: string) {
+    super(400, 'INVALID_WEBHOOK_SIGNATURE', 'Invalid Prodamus notification');
+  }
+}
+const invalid = (reason = 'encoding') => new ProdamusNotificationError(reason);
 const unsafeKey = (key: string) => ['__proto__', 'constructor', 'prototype'].includes(key);
 const record = (value: unknown): value is Fields => value !== null && typeof value === 'object'
   && [Object.prototype, null].includes(Object.getPrototypeOf(value));
@@ -39,8 +46,13 @@ export function prodamusSignature(fields: Fields, secret: string): string {
 export function parseProdamusForm(input: unknown): Fields {
   if (record(input)) return input;
   if (typeof input !== 'string' && !Buffer.isBuffer(input)) throw invalid();
+  const body = String(input);
+  // Some deliveries contain JSON bytes with a non-JSON Content-Type.
+  if (body.trimStart().startsWith('{')) {
+    try { return JSON.parse(body); } catch { throw invalid(); }
+  }
   const result: Fields = Object.create(null);
-  const pairs = [...new URLSearchParams(String(input))];
+  const pairs = [...new URLSearchParams(body)];
   if (pairs.length === 0 || pairs.length > 300) throw invalid();
   for (const [name, value] of pairs) {
     if (name.length > 250 || value.length > 16_384 || !/^[\w-]+(?:\[[\w-]+\])*$/.test(name)) throw invalid();
@@ -136,31 +148,40 @@ export async function createProdamusCheckout(order: CheckoutOrder): Promise<Chec
 
 export function verifyProdamusNotification(body: unknown, signature: unknown) {
   if (!prodamusConfigured()) throw new AppError(503, 'PAYMENT_PROVIDER_UNAVAILABLE', 'Prodamus is not configured');
-  if (typeof signature !== 'string' || !/^[a-f0-9]{64}$/i.test(signature)) throw invalid();
+  if (typeof signature !== 'string' || !/^[a-f0-9]{64}$/i.test(signature)) throw invalid('sign_header');
   const payload = parseProdamusForm(body);
   const matches = (data: Fields, key: string) => timingSafeEqual(Buffer.from(prodamusSignature(data, key), 'hex'), Buffer.from(signature, 'hex'));
   const candidates = [payload, ...(record(payload.submit) ? [payload.submit] : [])];
   // Only inspect the exact object covered by Sign, never unsigned envelope fields.
   const fields = candidates.find(data => matches(data, config.PRODAMUS_SECRET_KEY)
     || (config.NODE_ENV !== 'production' && config.PRODAMUS_TEST_MODE && matches(data, config.PRODAMUS_SECRET_KEY + 'demo')));
-  if (!fields) throw invalid();
+  if (!fields) throw invalid('hmac');
   const demoSignature = !matches(fields, config.PRODAMUS_SECRET_KEY);
-  const paymentId = typeof fields.order_id === 'string' || Number.isSafeInteger(fields.order_id) ? String(fields.order_id) : '';
+  const reference = typeof fields.order_id === 'string' || Number.isSafeInteger(fields.order_id) ? String(fields.order_id) : '';
+  // A receipt may group the same numeric reference as NN-NNNNN-NNNNN.
+  // Normalize only after verification, so retries share a single event ID.
+  const paymentId = /^\d{2}-\d{5}-\d{5}$/.test(reference) ? reference.replaceAll('-', '') : reference;
   const status = typeof fields.payment_status === 'string' ? fields.payment_status : '';
-  if (!/^[1-9]\d{0,34}$/.test(paymentId) || !/^[a-z_]{1,50}$/.test(status)) throw invalid();
+  if (!/^[1-9]\d{0,34}$/.test(paymentId)) throw invalid('order_id');
+  if (!/^[a-z_]{1,50}$/.test(status)) throw invalid('payment_status');
   if (status !== 'success') return { paymentId, status, confirmation: null };
   const orderId = z.string().uuid().safeParse(fields.order_num);
   const amount = typeof fields.sum === 'string' || typeof fields.sum === 'number' ? String(fields.sum) : '';
-  const marker = fields._param_ksapi_test;
+  // Custom _param_* values are optional in Prodamus notifications. Only a
+  // live, normally signed payment can omit the marker. The database must
+  // independently match the invoice's testPayment flag before crediting.
+  const marker = fields._param_ksapi_test === undefined && !config.PRODAMUS_TEST_MODE ? '0' : fields._param_ksapi_test;
   const test = typeof marker === 'string' || typeof marker === 'number' ? String(marker) : '';
   const demo = fields.demo_mode !== undefined && fields.demo_mode !== false && fields.demo_mode !== 0
     && fields.demo_mode !== '0' && fields.demo_mode !== '';
   const domain = typeof fields.domain === 'string' ? fields.domain.toLowerCase().replace(/^https:\/\//, '').replace(/\/$/, '') : '';
-  if (!orderId.success || !/^\d{1,12}(?:\.\d{1,2}0{0,6})?$/.test(amount) || new Decimal(amount).lte(0)
-    || typeof fields.currency !== 'string' || fields.currency.toLowerCase() !== 'rub' || fields.subscription !== undefined
-    || !['0', '1'].includes(test) || ((demo || demoSignature) && test !== '1')
-    || (test === '1' && (config.NODE_ENV === 'production' || !config.PRODAMUS_TEST_MODE))
-    || domain !== new URL(config.PRODAMUS_PAYMENT_URL).hostname) throw invalid();
+  if (!orderId.success) throw invalid('order_num');
+  if (!/^\d{1,12}(?:\.\d{1,2}0{0,6})?$/.test(amount) || new Decimal(amount).lte(0)) throw invalid('sum');
+  if (typeof fields.currency !== 'string' || fields.currency.toLowerCase() !== 'rub') throw invalid('currency');
+  if (fields.subscription !== undefined) throw invalid('subscription');
+  if (!['0', '1'].includes(test) || ((demo || demoSignature) && test !== '1')
+    || (test === '1' && (config.NODE_ENV === 'production' || !config.PRODAMUS_TEST_MODE))) throw invalid('mode');
+  if (domain !== new URL(config.PRODAMUS_PAYMENT_URL).hostname) throw invalid('domain');
   return { paymentId, status, confirmation: {
     orderId: orderId.data, externalId: orderId.data, amount: new Decimal(amount), currency: 'rub',
     testPayment: test === '1', merchantDomain: domain, providerPaymentId: paymentId,

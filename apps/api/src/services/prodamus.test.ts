@@ -79,6 +79,30 @@ describe('Prodamus signatures and delivery formats', () => {
   it('uses only signed submit fields, ignoring attacker-controlled JSON envelope values', () => {
     expect(verifyProdamusNotification({ order_num: 'another-order', sum: '999999', submit: payload }, signature).confirmation?.amount.toFixed(2)).toBe('1234.56');
   });
+  it('accepts a live dashboard delivery without custom fields and normalizes a formatted receipt after verification', () => {
+    Object.assign(config, { NODE_ENV: 'production', PRODAMUS_SYS: '', PRODAMUS_TEST_MODE: false });
+    const { _param_ksapi_test, ...fields } = payload;
+    for (const order_id of ['12-34567-89012', 123456789012]) {
+      const signed = { ...fields, order_id };
+      const sign = prodamusSignature(signed, config.PRODAMUS_SECRET_KEY);
+      const body = Buffer.from(JSON.stringify({ submit: signed, sum: '1', _param_ksapi_test: '1' }));
+      expect(verifyProdamusNotification(body, sign).confirmation).toMatchObject({
+        orderId: payload.order_num, testPayment: false, providerPaymentId: '123456789012',
+      });
+      expect(() => verifyProdamusNotification({ ...signed, sum: '1' }, sign)).toThrow();
+    }
+  });
+  it('does not infer live mode for demo notifications or accept an invalid marker', () => {
+    const { _param_ksapi_test, ...fields } = payload;
+    for (const change of [{ demo_mode: '1' }, { _param_ksapi_test: '' }, { _param_ksapi_test: null }, { _param_ksapi_test: '1' }]) {
+      const signed = { ...fields, ...change };
+      expect(() => verifyProdamusNotification(signed, prodamusSignature(signed, config.PRODAMUS_SECRET_KEY))).toThrow();
+    }
+    Object.assign(config, { PRODAMUS_TEST_MODE: true });
+    for (const key of [config.PRODAMUS_SECRET_KEY, config.PRODAMUS_SECRET_KEY + 'demo']) {
+      expect(() => verifyProdamusNotification(fields, prodamusSignature(fields, key))).toThrow();
+    }
+  });
   it.each(['products[0][name]=a&products[0][name]=b', '__proto__[admin]=true', 'products=one&products[0][name]=two', 'products[][]=a'])('rejects ambiguous/unsafe form: %s', form => {
     expect(() => parseProdamusForm(form)).toThrow();
   });

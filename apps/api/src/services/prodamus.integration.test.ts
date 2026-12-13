@@ -131,6 +131,20 @@ integration('custom USD balance with Prodamus over HTTP and PostgreSQL', () => {
       expect(await sql`SELECT credits_total::text FROM api_keys WHERE order_id = ${id}`).toEqual([{ creditsTotal: '12.34000000' }]);
     } finally { Object.assign(config, { PRODAMUS_SYS: sys }); }
   });
+  it('credits a signed dashboard notification without optional fields only once across delivery formats', async () => {
+    const order = (await create()).json().order;
+    const data = payload(order.id, '12-34567-89012');
+    const { _param_ksapi_test, ...signed } = data;
+    const headers = { sign: prodamusSignature(signed, config.PRODAMUS_SECRET_KEY), 'content-type': 'text/plain' };
+    const post = (body: unknown) => app.inject({ method: 'POST', url: '/api/webhooks/prodamus', headers, payload: JSON.stringify(body) });
+    expect((await post({ ...signed, sum: '1' })).statusCode).toBe(400);
+    expect((await post(signed)).body).toBe('success');
+    expect((await deliver({ ...signed, order_id: '123456789012' })).body).toBe('success');
+    expect(await sql`SELECT status FROM orders WHERE id = ${order.id}`).toEqual([{ status: 'FULFILLED' }]);
+    expect(await sql`SELECT credits_total::text FROM api_keys WHERE order_id = ${order.id}`).toEqual([{ creditsTotal: '12.34000000' }]);
+    expect(await sql`SELECT event_id FROM payment_events WHERE provider = 'prodamus' AND payload->>'orderId' = ${order.id}`)
+      .toEqual([{ eventId: '123456789012:success' }]);
+  });
   it('acknowledges a verified late payment without reopening a refunded order', async () => {
     const id = (await create()).json().order.id;
     await sql`UPDATE orders SET status = 'REFUNDED' WHERE id = ${id}`;

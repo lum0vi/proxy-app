@@ -6,7 +6,7 @@ import { AppError } from '../lib/errors.js';
 import { paymentEvents } from '../observability/metrics.js';
 import { markOrderPaid, tryFulfillPaidOrder } from '../services/orders.js';
 import { parseStripeWebhook } from '../services/payments.js';
-import { verifyProdamusNotification } from '../services/prodamus.js';
+import { ProdamusNotificationError, verifyProdamusNotification } from '../services/prodamus.js';
 
 interface PaymentOrder {
   status: string;
@@ -91,8 +91,19 @@ const payableStripeEvents = new Set(['checkout.session.completed', 'checkout.ses
 
 export async function webhookRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/webhooks/prodamus', { bodyLimit: 65_536 }, async (request, reply) => {
-    const event = verifyProdamusNotification(request.body, request.headers.sign);
-    await processEvent('prodamus', `${event.paymentId}:${event.status}`, event.status, event.confirmation);
+    try {
+      const event = verifyProdamusNotification(request.body, request.headers.sign);
+      const processed = await processEvent('prodamus', `${event.paymentId}:${event.status}`, event.status, event.confirmation);
+      request.log.info({ orderId: event.confirmation?.orderId, status: event.status, processed }, 'Prodamus notification accepted');
+    } catch (error) {
+      if (error instanceof AppError) {
+        request.log.warn({
+          reason: error instanceof ProdamusNotificationError ? error.reason : error.code,
+          format: Buffer.isBuffer(request.body) ? 'buffer' : typeof request.body,
+        }, 'Prodamus notification rejected');
+      }
+      throw error;
+    }
     return reply.type('text/plain; charset=utf-8').send('success');
   });
   app.post('/api/webhooks/stripe', { config: { rawBody: true } }, async (request) => {
