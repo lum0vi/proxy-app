@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type postgres from 'postgres';
 import { Decimal } from 'decimal.js';
 import { config } from '../config.js';
@@ -151,18 +152,25 @@ export async function createOrder(input: {
     const productName = `${key ? 'Пополнение API-ключа' : 'Доступ к API Ksapi'} · ${creditAmount.toFixed(2)} RUB`;
     const reservationMinutes = input.paymentProvider === 'ton' ? config.TON_INVOICE_TTL_MINUTES
       : ['robokassa', 'prodamus'].includes(input.paymentProvider) ? 60 : input.paymentProvider === 'nowpayments' ? 25 : 1440;
+    // Persist the merchant reference and mode before the HTTP request. A signed
+    // payment can arrive even if the response containing the short link is lost.
+    const orderId = randomUUID();
+    const metadata = input.paymentProvider === 'prodamus'
+      ? { testPayment, merchantDomain: new URL(config.PRODAMUS_PAYMENT_URL).hostname }
+      : input.paymentProvider === 'robokassa' ? { testPayment, merchantLogin: config.ROBOKASSA_MERCHANT_LOGIN } : {};
     // created_at defaults to PostgreSQL now() (transaction start). Use that same
     // clock for expiry, keeping whole-second precision without API/DB clock skew.
     const rows = await transaction<Omit<CreatedOrder, 'productName'>[]>`
       INSERT INTO orders (
-        user_id, product_id, upstream_credential_id, payment_provider, currency, external_id, metadata,
+        id, user_id, product_id, upstream_credential_id, payment_provider, currency, external_id, metadata,
         amount, price_markup, wholesale_credits, reserved_until, pool_id,
         grant_label, grant_duration_days, grant_concurrency_limit, top_up_key_id, credit_amount, usdt_rub_rate, exchange_rate_at,
         offer_version, offer_document_sha256, offer_accepted_at, offer_accepted_ip
       ) VALUES (
-        ${input.userId}, ${product.id}, ${credential.id}, ${input.paymentProvider},
-        ${currency}, CASE WHEN ${input.paymentProvider} = 'robokassa' THEN nextval('robokassa_invoice_id_seq')::text ELSE NULL END,
-        ${transaction.json(input.paymentProvider === 'robokassa' ? { testPayment, merchantLogin: config.ROBOKASSA_MERCHANT_LOGIN } : {})},
+        ${orderId}, ${input.userId}, ${product.id}, ${credential.id}, ${input.paymentProvider},
+        ${currency}, CASE WHEN ${input.paymentProvider} = 'robokassa' THEN nextval('robokassa_invoice_id_seq')::text
+          ELSE ${input.paymentProvider === 'prodamus' ? orderId : null}::text END,
+        ${transaction.json(metadata)},
         ${amount.toFixed(2)}, ${config.PRICE_MARKUP},
         ${wholesaleCredits}, date_trunc('second', now()) + ${reservationMinutes}::int * interval '1 minute', ${product.poolId},
         ${product.name}, ${product.durationDays}, ${product.concurrencyLimit}, ${key?.id ?? null},

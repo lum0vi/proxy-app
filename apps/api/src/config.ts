@@ -100,8 +100,9 @@ const envSchema = z.object({
   TON_AUTO_APPROVE: booleanString(true),
   TON_INVOICE_TTL_MINUTES: z.coerce.number().int().min(10).max(1440).default(15),
   PRODAMUS_PAYMENT_URL: z.string().trim().default(''),
-  PRODAMUS_SECRET_KEY: z.string().default(''),
-  PRODAMUS_SYS: z.string().trim().max(100).default(''),
+  PRODAMUS_FORM_URL: z.string().trim().default(''),
+  PRODAMUS_SECRET_KEY: z.string().trim().default(''),
+  PRODAMUS_SYS: z.string().trim().max(128).default(''),
   PRODAMUS_TEST_MODE: booleanString(),
   ROBOKASSA_MERCHANT_LOGIN: z.string().trim().max(100).default(''),
   ROBOKASSA_PASSWORD_1: z.string().default(''),
@@ -127,9 +128,16 @@ if (!parsed.success) {
   throw new Error(`Invalid environment configuration: ${z.prettifyError(parsed.error)}`);
 }
 
-const paymentMethods = parsed.data.PAYMENT_METHODS.split(',')
+// Both names have shipped in setup guides. Never silently choose between two shops.
+const { PRODAMUS_FORM_URL, PRODAMUS_PAYMENT_URL } = parsed.data;
+if (PRODAMUS_FORM_URL && PRODAMUS_PAYMENT_URL && new URL(PRODAMUS_FORM_URL).href !== new URL(PRODAMUS_PAYMENT_URL).href) {
+  throw new Error('PRODAMUS_FORM_URL and PRODAMUS_PAYMENT_URL must refer to the same merchant page');
+}
+parsed.data.PRODAMUS_PAYMENT_URL ||= PRODAMUS_FORM_URL;
+
+const paymentMethods = [...new Set(parsed.data.PAYMENT_METHODS.split(',')
   .map((value) => value.trim().toLowerCase()).map(value => value === 'robokassa' ? 'prodamus' : value)
-  .filter(method => method && (parsed.data.CRYPTO_PAYMENTS_ENABLED || !['ton', 'nowpayments'].includes(method)));
+  .filter(method => method && (parsed.data.CRYPTO_PAYMENTS_ENABLED || !['ton', 'nowpayments'].includes(method))))];
 const allowedPaymentCurrencies = [...new Set(parsed.data.PAYMENT_CURRENCIES.split(',').map(value => value.trim().toUpperCase()).filter(Boolean))];
 if (!allowedPaymentCurrencies.length || allowedPaymentCurrencies.some(value => !['USD', 'USDT', 'RUB'].includes(value))) {
   throw new Error('PAYMENT_CURRENCIES contains an unsupported currency');
@@ -147,7 +155,7 @@ if (parsed.data.BALANCE_MIN_RUB > parsed.data.BALANCE_DEFAULT_RUB || parsed.data
 if (parsed.data.PRODAMUS_PAYMENT_URL) {
   const url = new URL(parsed.data.PRODAMUS_PAYMENT_URL);
   const localTest = parsed.data.NODE_ENV === 'test' && ['127.0.0.1', 'localhost'].includes(url.hostname);
-  if ((!localTest && (url.protocol !== 'https:' || !/^[a-z0-9-]+\.payform\.ru$/.test(url.hostname)))
+  if ((!localTest && (url.protocol !== 'https:' || url.port || !/^[a-z0-9][a-z0-9-]*\.payform\.ru$/.test(url.hostname)))
     || url.username || url.password || url.search || url.hash || !['', '/'].includes(url.pathname)) {
     throw new Error('PRODAMUS_PAYMENT_URL must be the HTTPS merchant page at https://shop.payform.ru/');
   }
@@ -172,6 +180,8 @@ if (parsed.data.NODE_ENV === 'production') {
   if (env.SALES_ENABLED && paymentCurrencies.length === 0) throw new Error('No enabled payment method supports PAYMENT_CURRENCIES');
   if (env.ALLOW_MOCK_PAYMENTS) throw new Error('ALLOW_MOCK_PAYMENTS must be false in production');
   if (env.PRODAMUS_TEST_MODE) throw new Error('PRODAMUS_TEST_MODE must be false in production');
+  if (env.SALES_ENABLED && paymentCurrencies.length === 1 && paymentCurrencies[0] === 'RUB'
+    && !hasProdamusCredentials(env)) throw new Error('Configure Prodamus before enabling RUB-only sales');
   if (paymentMethods.includes('prodamus') && new URL(env.PRODAMUS_PAYMENT_URL || 'https://unconfigured.invalid').hostname === 'demo.payform.ru') {
     throw new Error('Use your own Prodamus merchant page in production');
   }
@@ -193,6 +203,10 @@ if (parsed.data.NODE_ENV === 'production') {
     && env.ROBOKASSA_PASSWORD_1 && env.ROBOKASSA_PASSWORD_2 && env.ROBOKASSA_TEST_MODE) {
     throw new Error('ROBOKASSA_TEST_MODE must be false in production; use a separate staging environment');
   }
+}
+
+export function hasProdamusCredentials(env: Pick<z.infer<typeof envSchema>, 'PRODAMUS_PAYMENT_URL' | 'PRODAMUS_SECRET_KEY'>) {
+  return Boolean(env.PRODAMUS_PAYMENT_URL && env.PRODAMUS_SECRET_KEY);
 }
 
 export const config = {

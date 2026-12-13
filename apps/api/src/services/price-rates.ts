@@ -19,7 +19,7 @@ const fresh = (rates: PriceRates | null, ageMs: number) => {
 };
 
 export async function getPriceRates(): Promise<PriceRates | null> {
-  if (config.USDT_RUB_RATE) return { usdtToRub: new Decimal(config.USDT_RUB_RATE).toFixed(8), checkedAt: new Date().toISOString(), source: 'configured' };
+  if (config.USDT_RUB_RATE) return { usdtToRub: new Decimal(config.USDT_RUB_RATE).toFixed(8), checkedAt: new Date(Date.now()).toISOString(), source: 'configured' };
   if (fresh(cached, 5 * 60_000)) return cached;
   if (inFlight) return inFlight;
   if (Date.now() < retryAt) return fresh(cached, 60 * 60_000);

@@ -20,6 +20,7 @@ async function main() {
     if (prodamusConfigured()) {
       check(!config.PRODAMUS_TEST_MODE && config.paymentCurrencies.includes('RUB'), 'Prodamus live SBP checkout in RUB');
       console.info('INFO Verify SBP activation, merchant domain and signed webhook delivery in the Prodamus merchant account.');
+      if (!config.PRODAMUS_SYS) console.info('INFO Configure the notification URL in Prodamus: ' + new URL('/api/webhooks/prodamus', config.PUBLIC_APP_URL).href);
     } else console.info('INFO Prodamus awaits credentials; the SBP button is disabled. Other configured methods remain available.');
   }
   if (config.paymentMethods.includes('ton')) {

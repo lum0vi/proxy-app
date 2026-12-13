@@ -20,6 +20,7 @@ export default defineConfig({
       BALANCE_MIN_RUB: '1',
       BALANCE_MAX_RUB: '100000',
       PRODAMUS_PAYMENT_URL: 'https://ksapi-test.payform.ru',
+      PRODAMUS_FORM_URL: '',
       PRODAMUS_SECRET_KEY: 'synthetic-prodamus-signing-key',
       PRODAMUS_SYS: 'ksapi-test',
       PRODAMUS_TEST_MODE: 'false',

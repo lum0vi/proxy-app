@@ -7,7 +7,7 @@ import { buildApp } from '../app.js';
 import { decryptSecret, encryptSecret, sha256, upstreamKeyFingerprint } from '../lib/crypto.js';
 import { CHECKOUT_OFFER_VERSION } from '../legal/offer.js';
 import { sessionCookieName } from '../auth/session.js';
-import { prodamusSignature } from './prodamus.js';
+import { parseProdamusForm, prodamusSignature } from './prodamus.js';
 
 const integration = process.env.RUN_INTEGRATION_TESTS === 'true' ? describe : describe.skip;
 integration('custom RUB balance with Prodamus over HTTP and PostgreSQL', () => {
@@ -37,8 +37,10 @@ integration('custom RUB balance with Prodamus over HTTP and PostgreSQL', () => {
       expect(form.get('payment_method')).toBe('SBP'); expect(form.get('currency')).toBe('rub');
       expect(form.get('products[0][price]')).toBe('1234.56');
       expect(form.get('products[0][quantity]')).toBe('1');
-      expect(form.get('urlNotification')).toBe('http://localhost:8080/api/webhooks/prodamus');
-      expect(form.get('signature')).toMatch(/^[a-f0-9]{64}$/);
+      expect(form.get('sys')).toBe(config.PRODAMUS_SYS || null);
+      expect(form.get('urlNotification')).toBe(config.PRODAMUS_SYS ? 'http://localhost:8080/api/webhooks/prodamus' : null);
+      const { signature, ...signed } = parseProdamusForm(form.toString());
+      expect(signature).toBe(prodamusSignature(signed, config.PRODAMUS_SECRET_KEY));
       return failCheckout ? reply.code(503).send('synthetic outage') : invalidLink ? 'https://untrusted.invalid/payment' : `https://payform.ru/test-${form.get('order_id')}/`;
     });
     provider.post('/v1/responses', async () => ({ id: 'resp_rub', object: 'response', model: 'rub-model', output: [],
@@ -91,11 +93,13 @@ integration('custom RUB balance with Prodamus over HTTP and PostgreSQL', () => {
   it('creates the selected RUB amount without a second markup, then credits once under duplicate delivery', async () => {
     const response = await create(); expect(response.statusCode).toBe(201);
     const order = response.json().order;
+    expect(response.body).not.toContain(config.PRODAMUS_SECRET_KEY);
     expect(order).toMatchObject({ amount: '1234.56000000', creditAmount: '1234.56000000', currency: 'RUB', creditCurrency: 'RUB', usdtRubRate: null });
     expect(calls).toBe(1);
     expect(await sql`SELECT id FROM api_keys WHERE user_id = ${userId}`).toHaveLength(0);
     const results = await Promise.all([deliver(payload(order.id, '90000001')), deliver(payload(order.id, '90000001'))]);
     expect(results.map(r => [r.statusCode, r.body])).toEqual([[200, 'success'], [200, 'success']]);
+    expect((await deliver(payload(order.id, '99999999'))).statusCode).toBe(400);
     expect(await sql`SELECT credits_total::text, currency FROM api_keys WHERE user_id = ${userId}`)
       .toEqual([{ creditsTotal: '1234.56000000', currency: 'RUB' }]);
   });
@@ -103,10 +107,37 @@ integration('custom RUB balance with Prodamus over HTTP and PostgreSQL', () => {
     const [key] = await sql`SELECT id FROM api_keys WHERE user_id = ${userId}`;
     const result = await create({ topUpKeyId: key!.id }); expect(result.statusCode).toBe(201);
     const id = result.json().order.id;
+    expect((await deliver(payload(id, '90000001'))).statusCode).toBe(400);
     await sql`UPDATE orders SET status = 'EXPIRED', reserved_until = now() - interval '1 hour' WHERE id = ${id}`;
     await Promise.all([deliver(payload(id, '90000002')), deliver(payload(id, '90000002'))]);
     expect(await sql`SELECT id, credits_total::text FROM api_keys WHERE user_id = ${userId}`)
       .toEqual([{ id: key!.id, creditsTotal: '2469.12000000' }]);
+  });
+  it('accepts signed dashboard notifications without SYS and refuses new Robokassa orders', async () => {
+    const sys = config.PRODAMUS_SYS;
+    Object.assign(config, { PRODAMUS_SYS: '' });
+    try {
+      expect((await app.inject('/api/config')).json().paymentMethods).toContain('prodamus');
+      expect((await create({ paymentProvider: 'robokassa' })).statusCode).toBe(400);
+      const response = await create();
+      expect(response.statusCode).toBe(201);
+      const id = response.json().order.id;
+      const data = payload(id, '90000005', { sum: '1234.560000', currency: 'RUB' });
+      const result = await app.inject({ method: 'POST', url: '/api/webhooks/prodamus',
+        headers: { sign: prodamusSignature(data, config.PRODAMUS_SECRET_KEY) }, payload: data });
+      expect(result.statusCode).toBe(200);
+      expect((await deliver(data)).body).toBe('success');
+      expect(await sql`SELECT credits_total::text FROM api_keys WHERE order_id = ${id}`).toEqual([{ creditsTotal: '1234.56000000' }]);
+    } finally { Object.assign(config, { PRODAMUS_SYS: sys }); }
+  });
+  it('acknowledges a verified late payment without reopening a refunded order', async () => {
+    const id = (await create()).json().order.id;
+    await sql`UPDATE orders SET status = 'REFUNDED' WHERE id = ${id}`;
+    const data = payload(id, '90000007');
+    expect((await deliver(data)).body).toBe('success');
+    expect((await deliver(data)).body).toBe('success');
+    expect(await sql`SELECT status FROM orders WHERE id = ${id}`).toEqual([{ status: 'REFUNDED' }]);
+    expect(await sql`SELECT id FROM api_keys WHERE order_id = ${id}`).toHaveLength(0);
   });
   it('rejects altered, underpaid, foreign-merchant and demo confirmations without granting access', async () => {
     const order = (await create()).json().order;
@@ -119,7 +150,7 @@ integration('custom RUB balance with Prodamus over HTTP and PostgreSQL', () => {
     expect((await sql`SELECT status FROM orders WHERE id = ${order.id}`)[0]!.status).toBe('PENDING');
   });
   it('debits RUB at the quoted margin while retaining provider cost in USD', async () => {
-    const [key] = await sql`SELECT id, encrypted_key FROM api_keys WHERE user_id = ${userId}`;
+    const [key] = await sql`SELECT id, encrypted_key FROM api_keys WHERE user_id = ${userId} AND credits_total = 2469.12`;
     const response = await app.inject({ method: 'POST', url: '/v1/responses',
       headers: { authorization: `Bearer ${decryptSecret(key!.encryptedKey)}` }, payload: { model: 'rub-model', input: 'synthetic check', max_output_tokens: 500 } });
     expect(response.statusCode).toBe(200);
@@ -149,6 +180,10 @@ integration('custom RUB balance with Prodamus over HTTP and PostgreSQL', () => {
     const [order] = await sql`SELECT id, status FROM orders WHERE user_id = ${userId} ORDER BY created_at DESC LIMIT 1`;
     expect(order!.status).toBe('FAILED');
     expect(await sql`SELECT id FROM api_keys WHERE order_id = ${order!.id}`).toHaveLength(0);
+    const late = payload(order!.id, '90000006');
+    expect((await deliver(late)).body).toBe('success');
+    expect((await deliver(late)).body).toBe('success');
+    expect(await sql`SELECT credits_total::text FROM api_keys WHERE order_id = ${order!.id}`).toEqual([{ creditsTotal: '1234.56000000' }]);
   });
   it('rejects a checkout link on an unrelated domain', async () => {
     failCheckout = false; invalidLink = true;

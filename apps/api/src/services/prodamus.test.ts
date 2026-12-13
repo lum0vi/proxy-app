@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { config } from '../config.js';
-import { parseProdamusForm, prodamusSignature, verifyProdamusNotification } from './prodamus.js';
+import { createProdamusCheckout, parseProdamusForm, prodamusSignature, verifyProdamusNotification } from './prodamus.js';
 
 // Published one-time webhook structure, with synthetic merchant/order details.
 // https://help.prodamus.ru/payform/tekhnicheskaya-dokumentaciya/webhook-ob-oplate
@@ -9,7 +9,47 @@ const payload = { date: '2026-05-15T00:00:00+03:00', order_id: '1', order_num: '
   products: [{ name: 'Доступ / API', price: '1234.56', quantity: '1', sum: '1234.56' }], payment_status: 'success', _param_ksapi_test: '0' };
 // Independently calculated from Hmac.php's canonical JSON, using Python hmac.
 const signature = '3750968bbd08d69d20394e7a0bc0a7d68ccc6c3ec1cabf4eb671d01be2024da8';
-afterEach(() => { vi.restoreAllMocks(); Object.assign(config, { NODE_ENV: 'test', PRODAMUS_TEST_MODE: false }); });
+const settings = { NODE_ENV: config.NODE_ENV, PRODAMUS_TEST_MODE: config.PRODAMUS_TEST_MODE,
+  PRODAMUS_SECRET_KEY: config.PRODAMUS_SECRET_KEY, PRODAMUS_SYS: config.PRODAMUS_SYS };
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); Object.assign(config, settings); });
+
+describe('Prodamus SBP checkout', () => {
+  const order = { id: payload.order_num, amount: '100.50000000', currency: 'RUB', productName: 'Ключ / API',
+    userEmail: 'synthetic@example.test', reservedUntil: new Date('2030-01-01T22:43:09Z') };
+  it.each(['', 'ksapi-test'])('signs the expiring invoice with SYS=%j', async sys => {
+    Object.assign(config, { PRODAMUS_SYS: sys });
+    const fetch = vi.fn().mockResolvedValue(new Response('https://payform.ru/test123/\n'));
+    vi.stubGlobal('fetch', fetch);
+    const checkout = await createProdamusCheckout(order);
+    expect(checkout.checkoutUrl).toBe('https://payform.ru/test123/');
+    const body = fetch.mock.calls[0]![1].body as URLSearchParams;
+    const fields = { do: 'link', order_id: order.id, customer_email: order.userEmail,
+      callbackType: 'json', currency: 'rub', payment_method: 'SBP', available_payment_methods: 'SBP',
+      installments_disabled: '1', payments_limit: '1', link_expired: '02.01.2030 01:43', _param_ksapi_test: '0',
+      ...(sys ? { sys, urlNotification: 'http://localhost:8080/api/webhooks/prodamus' } : {}),
+      urlSuccess: 'http://localhost:8080/dashboard/orders/' + order.id,
+      urlReturn: 'http://localhost:8080/dashboard/orders/' + order.id + '?payment=cancelled',
+      products: [{ name: order.productName, quantity: '1', price: '100.50', type: 'service',
+        sku: order.id, paymentMethod: '3', paymentObject: '4' }] };
+    expect(parseProdamusForm(body.toString())).toEqual({ ...fields, signature: prodamusSignature(fields, config.PRODAMUS_SECRET_KEY) });
+    expect(body.toString()).not.toContain(config.PRODAMUS_SECRET_KEY);
+  });
+  it.each(['error', 'http://payform.ru/x', 'https://payform.ru.evil.invalid/x', 'https://user@payform.ru/x',
+    'https://another.payform.ru/x', 'https://payform.ru/'])('rejects an invalid checkout link %s', async link => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(link)));
+    await expect(createProdamusCheckout(order)).rejects.toMatchObject({ statusCode: 502 });
+  });
+  it('does not send invalid amounts or incomplete credentials to the shop', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    for (const amount of ['0', '-1', '0.001', 'NaN', 'Infinity']) {
+      await expect(createProdamusCheckout({ ...order, amount })).rejects.toMatchObject({ statusCode: 400 });
+    }
+    Object.assign(config, { PRODAMUS_SECRET_KEY: '' });
+    await expect(createProdamusCheckout(order)).rejects.toThrow('not configured');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
 
 describe('Prodamus signatures and delivery formats', () => {
   it('matches the independent UTF-8 / nested-array signature vector', () => {

@@ -61,7 +61,10 @@ async function processEvent(
       if (provider === 'robokassa' && (order.metadata.testPayment !== confirmation.testPayment
         || order.metadata.merchantLogin !== config.ROBOKASSA_MERCHANT_LOGIN)) throw paymentMismatch();
       if (provider === 'prodamus' && (order.metadata.testPayment !== confirmation.testPayment
-        || order.metadata.merchantDomain !== confirmation.merchantDomain)) throw paymentMismatch();
+        || order.metadata.merchantDomain !== confirmation.merchantDomain
+        || (order.metadata.providerPaymentId !== undefined && order.metadata.providerPaymentId !== confirmation.providerPaymentId))) {
+        throw paymentMismatch();
+      }
       if (confirmation.crypto) {
         const expected = decimal(order.metadata.payAmount);
         if (!expected || expected.lte(0) || confirmation.crypto.paid.lt(expected)
@@ -80,7 +83,15 @@ async function processEvent(
       WHERE payment_events.status IN ('FAILED', 'RECEIVED')
       RETURNING id
     `;
-    if (claimed.length === 0) return { processed: false, fulfill: false };
+    if (claimed.length === 0) {
+      // A repeated Prodamus payment ID is valid only for the original order.
+      if (provider === 'prodamus' && confirmation && order?.metadata.providerPaymentId !== confirmation.providerPaymentId) {
+        const [original] = await transaction`SELECT id FROM payment_events
+          WHERE provider = 'prodamus' AND event_id = ${eventId} AND payload->>'orderId' = ${confirmation.orderId}`;
+        if (!original) throw paymentMismatch();
+      }
+      return { processed: false, fulfill: false };
+    }
     if (!confirmation || !order) return { processed: true, fulfill: false };
     // A delayed confirmation must not re-open an order already refunded.
     if (order.status === 'REFUNDED') return { processed: true, fulfill: false };

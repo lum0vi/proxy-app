@@ -43,8 +43,8 @@ export function parseProdamusForm(input: unknown): Fields {
   const pairs = [...new URLSearchParams(String(input))];
   if (pairs.length === 0 || pairs.length > 300) throw invalid();
   for (const [name, value] of pairs) {
-    if (name.length > 250 || value.length > 16_384 || !/^[A-Za-z0-9_]+(?:\[[A-Za-z0-9_]+\])*$/.test(name)) throw invalid();
-    const path = name.match(/[A-Za-z0-9_]+/g)!;
+    if (name.length > 250 || value.length > 16_384 || !/^[\w-]+(?:\[[\w-]+\])*$/.test(name)) throw invalid();
+    const path = name.match(/[\w-]+/g)!;
     if (path.length > 10 || path.some(unsafeKey)) throw invalid();
     let node = result;
     for (const part of path.slice(0, -1)) {
@@ -76,6 +76,10 @@ function encodeForm(fields: Fields): URLSearchParams {
   return form;
 }
 
+const moscowTime = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+});
+
 export async function createProdamusCheckout(order: CheckoutOrder): Promise<CheckoutResult> {
   if (!prodamusConfigured()) throw new AppError(503, 'PAYMENT_PROVIDER_UNAVAILABLE', 'Prodamus is not configured');
   const amount = new Decimal(order.amount);
@@ -85,14 +89,19 @@ export async function createProdamusCheckout(order: CheckoutOrder): Promise<Chec
   const merchant = new URL(config.PRODAMUS_PAYMENT_URL);
   const returnUrl = `${config.PUBLIC_APP_URL.replace(/\/$/, '')}/dashboard/orders/${order.id}`;
   const fields: Fields = {
-    do: 'link', sys: config.PRODAMUS_SYS, order_id: order.id,
+    do: 'link', order_id: order.id,
     customer_email: order.userEmail,
     products: [{ name: order.productName.slice(0, 200), price: amount.toFixed(2), quantity: '1', sku: order.id,
-      paymentMethod: '3', paymentObject: '4' }],
+      type: 'service', paymentMethod: '3', paymentObject: '4' }],
     currency: 'rub', payment_method: 'SBP', available_payment_methods: 'SBP',
     payments_limit: '1', installments_disabled: '1',
     urlReturn: `${returnUrl}?payment=cancelled`, urlSuccess: returnUrl,
-    urlNotification: `${config.PUBLIC_APP_URL.replace(/\/$/, '')}/api/webhooks/prodamus`,
+    link_expired: moscowTime.format(order.reservedUntil).replace(',', ''),
+    callbackType: 'json',
+    // Omit both fields from the form and its signature when using the dashboard URL.
+    ...(config.PRODAMUS_SYS && {
+      sys: config.PRODAMUS_SYS, urlNotification: new URL('/api/webhooks/prodamus', config.PUBLIC_APP_URL).href,
+    }),
     _param_ksapi_test: config.PRODAMUS_TEST_MODE ? '1' : '0',
     ...(config.PRODAMUS_TEST_MODE && { demo_mode: '1' }),
   };
@@ -114,8 +123,8 @@ export async function createProdamusCheckout(order: CheckoutOrder): Promise<Chec
       }
     } finally { await reader.cancel().catch(() => undefined); }
     const link = new URL(Buffer.concat(chunks).toString('utf8').trim());
-    if (link.protocol !== 'https:' || link.username || link.password
-      || !(link.hostname === 'payform.ru' || link.hostname.endsWith('.payform.ru'))) throw new Error('Invalid link origin');
+    if (link.protocol !== 'https:' || link.username || link.password || link.pathname === '/' || link.href.length > 2048
+      || !['https://payform.ru', merchant.origin].includes(link.origin)) throw new Error('Invalid link origin');
     return { externalId: order.id, checkoutUrl: link.href, metadata: {
       merchantDomain: merchant.hostname, testPayment: config.PRODAMUS_TEST_MODE, paymentMethod: 'SBP',
     } };
@@ -136,21 +145,24 @@ export function verifyProdamusNotification(body: unknown, signature: unknown) {
     || (config.NODE_ENV !== 'production' && config.PRODAMUS_TEST_MODE && matches(data, config.PRODAMUS_SECRET_KEY + 'demo')));
   if (!fields) throw invalid();
   const demoSignature = !matches(fields, config.PRODAMUS_SECRET_KEY);
-  const paymentId = String(fields.order_id ?? '');
-  const status = String(fields.payment_status ?? '');
-  if (!/^\d{1,35}$/.test(paymentId) || !/^[a-z_]{1,50}$/.test(status)) throw invalid();
+  const paymentId = typeof fields.order_id === 'string' || Number.isSafeInteger(fields.order_id) ? String(fields.order_id) : '';
+  const status = typeof fields.payment_status === 'string' ? fields.payment_status : '';
+  if (!/^[1-9]\d{0,34}$/.test(paymentId) || !/^[a-z_]{1,50}$/.test(status)) throw invalid();
   if (status !== 'success') return { paymentId, status, confirmation: null };
   const orderId = z.string().uuid().safeParse(fields.order_num);
-  const amount = String(fields.sum ?? '');
-  const test = String(fields._param_ksapi_test ?? '');
-  const demo = fields.demo_mode !== undefined && String(fields.demo_mode) !== '0';
-  if (!orderId.success || !/^\d{1,12}(?:\.\d{1,2})?$/.test(amount) || new Decimal(amount).lte(0)
-    || fields.currency !== 'rub' || fields.subscription !== undefined
+  const amount = typeof fields.sum === 'string' || typeof fields.sum === 'number' ? String(fields.sum) : '';
+  const marker = fields._param_ksapi_test;
+  const test = typeof marker === 'string' || typeof marker === 'number' ? String(marker) : '';
+  const demo = fields.demo_mode !== undefined && fields.demo_mode !== false && fields.demo_mode !== 0
+    && fields.demo_mode !== '0' && fields.demo_mode !== '';
+  const domain = typeof fields.domain === 'string' ? fields.domain.toLowerCase().replace(/^https:\/\//, '').replace(/\/$/, '') : '';
+  if (!orderId.success || !/^\d{1,12}(?:\.\d{1,2}0{0,6})?$/.test(amount) || new Decimal(amount).lte(0)
+    || typeof fields.currency !== 'string' || fields.currency.toLowerCase() !== 'rub' || fields.subscription !== undefined
     || !['0', '1'].includes(test) || ((demo || demoSignature) && test !== '1')
     || (test === '1' && (config.NODE_ENV === 'production' || !config.PRODAMUS_TEST_MODE))
-    || fields.domain !== new URL(config.PRODAMUS_PAYMENT_URL).hostname) throw invalid();
+    || domain !== new URL(config.PRODAMUS_PAYMENT_URL).hostname) throw invalid();
   return { paymentId, status, confirmation: {
     orderId: orderId.data, externalId: orderId.data, amount: new Decimal(amount), currency: 'rub',
-    testPayment: test === '1', merchantDomain: String(fields.domain), providerPaymentId: paymentId,
+    testPayment: test === '1', merchantDomain: domain, providerPaymentId: paymentId,
   } };
 }

@@ -1079,7 +1079,9 @@ paths:
         envelopes are supported; only signed fields are used. order_num identifies
         the Ksapi order, order_id identifies the Prodamus payment. Success requires
         the saved merchant domain, test marker, currency and exact invoice amount.
+        Set the notification URL in the merchant dashboard when SYS is omitted.
         Duplicate and concurrent deliveries cannot credit the balance twice.
+        A payment ID cannot be reassigned to another order.
       security: []
       parameters:
         - in: header

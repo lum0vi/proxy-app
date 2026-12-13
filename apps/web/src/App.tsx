@@ -838,8 +838,8 @@ function BuyPage() {
           {currency === 'USDT' && <><p>{needsRate ? (ru ? 'Загружаем свежий курс USDT / ₽. Без курса счёт не создаётся.' : 'A fresh USDT / RUB rate is required to create an invoice.')
             : (ru ? 'Показана ориентировочная сумма USDT. Курс и точная сумма фиксируются в счёте; баланс ключа зачисляется в рублях. Доплата для распознавания перевода — до 0,002 USDT. Комиссия сети отдельно.' : 'The USDT amount is indicative. The invoice fixes the exchange rate and exact amount; the key is credited in RUB. Transfer identification adds up to 0.002 USDT. Network fees are separate.')}</p>
             <button type="button" className="button small ghost" disabled={busy || exchange.loading} onClick={() => void exchange.reload()}><RefreshCw size={15}/>{ru ? 'Обновить курс' : 'Refresh rate'}</button></>}
-          {method === 'prodamus' && <p>{testMethods.includes(method) ? (ru ? 'Тестовый платёж Prodamus: реальных денег и рабочего баланса не создаёт.' : 'Prodamus test payment: no real money or live balance.')
-            : (ru ? 'Откроется защищённая страница Prodamus. Зачислим баланс после подтверждения оплаты.' : 'A secure Prodamus page will open. Your balance is credited after payment confirmation.')}</p>}
+          {method === 'prodamus' && <p>{testMethods.includes(method) ? (ru ? 'Тестовый платёж Prodamus. Деньги не списываются. Тестовые ключи не работают в продакшене.' : 'Prodamus test payment. No money is charged. Test keys do not work in production.')
+            : (ru ? 'Откроется страница Prodamus. Оплатите через приложение банка или QR-код СБП. Зачислим баланс после подтверждения оплаты.' : 'Prodamus will open a payment page. Pay in your banking app or with the SBP QR code. We credit your balance after payment confirmation.')}</p>}
           {method === 'mock' && <p className="info-box">{ru ? 'Тестовый заказ: деньги не списываются.' : 'Test order: no money is charged.'}</p>}
           <div className="registration-consent checkout-offer"><input id="checkout-offer" type="checkbox" required checked={offerAccepted} disabled={busy}
             onChange={event => setOfferAccepted(event.target.checked)} aria-labelledby="checkout-offer-label"/>
@@ -918,10 +918,10 @@ function OrderPage() {
         {order.paymentProvider === 'admin_grant' && <div className="info-box"><p>{ru ? 'Бесплатный пробный ключ выдан администратором. Оплата не требуется. Лимит и срок действия указаны в разделе «API-ключи».' : 'An administrator issued this free trial key. No payment is required. See API keys for its allowance and expiration.'}</p></div>}
         {['prodamus', 'robokassa'].includes(order.paymentProvider) && order.status === 'PENDING' && <div className="info-box"><p>{ru ? 'Ожидаем подтверждение платежа. Если вы уже оплатили счёт, повторная оплата не требуется. Статус обновится автоматически.' : 'Waiting for payment confirmation. If you have already paid, there is no need to pay again. The status will update automatically.'}</p></div>}
         {order.status === 'PAID' && <div className="info-box"><Activity/><p>{t(toppingUp ? 'paidAwaitingTopUpHint' : 'paidAwaitingKeyHint')}</p></div>}
-        {pending && ['prodamus', 'robokassa'].includes(order.paymentProvider) && order.checkoutUrl && <p>{ru ? 'Оплачивая счёт, вы принимаете ' : 'By paying this invoice, you accept the '}<Link to="/offer">{ru ? 'публичную оферту' : 'public offer'}</Link>.</p>}
+        {pending && order.paymentProvider === 'prodamus' && order.checkoutUrl && <p>{ru ? 'Оплачивая счёт, вы принимаете ' : 'By paying this invoice, you accept the '}<Link to="/offer">{ru ? 'публичную оферту' : 'public offer'}</Link>.</p>}
         {actionError && <div className="form-error">{actionError}</div>}
         <div className="card-actions">
-          {pending && order.checkoutUrl && ['prodamus', 'robokassa', 'stripe'].includes(order.paymentProvider) && <a className="button" href={order.checkoutUrl}>{['prodamus', 'robokassa'].includes(order.paymentProvider) ? (ru ? 'Оплатить через СБП' : 'Pay via SBP') : t('continuePayment')}<ArrowRight size={16}/></a>}
+          {pending && order.checkoutUrl && ['prodamus', 'stripe'].includes(order.paymentProvider) && <a className="button" href={order.checkoutUrl}>{order.paymentProvider === 'prodamus' ? (ru ? 'Оплатить через СБП' : 'Pay via SBP') : t('continuePayment')}<ArrowRight size={16}/></a>}
           {pending && order.paymentProvider === 'mock' && <button className="button" onClick={async () => {
             setActionError('');
             try { await api(`/api/payments/mock/${order.id}/complete`, { method: 'POST' }); await remote.reload(); }

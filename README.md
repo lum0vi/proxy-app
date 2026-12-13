@@ -104,7 +104,7 @@ docker-compose -f docker-compose.yml -f docker-compose.local.yml up -d --build -
 
 ## Оплата через СБП
 
-Заполните `PRODAMUS_PAYMENT_URL`, `PRODAMUS_SECRET_KEY` и `PRODAMUS_SYS` в `.env` на сервере; установите `PAYMENT_METHODS=prodamus`, `PAYMENT_CURRENCIES=RUB` и отключите mock. Адрес HTTPS-уведомлений — `/api/webhooks/prodamus`. Кнопка СБП видна до подключения, но счёт создаётся только после настройки всех реквизитов. Баланс выбранного ключа увеличивается только после проверенного подписанного уведомления об оплате.
+Заполните `PRODAMUS_PAYMENT_URL` (или `PRODAMUS_FORM_URL`) и `PRODAMUS_SECRET_KEY` в `.env` на сервере. Установите `PAYMENT_METHODS=prodamus`, `PAYMENT_CURRENCIES=RUB` и отключите mock. Если URL уведомлений `https://ksapi.ru/api/webhooks/prodamus` сохранён в кабинете, оставьте `PRODAMUS_SYS` пустым. Баланс выбранного ключа увеличивается только после проверенного подписанного уведомления об оплате.
 
 [Пошаговое подключение, параметры и миграция существующей базы](docs/PRODAMUS_RU.md). При первом переходе на RUB сначала утвердите курс `BALANCE_MIGRATION_USD_RUB_RATE` и остановите API/worker для миграции по инструкции. Не запускайте старые процессы параллельно с пересчётом балансов.
 

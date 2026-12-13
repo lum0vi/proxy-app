@@ -1,11 +1,11 @@
-import { config } from '../config.js';
+import { config, hasProdamusCredentials } from '../config.js';
 
 export function robokassaConfigured() {
   return Boolean(config.ROBOKASSA_MERCHANT_LOGIN && config.ROBOKASSA_PASSWORD_1 && config.ROBOKASSA_PASSWORD_2);
 }
 
 export function prodamusConfigured() {
-  return Boolean(config.PRODAMUS_PAYMENT_URL && config.PRODAMUS_SECRET_KEY && config.PRODAMUS_SYS);
+  return hasProdamusCredentials(config);
 }
 
 // Keep the SBP option visible in the UI while credentials are being configured,
