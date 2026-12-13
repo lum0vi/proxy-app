@@ -21,7 +21,8 @@ integration('administrator-issued free trial keys', () => {
   let gate: Promise<void> | null = null, entered: (() => void) | null = null;
   let baseline: Record<string, string>;
   const requestId = randomUUID();
-  const original = { NODE_ENV: config.NODE_ENV, ALLOW_MOCK_PAYMENTS: config.ALLOW_MOCK_PAYMENTS, salesEnabled: config.salesEnabled };
+  const original = { NODE_ENV: config.NODE_ENV, ALLOW_MOCK_PAYMENTS: config.ALLOW_MOCK_PAYMENTS, salesEnabled: config.salesEnabled,
+    paymentMethods: config.paymentMethods, USD_RUB_RATE: config.USD_RUB_RATE };
   const payload = (changes = {}) => ({ requestId, productId, label: 'Complimentary access', credits: '1', durationDays: 7, concurrencyLimit: 1, ...changes });
   const issue = (changes = {}, headers = adminHeaders, target = userId) => app.inject({ method: 'POST',
     url: `/api/admin/users/${target}/trial-keys`, headers, payload: payload(changes) });
@@ -172,12 +173,13 @@ integration('administrator-issued free trial keys', () => {
     expect(calls).toBe(before);
   });
   it('cannot be purchased through checkout or topped up and can be revoked only by an administrator', async () => {
-    Object.assign(config, { salesEnabled: true });
+    Object.assign(config, { salesEnabled: true, paymentMethods: ['prodamus'], USD_RUB_RATE: '87' });
     const forbidden = await app.inject({ method: 'POST', url: '/api/orders', headers: userHeaders,
       payload: { ...offerAcceptance, productId, paymentProvider: 'admin_grant' } });
     expect(forbidden.statusCode).toBe(400);
     const topUp = await app.inject({ method: 'POST', url: '/api/orders', headers: userHeaders,
-      payload: { ...offerAcceptance, productId, paymentProvider: 'mock', topUpKeyId: keyId } });
+      payload: { ...offerAcceptance, productId, paymentProvider: 'prodamus', paymentCurrency: 'RUB', balanceUsd: '1.00', topUpKeyId: keyId } });
+    expect(topUp.statusCode).toBe(409);
     expect(topUp.json().error.code).toBe('KEY_TOP_UP_UNAVAILABLE');
     expect((await revoke(keyId, userId, userHeaders)).statusCode).toBe(403);
     expect((await revoke(keyId, otherId)).statusCode).toBe(404);

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
 import { sessionCookieName } from '../auth/session.js';
 import { config } from '../config.js';
@@ -247,9 +247,11 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
 
   it('blocks legacy mock keys and their top-ups after switching to production', async () => {
     const beforeCalls = seenInference.length;
-    const beforeMode = config.NODE_ENV;
+    const original = { NODE_ENV: config.NODE_ENV, ALLOW_MOCK_PAYMENTS: config.ALLOW_MOCK_PAYMENTS,
+      paymentMethods: config.paymentMethods, USD_RUB_RATE: config.USD_RUB_RATE };
     const [owned] = await sql<{ id: string }[]>`SELECT id FROM api_keys WHERE user_id = ${userIds[0]!}`;
-    Object.assign(config, { NODE_ENV: 'production' });
+    const outbound = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected outbound request'));
+    Object.assign(config, { NODE_ENV: 'production', ALLOW_MOCK_PAYMENTS: false, paymentMethods: ['prodamus'], USD_RUB_RATE: '87' });
     try {
       const response = await app.inject({ method: 'POST', url: '/v1/responses', headers: auth(),
         payload: { model: 'integration-model', input: 'test' } });
@@ -257,8 +259,13 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
       expect(response.json().error.code).toBe('TEST_KEY_DISABLED');
       expect(seenInference).toHaveLength(beforeCalls);
       await expect(createOrder({ ...offerAcceptance, userId: userIds[0]!, userEmail: 'test@example.test', productId,
-        paymentProvider: 'mock', topUpKeyId: owned!.id })).rejects.toMatchObject({ code: 'KEY_TOP_UP_UNAVAILABLE' });
-    } finally { Object.assign(config, { NODE_ENV: beforeMode }); }
+        paymentProvider: 'prodamus', paymentCurrency: 'RUB', balanceUsd: '1.00', topUpKeyId: owned!.id }))
+        .rejects.toMatchObject({ statusCode: 409, code: 'KEY_TOP_UP_UNAVAILABLE' });
+      expect(outbound).not.toHaveBeenCalled();
+    } finally {
+      outbound.mockRestore();
+      Object.assign(config, original);
+    }
   });
 
   it('reveals the owner key from configured local and LAN origins while preserving password and origin checks', async () => {
