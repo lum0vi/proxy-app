@@ -168,6 +168,26 @@ integration('custom USD balance with Prodamus over HTTP and PostgreSQL', () => {
     expect((await send()).body).toBe('success');
     expect(await sql`SELECT credits_total::text FROM api_keys WHERE order_id = ${order.id}`).toEqual([{ creditsTotal: '12.34000000' }]);
   });
+  it('credits an expired order exactly once for a JSON UUIDv7 payment and prevents its reuse', async () => {
+    const order = (await create()).json().order;
+    await sql`UPDATE orders SET status = 'EXPIRED', reserved_until = now() - interval '1 hour' WHERE id = ${order.id}`;
+    const ref = '019a2fc7-b619-7ad7-9f6b-b01cc7432f68';
+    const send = (id: string, paymentId: string) => {
+      const data = payload(id, paymentId, { callbackType: 'json', attempt: '4' });
+      return app.inject({ method: 'POST', url: '/api/webhooks/prodamus',
+        headers: { sign: prodamusSignature(data, config.PRODAMUS_SECRET_KEY) }, payload: data });
+    };
+    const results = await Promise.all([send(order.id, ref), send(order.id, ref.toUpperCase())]);
+    expect(results.map(r => [r.statusCode, r.body])).toEqual([[200, 'success'], [200, 'success']]);
+    expect(await sql`SELECT status, paid_at IS NOT NULL AS paid FROM orders WHERE id = ${order.id}`)
+      .toEqual([{ status: 'FULFILLED', paid: true }]);
+    expect(await sql`SELECT credits_total::text FROM api_keys WHERE order_id = ${order.id}`).toEqual([{ creditsTotal: '12.34000000' }]);
+    expect(await sql`SELECT event_id FROM payment_events WHERE provider = 'prodamus' AND payload->>'orderId' = ${order.id}`)
+      .toEqual([{ eventId: `${ref}:success` }]);
+    const other = (await create()).json().order;
+    expect((await send(other.id, ref)).statusCode).toBe(400);
+    expect(await sql`SELECT status FROM orders WHERE id = ${other.id}`).toEqual([{ status: 'PENDING' }]);
+  });
   it('acknowledges a verified late payment without reopening a refunded order', async () => {
     const id = (await create()).json().order.id;
     await sql`UPDATE orders SET status = 'REFUNDED' WHERE id = ${id}`;

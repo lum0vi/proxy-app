@@ -79,6 +79,20 @@ describe('Prodamus signatures and delivery formats', () => {
   it('uses only signed submit fields, ignoring attacker-controlled JSON envelope values', () => {
     expect(verifyProdamusNotification({ order_num: 'another-order', sum: '999999', submit: payload }, signature).confirmation?.amount.toFixed(2)).toBe('1234.56');
   });
+  it('distinguishes the signed Prodamus UUIDv7 from the merchant order UUID in a RUB notification', () => {
+    const data = { ...payload, order_id: '019a2fc7-b619-7ad7-9f6b-b01cc7432f68', sum: '82.79',
+      products: [{ name: 'Доступ к API · 1.00 USD', price: '82.79', quantity: '1', sum: '82.79' }], callbackType: 'json' };
+    const sign = prodamusSignature(data, config.PRODAMUS_SECRET_KEY);
+    const event = verifyProdamusNotification(data, sign);
+    expect(event.confirmation).toMatchObject({ orderId: payload.order_num, externalId: payload.order_num,
+      providerPaymentId: data.order_id, testPayment: false, currency: 'rub' });
+    expect(event.confirmation?.amount.toFixed(2)).toBe('82.79');
+    expect(() => verifyProdamusNotification({ ...data, order_id: data.order_id.toUpperCase() }, sign)).toThrow();
+  });
+  it.each(['', '0', 'unrelated', '019a2fc7-b619-7ad7-9f6b-b01cc7432f6', '123:success'])('rejects invalid payment reference %j', order_id => {
+    const data = { ...payload, order_id };
+    expect(() => verifyProdamusNotification(data, prodamusSignature(data, config.PRODAMUS_SECRET_KEY))).toThrow();
+  });
   it('accepts a live dashboard delivery without custom fields and normalizes a formatted receipt after verification', () => {
     Object.assign(config, { NODE_ENV: 'production', PRODAMUS_SYS: '', PRODAMUS_TEST_MODE: false });
     const { _param_ksapi_test, ...fields } = payload;

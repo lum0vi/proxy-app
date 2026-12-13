@@ -1082,7 +1082,7 @@ paths:
         HMAC-SHA256 Sign header over recursively sorted fields, string values,
         UTF-8 JSON with escaped slashes. Form bracket notation and JSON submit
         envelopes are supported; only signed fields are used. order_num identifies
-        the Ksapi order, order_id identifies the Prodamus payment. Success requires
+        the Ksapi order, order_id identifies the Prodamus payment (UUIDv7 or legacy numeric ID). Success requires
         the saved merchant domain, payment mode, currency and exact invoice amount.
         A live notification can omit the custom test marker. Demo payments
         require an explicit test marker and cannot confirm a live order.

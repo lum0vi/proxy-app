@@ -163,6 +163,8 @@ export async function createProdamusCheckout(order: CheckoutOrder): Promise<Chec
   }
 }
 
+const paymentUuid = z.uuidv7();
+
 export function verifyProdamusNotification(body: unknown, signature: unknown) {
   if (!prodamusConfigured()) throw new AppError(503, 'PAYMENT_PROVIDER_UNAVAILABLE', 'Prodamus is not configured');
   if (typeof signature !== 'string' || !/^[a-f0-9]{64}$/i.test(signature)) throw invalid('sign_header');
@@ -175,11 +177,11 @@ export function verifyProdamusNotification(body: unknown, signature: unknown) {
   if (!fields) throw invalid('hmac');
   const demoSignature = !matches(fields, config.PRODAMUS_SECRET_KEY);
   const reference = typeof fields.order_id === 'string' || Number.isSafeInteger(fields.order_id) ? String(fields.order_id) : '';
-  // A receipt may group the same numeric reference as NN-NNNNN-NNNNN.
-  // Normalize only after verification, so retries share a single event ID.
-  const paymentId = /^\d{2}-\d{5}-\d{5}$/.test(reference) ? reference.replaceAll('-', '') : reference;
+  // order_id is Prodamus's payment reference (UUIDv7 or legacy number).
+  // Only order_num identifies our order. Normalize after HMAC verification.
+  const paymentId = /^\d{2}-\d{5}-\d{5}$/.test(reference) ? reference.replaceAll('-', '') : reference.toLowerCase();
   const status = typeof fields.payment_status === 'string' ? fields.payment_status : '';
-  if (!/^[1-9]\d{0,34}$/.test(paymentId)) throw invalid('order_id');
+  if (!/^[1-9]\d{0,34}$/.test(paymentId) && !paymentUuid.safeParse(paymentId).success) throw invalid('order_id');
   if (!/^[a-z_]{1,50}$/.test(status)) throw invalid('payment_status');
   if (status !== 'success') return { paymentId, status, confirmation: null };
   const orderId = z.string().uuid().safeParse(fields.order_num);
