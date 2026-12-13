@@ -77,6 +77,23 @@ export function parseProdamusForm(input: unknown): Fields {
   return arrays(result) as Fields;
 }
 
+// Dashboard URL notifications can also be sent as multipart/form-data.
+// Keep duplicate fields for the same strict PHP bracket parser as URL-encoded deliveries.
+export async function decodeProdamusBody(body: unknown, contentType = ''): Promise<unknown> {
+  if (contentType.split(';')[0]?.trim().toLowerCase() !== 'multipart/form-data') return body;
+  if (!Buffer.isBuffer(body)) throw invalid('multipart');
+  let form: FormData;
+  try {
+    form = await new Response(new Uint8Array(body), { headers: { 'content-type': contentType } }).formData();
+  } catch { throw invalid('multipart'); }
+  const params = new URLSearchParams();
+  for (const [key, value] of form.entries()) {
+    if (typeof value !== 'string') throw invalid('multipart_file');
+    params.append(key, value);
+  }
+  return params.toString();
+}
+
 function encodeForm(fields: Fields): URLSearchParams {
   const form = new URLSearchParams();
   const append = (key: string, value: unknown) => {

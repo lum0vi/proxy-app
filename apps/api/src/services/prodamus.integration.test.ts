@@ -145,6 +145,29 @@ integration('custom USD balance with Prodamus over HTTP and PostgreSQL', () => {
     expect(await sql`SELECT event_id FROM payment_events WHERE provider = 'prodamus' AND payload->>'orderId' = ${order.id}`)
       .toEqual([{ eventId: '123456789012:success' }]);
   });
+  it('verifies multipart dashboard forms with signed nested products and rejects duplicated fields', async () => {
+    const order = (await create()).json().order;
+    const fields = payload(order.id, '90000009');
+    const product = { name: 'Доступ к API · 12.34 USD', price: '1234.00', quantity: '1', sum: '1234.00' };
+    const sign = prodamusSignature({ ...fields, products: [product] }, config.PRODAMUS_SECRET_KEY);
+    const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) form.append(k, String(v));
+    for (const [k, v] of Object.entries(product)) form.append(`products[0][${k}]`, v);
+    const send = async () => {
+      const body = new Response(form);
+      return app.inject({ method: 'POST', url: '/api/webhooks/prodamus',
+        headers: { sign, 'content-type': body.headers.get('content-type')! }, payload: Buffer.from(await body.arrayBuffer()) });
+    };
+    form.append('sum', '1234.00');
+    expect((await send()).statusCode).toBe(400);
+    form.set('sum', '1234.00');
+    form.set('products[0][price]', '0.01');
+    expect((await send()).statusCode).toBe(400);
+    form.set('products[0][price]', product.price);
+    expect((await send()).body).toBe('success');
+    expect((await send()).body).toBe('success');
+    expect(await sql`SELECT credits_total::text FROM api_keys WHERE order_id = ${order.id}`).toEqual([{ creditsTotal: '12.34000000' }]);
+  });
   it('acknowledges a verified late payment without reopening a refunded order', async () => {
     const id = (await create()).json().order.id;
     await sql`UPDATE orders SET status = 'REFUNDED' WHERE id = ${id}`;
