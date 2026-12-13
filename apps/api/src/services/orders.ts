@@ -45,7 +45,6 @@ interface CreatedOrder {
   reservedUntil: Date;
   createdAt: Date;
   productName: string;
-  externalId: string | null;
 }
 
 async function lockTopUpKey(transaction: postgres.TransactionSql, keyId: string, userId: string) {
@@ -73,7 +72,7 @@ async function lockTopUpKey(transaction: postgres.TransactionSql, keyId: string,
   `;
   const owned = assertFound(key, 'KEY_NOT_FOUND', 'API key not found');
   if (owned.testPayment && (config.NODE_ENV === 'production'
-    || (owned.paymentProvider === 'mock' ? !config.ALLOW_MOCK_PAYMENTS : !(owned.paymentProvider === 'robokassa' && config.ROBOKASSA_TEST_MODE)))) {
+    || (owned.paymentProvider === 'mock' ? !config.ALLOW_MOCK_PAYMENTS : !(owned.paymentProvider === 'prodamus' && config.PRODAMUS_TEST_MODE)))) {
     throw new AppError(409, 'KEY_TOP_UP_UNAVAILABLE', 'Test payment keys cannot be topped up in this environment');
   }
   if (owned.paymentProvider === 'admin_grant' || owned.expiresAt !== null || !['ACTIVE', 'EXHAUSTED'].includes(owned.status)) {
@@ -99,11 +98,11 @@ export async function createOrder(input: {
   if (!availablePaymentMethods().includes(input.paymentProvider)) {
     throw new AppError(400, 'PAYMENT_PROVIDER_DISABLED', 'The selected payment method is not enabled');
   }
-  const currency = input.paymentCurrency ?? (input.paymentProvider === 'robokassa' ? 'RUB' : 'USDT');
+  const currency = input.paymentCurrency ?? (input.paymentProvider === 'prodamus' ? 'RUB' : 'USDT');
   if (!config.paymentCurrencies.includes(currency)) {
     throw new AppError(400, 'PAYMENT_CURRENCY_DISABLED', 'The selected payment currency is not enabled');
   }
-  if ((input.paymentProvider === 'robokassa' && currency !== 'RUB')
+  if ((input.paymentProvider === 'prodamus' && currency !== 'RUB')
     || (['nowpayments', 'ton'].includes(input.paymentProvider) && currency !== 'USDT')) {
     throw new AppError(400, 'INVALID_PAYMENT_CURRENCY', 'The selected payment method does not support this currency');
   }
@@ -125,7 +124,7 @@ export async function createOrder(input: {
       throw new AppError(409, 'PRODUCT_PRICE_INVALID', 'The product must have a positive USDT price');
     }
     const allowTest = input.paymentProvider === 'mock';
-    const testPayment = allowTest || (input.paymentProvider === 'robokassa' && config.ROBOKASSA_TEST_MODE);
+    const testPayment = allowTest || (input.paymentProvider === 'prodamus' && config.PRODAMUS_TEST_MODE);
     const key = input.topUpKeyId ? await lockTopUpKey(transaction, input.topUpKeyId, input.userId) : null;
     if (key && (key.poolId !== product.poolId || product.durationDays !== null)) {
       throw new AppError(409, 'TOP_UP_PRODUCT_MISMATCH', 'This package is unavailable for the selected key');
@@ -139,23 +138,22 @@ export async function createOrder(input: {
     });
     const productName = key ? `API key top-up · ${product.name}` : product.name;
     const reservationMinutes = input.paymentProvider === 'ton' ? config.TON_INVOICE_TTL_MINUTES
-      : input.paymentProvider === 'robokassa' ? 60 : input.paymentProvider === 'nowpayments' ? 25 : 1440;
+      : input.paymentProvider === 'prodamus' ? 60 : input.paymentProvider === 'nowpayments' ? 25 : 1440;
     const reservedUntil = new Date(Math.floor(Date.now() / 1000) * 1000 + reservationMinutes * 60_000);
     const rows = await transaction<Omit<CreatedOrder, 'productName'>[]>`
       INSERT INTO orders (
-        user_id, product_id, upstream_credential_id, payment_provider, currency, external_id, metadata,
+        user_id, product_id, upstream_credential_id, payment_provider, currency, metadata,
         amount, price_markup, wholesale_credits, reserved_until, pool_id,
         grant_label, grant_duration_days, grant_concurrency_limit, top_up_key_id, credit_amount, usdt_rub_rate, exchange_rate_at
       ) VALUES (
         ${input.userId}, ${product.id}, ${credential.id}, ${input.paymentProvider},
-        ${currency}, CASE WHEN ${input.paymentProvider} = 'robokassa' THEN nextval('robokassa_invoice_id_seq')::text ELSE NULL END,
-        ${transaction.json(input.paymentProvider === 'robokassa' ? { testPayment, merchantLogin: config.ROBOKASSA_MERCHANT_LOGIN } : {})},
+        ${currency}, ${transaction.json(input.paymentProvider === 'prodamus' ? { testPayment, paymentForm: config.PRODAMUS_FORM_URL } : {})},
         ${amount.toFixed(2)}, ${config.PRICE_MARKUP},
         ${product.wholesaleCredits}, ${reservedUntil}, ${product.poolId},
         ${product.name}, ${product.durationDays}, ${product.concurrencyLimit}, ${key?.id ?? null},
         ${creditAmount.toFixed(8)}, ${rubRate?.usdtToRub ?? null}, ${rubRate ? new Date(rubRate.checkedAt) : null}
       )
-      RETURNING id, external_id, amount::text, currency, status, reserved_until, created_at
+      RETURNING id, amount::text, currency, status, reserved_until, created_at
     `;
     return { ...assertFound(rows[0], 'ORDER_CREATE_FAILED', 'Unable to create order'), productName };
   });
@@ -163,7 +161,6 @@ export async function createOrder(input: {
   try {
     const checkout = await createCheckout(input.paymentProvider, {
       id: String(order.id),
-      invoiceId: order.externalId,
       amount: String(order.amount),
       currency: String(order.currency),
       productName: order.productName,
@@ -172,7 +169,7 @@ export async function createOrder(input: {
     });
     const [updated] = await sql<Record<string, unknown>[]>`
       UPDATE orders SET
-        external_id = ${checkout.externalId},
+        external_id = COALESCE(external_id, ${checkout.externalId}),
         checkout_url = ${checkout.checkoutUrl},
         metadata = metadata || ${sql.json((checkout.metadata ?? {}) as never)},
         reserved_until = ${checkout.expiresAt ?? order.reservedUntil},

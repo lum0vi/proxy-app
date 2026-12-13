@@ -9,6 +9,7 @@ import { sql } from '../db/index.js';
 import { decryptSecret, encryptSecret, sha256, upstreamKeyFingerprint } from '../lib/crypto.js';
 import { createOrder } from './orders.js';
 import { canonicalWebhookPayload } from './payments.js';
+import { prodamusSignature } from './prodamus.js';
 import { requireRubRate } from './price-rates.js';
 
 const integration = process.env.RUN_INTEGRATION_TESTS === 'true' ? describe : describe.skip;
@@ -32,24 +33,24 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
     finally { config.paymentMethods.splice(0, config.paymentMethods.length, ...enabled); }
   }
 
-  const buy = async (paymentProvider: 'robokassa' | 'nowpayments', topUpKeyId?: string) => {
+  const buy = async (paymentProvider: 'prodamus' | 'nowpayments', topUpKeyId?: string) => {
     const order = await createOrder({ userId, userEmail: 'currencies@example.test', productId, paymentProvider, ...(topUpKeyId && { topUpKeyId }) });
     orderIds.push(String(order.id));
     return order;
   };
+  const forms = new Map<string, URLSearchParams>();
+  let paymentId = 10000;
   const findPayment = (order: Record<string, unknown>) => {
-    const fields = new URL(String(order.checkoutUrl)).searchParams;
-    return { InvId: fields.get('InvId')!, OutSum: fields.get('OutSum')!, Shp_order: fields.get('Shp_order')!, Shp_test: fields.get('Shp_test')! };
+    const fields = forms.get(String(order.id))!;
+    return { order_id: String(++paymentId), order_num: fields.get('order_id')!, sum: fields.get('products[0][price]')!,
+      currency: 'rub', domain: 'test-shop.payform.ru', payment_status: 'success', demo_mode: fields.get('demo_mode') ?? '0' };
   };
-  const deliverRub = (payment: Record<string, string>, options: { signature?: string; get?: boolean } = {}) => {
-    eventIds.push(`${payment.InvId}:succeeded`);
-    const signature = options.signature ?? createHash('sha256').update([
-      payment.OutSum, payment.InvId, config.ROBOKASSA_PASSWORD_2,
-      ...Object.keys(payment).filter(key => key.startsWith('Shp_')).sort().map(key => `${key}=${payment[key]}`),
-    ].join(':')).digest('hex');
-    const payload = new URLSearchParams({ ...payment, SignatureValue: signature }).toString();
-    return options.get ? app.inject(`/api/webhooks/robokassa?${payload}`)
-      : app.inject({ method: 'POST', url: '/api/webhooks/robokassa', headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload });
+  const deliverRub = (payment: Record<string, string>, options: { signature?: string; form?: boolean } = {}) => {
+    eventIds.push(payment.order_id + ':success');
+    const sign = options.signature ?? prodamusSignature(payment, config.PRODAMUS_SECRET_KEY);
+    return app.inject({ method: 'POST', url: '/api/webhooks/prodamus',
+      headers: { sign, 'content-type': options.form ? 'application/x-www-form-urlencoded' : 'application/json' },
+      payload: options.form ? new URLSearchParams(payment).toString() : payment });
   };
 
   beforeAll(async () => {
@@ -70,11 +71,15 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
     const originalFetch = globalThis.fetch;
     vi.stubGlobal('fetch', (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      if (url.origin === config.PRODAMUS_FORM_URL && init?.body instanceof URLSearchParams) {
+        forms.set(init.body.get('order_id')!, init.body);
+        return Promise.resolve(new Response('https://payform.ru/abc123/'));
+      }
       if (['nowpayments.invalid', 'rates.invalid'].includes(url.hostname)) return originalFetch(`${base}${url.pathname}`, init);
       if (url.origin === base) return originalFetch(input, init);
       throw new Error(`Unexpected outbound request to ${url.hostname}`);
     });
-    config.paymentMethods.push('robokassa', 'nowpayments');
+    config.paymentMethods.push('prodamus', 'nowpayments');
     const suffix = randomUUID();
     const [pool] = await sql<{ id: string }[]>`INSERT INTO upstream_pools (name, slug, base_url, credential_capacity)
       VALUES ('Currency test', ${`currency-${suffix}`}, ${base}, 5) RETURNING id`;
@@ -119,14 +124,18 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
     }
   });
 
-  it('locks 2000 RUB for 20 USDT and credits once after expiry and a rate change, only on a signed ResultURL', async () => {
-    const order = await buy('robokassa');
+  it('locks 2000 RUB for 20 USDT and credits once after expiry and a rate change, only on a signed Prodamus notification', async () => {
+    const response = await app.inject({ method: 'POST', url: '/api/orders', headers: sessionHeaders,
+      payload: { productId, paymentProvider: 'prodamus' } });
+    expect(response.statusCode).toBe(201);
+    expect(response.body).not.toContain(config.PRODAMUS_SECRET_KEY);
+    const order = response.json().order;
+    orderIds.push(order.id);
     expect(order).toMatchObject({ amount: '2000.00000000', currency: 'RUB', creditAmount: '20.00000000', usdtRubRate: '100.00000000' });
-    const url = new URL(String(order.checkoutUrl));
-    expect(url.origin).toBe('https://auth.robokassa.ru');
-    expect(url.searchParams.get('IncCurrLabel')).toBe('SBP');
-    expect(url.searchParams.get('OutSum')).toBe('2000.00');
-    expect(JSON.parse(decodeURIComponent(url.searchParams.get('Receipt')!))).toMatchObject({ items: [{ sum: 2000, quantity: 1 }] });
+    expect(order.checkoutUrl).toBe('https://payform.ru/abc123/');
+    const fields = forms.get(String(order.id))!;
+    expect(fields.get('payment_method')).toBe('SBP');
+    expect(fields.get('products[0][price]')).toBe('2000.00');
     const payment = findPayment(order);
     expect((await deliverRub(payment, { signature: '0'.repeat(64) })).statusCode).toBe(400);
     expect(await sql`SELECT id FROM api_keys WHERE user_id = ${userId}`).toHaveLength(0);
@@ -134,13 +143,13 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6 * 60_000);
     expect((await requireRubRate()).usdtToRub).toBe('150.00000000');
     await sql`UPDATE orders SET status = 'EXPIRED', reserved_until = now() - interval '1 minute' WHERE id = ${String(order.id)}`;
-    // Live notifications may have six decimals rather than checkout's two.
-    payment.OutSum = '2000.000000';
-    const responses = await Promise.all([deliverRub(payment), deliverRub(payment, { get: true })]);
+    // Decimal formatting may differ from the checkout price.
+    payment.sum = '2000.000000';
+    const responses = await Promise.all([deliverRub(payment), deliverRub(payment, { form: true })]);
     expect(responses.map(response => response.statusCode)).toEqual([200, 200]);
-    expect(responses.map(response => response.body)).toEqual([`OK${payment.InvId}`, `OK${payment.InvId}`]);
+    expect(responses.map(response => response.body)).toEqual(['success', 'success']);
     expect(responses[0]!.headers['content-type']).toContain('text/plain');
-    expect(await sql`SELECT id FROM payment_events WHERE provider = 'robokassa' AND event_id = ${`${payment.InvId}:succeeded`}`).toHaveLength(1);
+    expect(await sql`SELECT id FROM payment_events WHERE provider = 'prodamus' AND event_id = ${`${payment.order_id}:success`}`).toHaveLength(1);
     const keys = await sql<{ id: string; creditsTotal: string; currency: string }[]>`
       SELECT id, credits_total::text, currency FROM api_keys WHERE user_id = ${userId}`;
     expect(keys).toMatchObject([{ creditsTotal: '20.00000000', currency: 'USDT' }]);
@@ -163,19 +172,25 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
   });
 
   it('rejects amount, invoice, shop and payment-mode mismatches before accepting a RUB top-up', async () => {
-    const order = await buy('robokassa', keyId);
+    const order = await buy('prodamus', keyId);
     expect(order).toMatchObject({ amount: '3000.00000000', creditAmount: '20.00000000' });
     const payment = findPayment(order);
-    expect((await deliverRub({ ...payment, OutSum: '2999.99' })).statusCode).toBe(400);
-    expect((await deliverRub({ ...payment, InvId: '9223372036854775807' })).statusCode).toBe(400);
-    expect((await deliverRub({ ...payment, Shp_test: '1' })).statusCode).toBe(400);
-    await sql`UPDATE orders SET metadata = metadata || '{"merchantLogin":"another-shop"}'::jsonb WHERE id = ${String(order.id)}`;
+    expect((await deliverRub({ ...payment, sum: '2999.99' })).statusCode).toBe(400);
+    expect((await deliverRub({ ...payment, order_id: '10001' })).statusCode).toBe(400);
+    expect((await deliverRub({ ...payment, order_num: randomUUID() })).statusCode).toBe(400);
+    expect((await deliverRub({ ...payment, currency: 'usd' })).statusCode).toBe(400);
+    expect((await deliverRub({ ...payment, payment_status: 'pending' })).statusCode).toBe(200);
+    expect((await deliverRub({ ...payment, payment_status: 'failed' })).statusCode).toBe(200);
+    expect(await sql`SELECT status, external_id FROM orders WHERE id = ${String(order.id)}`).toEqual([{ status: 'PENDING', externalId: null }]);
+    expect((await deliverRub({ ...payment, demo_mode: '1' })).statusCode).toBe(400);
+    await sql`UPDATE orders SET metadata = metadata || '{"paymentForm":"another-shop"}'::jsonb WHERE id = ${String(order.id)}`;
     expect((await deliverRub(payment)).statusCode).toBe(400);
-    await sql`UPDATE orders SET metadata = metadata || ${sql.json({ merchantLogin: config.ROBOKASSA_MERCHANT_LOGIN })} WHERE id = ${String(order.id)}`;
+    await sql`UPDATE orders SET metadata = metadata || ${sql.json({ paymentForm: config.PRODAMUS_FORM_URL })} WHERE id = ${String(order.id)}`;
     expect((await deliverRub(payment)).statusCode).toBe(200);
-    expect((await deliverRub(payment)).body).toBe(`OK${payment.InvId}`);
+    expect((await deliverRub(payment)).body).toBe('success');
+    expect((await deliverRub({ ...payment, order_id: '22222' })).statusCode).toBe(400);
     // Validation still applies to an already processed invoice.
-    expect((await deliverRub({ ...payment, OutSum: '0.01' })).statusCode).toBe(400);
+    expect((await deliverRub({ ...payment, sum: '0.01' })).statusCode).toBe(400);
     expect(await sql`SELECT id, credits_total::text FROM api_keys WHERE user_id = ${userId}`)
       .toEqual([{ id: keyId, creditsTotal: '40.00000000' }]);
   });
@@ -199,47 +214,47 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
       .toEqual([{ id: keyId, creditsTotal: '60.00000000', creditsUsed: '0.00364000' }]);
   });
 
-  it('keeps a durable invoice ID and handles late confirmation after a checkout failure exactly once', async () => {
-    const order = await buy('robokassa', keyId);
+  it('binds the provider ID on late confirmation after a checkout failure exactly once', async () => {
+    const order = await buy('prodamus', keyId);
     const payment = findPayment(order);
     await sql`UPDATE orders SET status = 'FAILED', checkout_url = NULL WHERE id = ${String(order.id)}`;
     expect((await deliverRub(payment, { signature: 'f'.repeat(64) })).statusCode).toBe(400);
-    expect((await deliverRub({ ...payment, OutSum: '0.01' })).statusCode).toBe(400);
+    expect((await deliverRub({ ...payment, sum: '0.01' })).statusCode).toBe(400);
     expect(await sql`SELECT status, external_id FROM orders WHERE id = ${String(order.id)}`)
-      .toEqual([{ status: 'FAILED', externalId: payment.InvId }]);
+      .toEqual([{ status: 'FAILED', externalId: null }]);
     const results = await Promise.all([deliverRub(payment), deliverRub(payment)]);
-    expect(results.map(response => response.body)).toEqual([`OK${payment.InvId}`, `OK${payment.InvId}`]);
+    expect(results.map(response => response.body)).toEqual(['success', 'success']);
     expect(await sql`SELECT status, external_id, metadata->>'testPayment' AS test FROM orders WHERE id = ${String(order.id)}`)
-      .toEqual([{ status: 'FULFILLED', externalId: payment.InvId, test: 'false' }]);
+      .toEqual([{ status: 'FULFILLED', externalId: payment.order_id, test: 'false' }]);
     expect(await sql`SELECT id, credits_total::text FROM api_keys WHERE user_id = ${userId}`)
       .toEqual([{ id: keyId, creditsTotal: '80.00000000' }]);
   });
 
   it('acknowledges a verified late confirmation without reopening a refunded order', async () => {
-    const order = await buy('robokassa', keyId);
+    const order = await buy('prodamus', keyId);
     await sql`UPDATE orders SET status = 'REFUNDED' WHERE id = ${String(order.id)}`;
     const payment = findPayment(order);
-    expect((await deliverRub(payment)).body).toBe(`OK${payment.InvId}`);
+    expect((await deliverRub(payment)).body).toBe('success');
     expect(await sql`SELECT status FROM orders WHERE id = ${String(order.id)}`).toEqual([{ status: 'REFUNDED' }]);
     expect(await sql`SELECT credits_total::text FROM api_keys WHERE id = ${keyId}`).toEqual([{ creditsTotal: '80.00000000' }]);
   });
 
   it('hides unconfigured SBP from payable methods and rejects checkout without reserving inventory', async () => {
-    const password = config.ROBOKASSA_PASSWORD_2;
+    const password = config.PRODAMUS_SECRET_KEY;
     const before = await sql`SELECT id FROM orders WHERE user_id = ${userId} ORDER BY id`;
-    Object.assign(config, { ROBOKASSA_PASSWORD_2: '' });
+    Object.assign(config, { PRODAMUS_SECRET_KEY: '' });
     try {
-      expect((await app.inject('/api/products')).json().paymentMethods).not.toContain('robokassa');
-      expect((await app.inject('/api/config')).json().paymentMethods).not.toContain('robokassa');
-      await expect(buy('robokassa')).rejects.toMatchObject({ code: 'PAYMENT_PROVIDER_DISABLED' });
+      expect((await app.inject('/api/products')).json().paymentMethods).not.toContain('prodamus');
+      expect((await app.inject('/api/config')).json().paymentMethods).not.toContain('prodamus');
+      await expect(buy('prodamus')).rejects.toMatchObject({ code: 'PAYMENT_PROVIDER_DISABLED' });
       expect(await sql`SELECT id FROM orders WHERE user_id = ${userId} ORDER BY id`).toEqual(before);
-    } finally { Object.assign(config, { ROBOKASSA_PASSWORD_2: password }); }
+    } finally { Object.assign(config, { PRODAMUS_SECRET_KEY: password }); }
   });
 
-  it('does not allow test Robokassa money to top up a live key', async () => {
-    Object.assign(config, { ROBOKASSA_TEST_MODE: true });
-    try { await expect(buy('robokassa', keyId)).rejects.toMatchObject({ code: 'TOP_UP_PAYMENT_METHOD_MISMATCH' }); }
-    finally { Object.assign(config, { ROBOKASSA_TEST_MODE: false }); }
+  it('does not allow test Prodamus money to top up a live key', async () => {
+    Object.assign(config, { PRODAMUS_TEST_MODE: true });
+    try { await expect(buy('prodamus', keyId)).rejects.toMatchObject({ code: 'TOP_UP_PAYMENT_METHOD_MISMATCH' }); }
+    finally { Object.assign(config, { PRODAMUS_TEST_MODE: false }); }
   });
 
   it('locks a RUB mock invoice and tops up its test key in USDT exactly once through the authenticated endpoints', () => withMockOnly(async () => {
@@ -292,7 +307,7 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
   it('rejects payment currencies incompatible with real providers before creating an order or calling checkout', async () => {
     const before = await sql`SELECT id, status, upstream_credential_id FROM orders WHERE user_id = ${userId} ORDER BY id`;
     const beforeCryptoCreations = cryptoCheckoutRequests;
-    for (const [paymentProvider, paymentCurrency] of [['robokassa', 'USDT'], ['nowpayments', 'RUB']]) {
+    for (const [paymentProvider, paymentCurrency] of [['prodamus', 'USDT'], ['nowpayments', 'RUB']]) {
       const response = await app.inject({ method: 'POST', url: '/api/orders', headers: sessionHeaders,
         payload: { productId, paymentProvider, paymentCurrency } });
       expect(response.statusCode).toBe(400);
@@ -306,7 +321,7 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
     quoteAvailable = false;
     const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 2 * 60 * 60_000);
     try {
-      await expect(buy('robokassa', keyId)).rejects.toMatchObject({ code: 'EXCHANGE_RATE_UNAVAILABLE' });
+      await expect(buy('prodamus', keyId)).rejects.toMatchObject({ code: 'EXCHANGE_RATE_UNAVAILABLE' });
       const mock = await app.inject({ method: 'POST', url: '/api/orders', headers: sessionHeaders,
         payload: { productId, paymentProvider: 'mock', paymentCurrency: 'RUB' } });
       expect(mock.statusCode).toBe(503);
@@ -315,26 +330,27 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
     } finally { clock.mockRestore(); }
   });
 
-  it('creates and tops up a clearly marked Robokassa test key without allowing real funds to top it up', async () => {
+  it('creates and tops up a clearly marked Prodamus test key without allowing real funds to top it up', async () => {
     const savedRate = config.USDT_RUB_RATE;
-    Object.assign(config, { ROBOKASSA_TEST_MODE: true, USDT_RUB_RATE: '100' });
+    Object.assign(config, { PRODAMUS_TEST_MODE: true, USDT_RUB_RATE: '100' });
     try {
-      const order = await buy('robokassa');
+      const order = await buy('prodamus');
       expect((order.metadata as Record<string, unknown>).testPayment).toBe(true);
-      expect(new URL(String(order.checkoutUrl)).searchParams.get('IsTest')).toBe('1');
+      expect(forms.get(String(order.id))!.get('demo_mode')).toBe('1');
       const payment = findPayment(order);
       expect((await deliverRub(payment)).statusCode).toBe(200);
       const [testKey] = await sql<{ id: string }[]>`SELECT id FROM api_keys WHERE order_id = ${String(order.id)}`;
       const catalog = (await app.inject('/api/products')).json();
-      expect(catalog.testPaymentMethods).toContain('robokassa');
+      expect(catalog.testPaymentMethods).toContain('prodamus');
       const keys = (await app.inject({ url: '/api/keys', headers: sessionHeaders })).json().keys;
       expect(keys.find((key: { id: string }) => key.id === testKey!.id).testKey).toBe(true);
-      const topUp = await buy('robokassa', testKey!.id);
-      const confirmations = await Promise.all([deliverRub(findPayment(topUp)), deliverRub(findPayment(topUp))]);
+      const topUp = await buy('prodamus', testKey!.id);
+      const topUpPayment = findPayment(topUp);
+      const confirmations = await Promise.all([deliverRub(topUpPayment), deliverRub(topUpPayment)]);
       expect(confirmations.map(response => response.statusCode)).toEqual([200, 200]);
       expect(await sql`SELECT credits_total::text FROM api_keys WHERE id = ${testKey!.id}`).toEqual([{ creditsTotal: '40.00000000' }]);
       await expect(buy('nowpayments', testKey!.id)).rejects.toMatchObject({ code: 'TOP_UP_PAYMENT_METHOD_MISMATCH' });
-    } finally { Object.assign(config, { ROBOKASSA_TEST_MODE: false, USDT_RUB_RATE: savedRate }); }
+    } finally { Object.assign(config, { PRODAMUS_TEST_MODE: false, USDT_RUB_RATE: savedRate }); }
   });
 
   it('shows the RUB equivalent but rejects RUB checkout before reserving stock when rubles are disabled', async () => {
@@ -355,7 +371,30 @@ integration('RUB checkout and USDT ledger with HTTP payment providers', () => {
     } finally { config.paymentCurrencies.splice(0, config.paymentCurrencies.length, ...original); Object.assign(config, { USDT_RUB_RATE: originalRate }); }
   });
 
-  it('blocks keys originally paid with the Robokassa test shop in production', async () => {
+  it('accepts a legacy paid invoice but rejects new Robokassa checkout', async () => {
+    const response = await app.inject({ method: 'POST', url: '/api/orders', headers: sessionHeaders,
+      payload: { productId, paymentProvider: 'robokassa', paymentCurrency: 'RUB' } });
+    expect(response.statusCode).toBe(400);
+    const [legacy] = await sql`
+      INSERT INTO orders (user_id, product_id, pool_id, payment_provider, currency, amount, credit_amount,
+        usdt_rub_rate, exchange_rate_at, price_markup, wholesale_credits, reserved_until, grant_label,
+        grant_concurrency_limit, external_id, metadata)
+      VALUES (${userId}, ${productId}, ${poolId}, 'robokassa', 'RUB', 2000, 20, 100, now(),
+        2, 10, now(), 'Legacy purchase', 2, nextval('robokassa_invoice_id_seq')::text,
+        ${sql.json({ merchantLogin: config.ROBOKASSA_MERCHANT_LOGIN, testPayment: false })})
+      RETURNING id, external_id`;
+    const fields = { OutSum: '2000.00', InvId: legacy!.externalId, Shp_order: legacy!.id, Shp_test: '0' };
+    const signature = createHash('sha256').update([fields.OutSum, fields.InvId, config.ROBOKASSA_PASSWORD_2,
+      'Shp_order=' + fields.Shp_order, 'Shp_test=0'].join(':')).digest('hex');
+    eventIds.push(fields.InvId + ':succeeded');
+    const result = await app.inject({ method: 'POST', url: '/api/webhooks/robokassa',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      payload: new URLSearchParams({ ...fields, SignatureValue: signature }).toString() });
+    expect(result.body).toBe('OK' + fields.InvId);
+    expect(await sql`SELECT status FROM orders WHERE id = ${legacy!.id}`).toEqual([{ status: 'FULFILLED' }]);
+  });
+
+  it('blocks keys originally paid with the Prodamus test shop in production', async () => {
     const [key] = await sql<{ encryptedKey: string }[]>`SELECT encrypted_key FROM api_keys WHERE id = ${keyId}`;
     const mode = config.NODE_ENV;
     await sql`UPDATE orders SET metadata = metadata || '{"testPayment":true}'::jsonb WHERE id = (SELECT order_id FROM api_keys WHERE id = ${keyId})`;

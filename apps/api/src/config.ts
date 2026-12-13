@@ -77,14 +77,16 @@ const envSchema = z.object({
   TONCENTER_API_URL: z.string().url().default('https://toncenter.com/api/v3'),
   TON_AUTO_APPROVE: booleanString(true),
   TON_INVOICE_TTL_MINUTES: z.coerce.number().int().min(10).max(1440).default(15),
-  ROBOKASSA_MERCHANT_LOGIN: z.string().trim().max(100).default(''),
-  ROBOKASSA_PASSWORD_1: z.string().default(''),
+  PRODAMUS_FORM_URL: z.string().trim().toLowerCase().regex(/^(?:https:\/\/[a-z0-9][a-z0-9-]*\.payform\.ru\/?)?$/)
+    .transform(url => url.replace(/\/$/, '')).default(''),
+  PRODAMUS_SYS: z.string().trim().max(128).default(''),
+  PRODAMUS_SECRET_KEY: z.string().trim().default(''),
+  PRODAMUS_TEST_MODE: booleanString(),
+  // Only for late notifications about existing invoices during migration.
+  ROBOKASSA_MERCHANT_LOGIN: z.string().trim().default(''),
+  ROBOKASSA_TEST_MODE: booleanString(),
   ROBOKASSA_PASSWORD_2: z.string().default(''),
   ROBOKASSA_HASH_ALGORITHM: z.enum(['sha256', 'sha384', 'sha512', 'md5']).default('sha256'),
-  ROBOKASSA_TEST_MODE: booleanString(),
-  ROBOKASSA_RECEIPTS_ENABLED: booleanString(),
-  ROBOKASSA_RECEIPT_TAX: z.enum(['none', 'vat0', 'vat5', 'vat7', 'vat10', 'vat20', 'vat22']).default('none'),
-  ROBOKASSA_RECEIPT_SNO: z.enum(['osn', 'usn_income', 'usn_income_outcome', 'esn', 'patent']).optional(),
   SMTP_HOST: z.string().default(''),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
   SMTP_SECURE: booleanString(),
@@ -109,14 +111,14 @@ if (!allowedPaymentCurrencies.length || allowedPaymentCurrencies.some(value => !
   throw new Error('PAYMENT_CURRENCIES must contain USDT and/or RUB');
 }
 const paymentCurrencies = allowedPaymentCurrencies.filter(currency => paymentMethods.some(method => method === 'mock'
-  || (currency === 'RUB' ? method === 'robokassa' : ['nowpayments', 'ton'].includes(method))));
+  || (currency === 'RUB' ? method === 'prodamus' : ['nowpayments', 'ton'].includes(method))));
 
 if (!/[1-9]/.test(parsed.data.PRICE_MARKUP)) throw new Error('PRICE_MARKUP must be positive');
 if (!/[1-9]/.test(parsed.data.BILLING_USDT_PER_USD)) throw new Error('BILLING_USDT_PER_USD must be positive');
 if (parsed.data.USDT_RUB_RATE && !/[1-9]/.test(parsed.data.USDT_RUB_RATE)) throw new Error('USDT_RUB_RATE must be positive');
 
 for (const method of paymentMethods) {
-  if (!['robokassa', 'nowpayments', 'ton', 'mock'].includes(method)) {
+  if (!['prodamus', 'nowpayments', 'ton', 'mock'].includes(method)) {
     throw new Error(`Unsupported payment method: ${method}`);
   }
 }
@@ -146,10 +148,17 @@ if (parsed.data.NODE_ENV === 'production') {
     throw new Error('Configure TON_RECEIVER_ADDRESS and TONCENTER_API_KEY before enabling direct TON payments');
   }
   if (env.TONCENTER_API_URL !== 'https://toncenter.com/api/v3') throw new Error('Use the mainnet TON Center API in production');
-  if (paymentMethods.includes('robokassa') && env.ROBOKASSA_MERCHANT_LOGIN
-    && env.ROBOKASSA_PASSWORD_1 && env.ROBOKASSA_PASSWORD_2 && env.ROBOKASSA_TEST_MODE) {
-    throw new Error('ROBOKASSA_TEST_MODE must be false in production; use a separate staging environment');
+  if (env.PRODAMUS_TEST_MODE || env.PRODAMUS_FORM_URL === 'https://demo.payform.ru') {
+    throw new Error('PRODAMUS_TEST_MODE must be false and the form must be live in production');
   }
+  if (env.SALES_ENABLED && paymentCurrencies.length === 1 && paymentCurrencies[0] === 'RUB'
+    && !hasProdamusCredentials(env)) {
+    throw new Error('Configure Prodamus before enabling RUB-only sales');
+  }
+}
+
+export function hasProdamusCredentials(env: Pick<z.infer<typeof envSchema>, 'PRODAMUS_FORM_URL' | 'PRODAMUS_SECRET_KEY'>) {
+  return Boolean(env.PRODAMUS_FORM_URL && env.PRODAMUS_SECRET_KEY);
 }
 
 export const config = {

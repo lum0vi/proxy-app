@@ -7,6 +7,7 @@ import { paymentEvents } from '../observability/metrics.js';
 import { markOrderPaid, tryFulfillPaidOrder } from '../services/orders.js';
 import { parseStripeWebhook, verifyNowPaymentsWebhook, type PaymentProviderName } from '../services/payments.js';
 import { verifyRobokassaResult } from '../services/robokassa.js';
+import { verifyProdamusResult } from '../services/prodamus.js';
 import { config } from '../config.js';
 
 interface PaymentOrder {
@@ -36,7 +37,7 @@ function decimal(value: unknown): Decimal | null {
 }
 
 async function processEvent(
-  provider: Exclude<PaymentProviderName, 'mock'>,
+  provider: Exclude<PaymentProviderName, 'mock'> | 'robokassa',
   eventId: string,
   eventType: string,
   confirmation: PaymentConfirmation | null,
@@ -50,10 +51,15 @@ async function processEvent(
         FROM orders WHERE id = ${confirmation.orderId} AND payment_provider = ${provider} FOR UPDATE
       `;
       if (!order) throw paymentMismatch();
-      if (!order.externalId) throw new AppError(503, 'CHECKOUT_NOT_RECORDED', 'Checkout is not recorded yet; retry this event');
+      if (provider === 'prodamus') {
+        if (order.metadata.testPayment !== confirmation.testPayment
+          || order.metadata.paymentForm !== config.PRODAMUS_FORM_URL) throw paymentMismatch();
+      } else if (!order.externalId) {
+        throw new AppError(503, 'CHECKOUT_NOT_RECORDED', 'Checkout is not recorded yet; retry this event');
+      }
       const providerCurrency = String(order.metadata.providerPriceCurrency ?? order.currency).toLowerCase();
       const providerAmount = decimal(order.metadata.providerPriceAmount ?? order.amount);
-      if (order.externalId !== confirmation.externalId || providerCurrency !== confirmation.currency
+      if ((order.externalId !== null && order.externalId !== confirmation.externalId) || providerCurrency !== confirmation.currency
         || !providerAmount || !confirmation.amount.eq(providerAmount)) throw paymentMismatch();
       if (provider === 'robokassa' && (order.metadata.testPayment !== confirmation.testPayment
         || order.metadata.merchantLogin !== config.ROBOKASSA_MERCHANT_LOGIN)) throw paymentMismatch();
@@ -75,8 +81,15 @@ async function processEvent(
       WHERE payment_events.status IN ('FAILED', 'RECEIVED')
       RETURNING id
     `;
-    if (claimed.length === 0) return { processed: false, fulfill: false };
+    if (claimed.length === 0) {
+      // A retry must identify the same order as the first delivery.
+      if (provider === 'prodamus' && !order?.externalId) throw paymentMismatch();
+      return { processed: false, fulfill: false };
+    }
     if (!confirmation || !order) return { processed: true, fulfill: false };
+    if (provider === 'prodamus' && !order.externalId) {
+      await transaction`UPDATE orders SET external_id = ${confirmation.externalId} WHERE id = ${confirmation.orderId}`;
+    }
     // A delayed confirmation must not re-open an order already refunded.
     if (order.status === 'REFUNDED') return { processed: true, fulfill: false };
     await markOrderPaid(confirmation.orderId, transaction);
@@ -90,15 +103,22 @@ async function processEvent(
 const payableStripeEvents = new Set(['checkout.session.completed', 'checkout.session.async_payment_succeeded']);
 
 export async function webhookRoutes(app: FastifyInstance): Promise<void> {
-  app.route({
-    method: ['GET', 'POST'], url: '/api/webhooks/robokassa', bodyLimit: 16_384,
-    handler: async (request, reply) => {
-      const confirmation = verifyRobokassaResult(request.method === 'GET' ? request.query : request.body);
-      await processEvent('robokassa', `${confirmation.externalId}:succeeded`, 'payment.succeeded', confirmation);
-      // ACK only after the verified payment is durable; the worker retries fulfillment.
-      return reply.type('text/plain; charset=utf-8').send(`OK${confirmation.externalId}`);
-    },
+  app.post('/api/webhooks/prodamus', { bodyLimit: 65_536 }, async (request, reply) => {
+    const confirmation = verifyProdamusResult(request.body, request.headers.sign);
+    if (confirmation) await processEvent('prodamus', `${confirmation.externalId}:success`, 'payment.succeeded', confirmation);
+    return reply.type('text/plain; charset=utf-8').send('success');
   });
+  if (!config.ROBOKASSA_TEST_MODE && config.ROBOKASSA_MERCHANT_LOGIN && config.ROBOKASSA_PASSWORD_2) {
+    app.route({
+      method: ['GET', 'POST'], url: '/api/webhooks/robokassa', bodyLimit: 16_384,
+      handler: async (request, reply) => {
+        const confirmation = verifyRobokassaResult(request.method === 'GET' ? request.query : request.body);
+        await processEvent('robokassa', `${confirmation.externalId}:succeeded`, 'payment.succeeded', confirmation);
+        // ACK only after the verified payment is durable; the worker retries fulfillment.
+        return reply.type('text/plain; charset=utf-8').send(`OK${confirmation.externalId}`);
+      },
+    });
+  }
   app.post('/api/webhooks/stripe', { config: { rawBody: true } }, async (request) => {
     const signature = request.headers['stripe-signature'];
     if (typeof signature !== 'string' || !request.rawBody) throw new AppError(400, 'INVALID_WEBHOOK', 'Missing Stripe signature or raw body');

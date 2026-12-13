@@ -18,7 +18,7 @@ import type { AuthenticatedRequest } from '../types.js';
 
 const createOrderSchema = z.object({
   productId: z.string().uuid(),
-  paymentProvider: z.enum(['robokassa', 'nowpayments', 'ton', 'mock']),
+  paymentProvider: z.enum(['prodamus', 'nowpayments', 'ton', 'mock']),
   paymentCurrency: z.enum(['RUB', 'USDT']).optional(),
   topUpKeyId: z.string().uuid().optional(),
 });
@@ -105,7 +105,7 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
         };
       }),
       paymentMethods: config.salesEnabled ? availablePaymentMethods() : [],
-      testPaymentMethods: availablePaymentMethods().filter(method => method === 'mock' || (method === 'robokassa' && config.ROBOKASSA_TEST_MODE)),
+      testPaymentMethods: availablePaymentMethods().filter(method => method === 'mock' || (method === 'prodamus' && config.PRODAMUS_TEST_MODE)),
       paymentCurrencies: config.salesEnabled ? config.paymentCurrencies : [],
       cryptoCurrency: config.paymentMethods.some(method => ['nowpayments', 'ton'].includes(method)) && config.salesEnabled ? 'USDT' : null,
       cryptoNetwork: config.paymentMethods.some(method => ['nowpayments', 'ton'].includes(method)) && config.salesEnabled ? 'TON' : null,

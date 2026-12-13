@@ -36,7 +36,7 @@ export interface Product {
   unpricedModels: ModelOption[];
 }
 
-export type PaymentMethod = 'robokassa' | 'nowpayments' | 'ton' | 'mock';
+export type PaymentMethod = 'prodamus' | 'nowpayments' | 'ton' | 'mock';
 export type PaymentCurrency = 'RUB' | 'USDT';
 
 export interface StoreCatalog {
@@ -85,7 +85,8 @@ export function money(value: string | number, locale: Locale, currency = 'USDT',
 
 export function paymentMethodLabel(method: string, locale: Locale) {
   if (method === 'admin_grant') return locale === 'ru' ? 'Бесплатный пробный ключ' : 'Free trial key';
-  if (method === 'robokassa') return locale === 'ru' ? 'СБП · Robokassa' : 'SBP · Robokassa';
+  if (method === 'robokassa') return 'Robokassa';
+  if (method === 'prodamus') return locale === 'ru' ? 'СБП · Prodamus' : 'SBP · Prodamus';
   if (['nowpayments', 'ton'].includes(method)) return 'USDT · TON';
   return method;
 }

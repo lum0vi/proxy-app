@@ -161,7 +161,7 @@ const docsCopy = {
     endpointsTitle: 'Поддерживаемые маршруты',
     endpoint: 'Маршрут', purpose: 'Назначение',
     billingTitle: 'Что именно покупает пользователь',
-    billingText: 'Баланс и расход ведутся в USDT. Выбранная сумма целиком поступает на ключ. Доступные способы указаны при покупке: СБП в рублях через Robokassa или USDT в сети TON. Рублёвая сумма и курс фиксируются при оформлении счёта; баланс зачисляется в USDT. Чтобы добавить средства к существующему ключу, откройте «Расход» и нажмите «Пополнить ключ».',
+    billingText: 'Баланс и расход ведутся в USDT. Выбранная сумма целиком поступает на ключ. Доступные способы указаны при покупке: СБП в рублях через Prodamus или USDT в сети TON. Рублёвая сумма и курс фиксируются при оформлении счёта; баланс зачисляется в USDT. Чтобы добавить средства к существующему ключу, откройте «Расход» и нажмите «Пополнить ключ».',
     noticesTitle: 'Уведомления', noticesText: 'Мы отправляем письмо после выдачи ключа и при низком остатке.',
     walletTitle: 'Данные кошелька', walletText: 'В профиле хранится только публичный адрес для связи с платежом. Seed-фразы и приватные ключи сервис никогда не запрашивает.',
     errorsTitle: 'Типовые ответы API',
@@ -201,7 +201,7 @@ const docsCopy = {
     apiText: 'Use GET /v1/models to see the models your key can use, then choose the matching route. For long sessions, send your conversation history or use context compaction if the model supports it.',
     endpointsTitle: 'Supported routes', endpoint: 'Endpoint', purpose: 'Purpose',
     billingTitle: 'What the customer buys',
-    billingText: 'Your balance and usage are in USDT. The selected amount is credited in full. Checkout shows available methods: SBP in RUB via Robokassa or USDT on TON. The RUB amount and exchange rate are locked at checkout; your balance is credited in USDT. To add funds to an existing key, open Usage and choose “Top up key”.',
+    billingText: 'Your balance and usage are in USDT. The selected amount is credited in full. Checkout shows available methods: SBP in RUB via Prodamus or USDT on TON. The RUB amount and exchange rate are locked at checkout; your balance is credited in USDT. To add funds to an existing key, open Usage and choose “Top up key”.',
     noticesTitle: 'Notifications', noticesText: 'We send an email when the key is issued and when its balance runs low.',
     walletTitle: 'Wallet data', walletText: 'Only a public payment address is stored in the profile. The service never asks for seed phrases or private keys.',
     errorsTitle: 'Common API responses',
@@ -728,10 +728,10 @@ function BuyPage() {
   const testMethods = catalog.data?.testPaymentMethods ?? ['mock'];
   const enabledMethods = (catalog.data?.paymentMethods ?? []).filter((item) => !toppingUp || testMethods.includes(item) === key?.testKey);
   const supportsCurrency = (method: PaymentMethod, currency: PaymentCurrency) => method === 'mock'
-    || (currency === 'RUB' ? method === 'robokassa' : ['nowpayments', 'ton'].includes(method));
+    || (currency === 'RUB' ? method === 'prodamus' : ['nowpayments', 'ton'].includes(method));
   const enabledCurrencies = (catalog.data?.paymentCurrencies ?? []).filter(currency => enabledMethods.some(method => supportsCurrency(method, currency)));
   const currencies: PaymentCurrency[] = [...new Set<PaymentCurrency>([...enabledCurrencies, 'RUB'])];
-  const sbpAvailable = enabledMethods.includes('robokassa') && enabledCurrencies.includes('RUB');
+  const sbpAvailable = enabledMethods.includes('prodamus') && enabledCurrencies.includes('RUB');
   const [chosenCurrency, setChosenCurrency] = useState<PaymentCurrency>();
   const preferredCurrency = ru ? 'RUB' : 'USDT';
   const currency = chosenCurrency && currencies.includes(chosenCurrency) ? chosenCurrency
@@ -813,13 +813,13 @@ function BuyPage() {
       </button>)}</div>
       <section className="panel payment-panel"><h2>{t('paymentMethod')}</h2>
         <div className="payment-options">
-          <button type="button" className={method === 'robokassa' ? 'selected' : ''} disabled={busy || !sbpAvailable}
-            aria-pressed={method === 'robokassa'} onClick={() => { setChosenCurrency('RUB'); setChosenMethod('robokassa'); setError(''); }}>
+          <button type="button" className={method === 'prodamus' ? 'selected' : ''} disabled={busy || !sbpAvailable}
+            aria-pressed={method === 'prodamus'} onClick={() => { setChosenCurrency('RUB'); setChosenMethod('prodamus'); setError(''); }}>
             <CreditCard/><span><b>{ru ? 'Оплатить через СБП' : 'Pay via SBP'}</b>
-              <small>{sbpAvailable ? (ru ? 'Robokassa · ₽ · приложение вашего банка' : 'Robokassa · RUB · your banking app')
+              <small>{sbpAvailable ? (ru ? 'Prodamus · ₽ · приложение вашего банка' : 'Prodamus · RUB · your banking app')
                 : (ru ? 'Скоро · подключаем оплату в рублях' : 'Coming soon · RUB payments')}</small></span><i/>
           </button>
-        {methods.filter(item => item !== 'robokassa').map((item) => <button type="button" className={method === item ? 'selected' : ''} disabled={busy} aria-pressed={method === item} onClick={() => { setChosenMethod(item); setError(''); }} key={item}>
+        {methods.filter(item => item !== 'prodamus').map((item) => <button type="button" className={method === item ? 'selected' : ''} disabled={busy} aria-pressed={method === item} onClick={() => { setChosenMethod(item); setError(''); }} key={item}>
           {['nowpayments', 'ton'].includes(item) ? <Wallet/> : <Zap/>}<span>
             <b>{['nowpayments', 'ton'].includes(item) ? 'USDT' : `${currency === 'RUB' ? (ru ? 'Рубли' : 'RUB') : 'USDT'} · ${t('testPayment')}`}</b>
             <small>{['nowpayments', 'ton'].includes(item) ? 'USDT · TON' : (ru ? 'Без списания денег' : 'No money is charged')}</small>
@@ -842,9 +842,9 @@ function BuyPage() {
         </div> : <p>{ru ? 'Показана ориентировочная сумма. Точные сумма в рублях и курс фиксируются при создании счёта. Баланс зачисляется в USDT.' : 'This is an indicative amount. The exact RUB amount and exchange rate are locked when the invoice is created. Your balance is credited in USDT.'}</p>)}
         {currency === 'RUB' && <button className="button small ghost checkout-rate-refresh" type="button" disabled={busy || exchange.loading} onClick={() => { setError(''); void exchange.reload(); }}><RefreshCw size={15}/>{ru ? 'Обновить курс' : 'Refresh rate'}</button>}
         {method === 'mock' && <div className="info-box"><p>{ru ? 'Тестовый заказ: деньги не списываются. Ключ или пополнение выдаются после тестового подтверждения.' : 'Test order: no money is charged. The key or balance credit is issued after test confirmation.'}</p></div>}
-        {method === 'robokassa' && <p>{testMethods.includes(method)
-          ? (ru ? 'Тестовый платёж Robokassa: реальные деньги не списываются. Тестовый ключ не работает в продакшене.' : 'Robokassa test payment: no real money is charged. Test keys do not work in production.')
-          : (ru ? 'Откроется защищённая страница Robokassa. Оплатите через приложение банка или QR-код СБП. Зачислим баланс после подтверждения платежа.' : 'Robokassa will open a secure payment page. Pay in your banking app or with the SBP QR code. We credit your balance after payment confirmation.')}</p>}
+        {method === 'prodamus' && <p>{testMethods.includes(method)
+          ? (ru ? 'Тестовый платёж Prodamus: реальные деньги не списываются. Тестовый ключ не работает в продакшене.' : 'Prodamus test payment: no real money is charged. Test keys do not work in production.')
+          : (ru ? 'Откроется защищённая страница Prodamus. Оплатите через приложение банка или QR-код СБП. Зачислим баланс после подтверждения платежа.' : 'Prodamus will open a secure payment page. Pay in your banking app or with the SBP QR code. We credit your balance after payment confirmation.')}</p>}
         {method && ['nowpayments', 'ton'].includes(method) && <p>{ru ? 'Отправьте USDT в сети TON. Адрес и точная сумма будут в счёте. Комиссия сети оплачивается отдельно.' : 'Send USDT on the TON network. The invoice provides the address and exact amount. Network fees are separate.'}</p>}
         {error && <div className="form-error" role="alert">{error}</div>}
         {!available ? <button className="button wide ghost" type="button" onClick={() => void catalog.reload()}><RefreshCw size={16}/>{ru ? 'Проверить наличие' : 'Refresh availability'}</button>
@@ -877,7 +877,7 @@ function OrderPage() {
   const [actionError, setActionError] = useState('');
   const order = remote.data?.order.id === id ? remote.data?.order : undefined;
   const refresh = order?.status === 'PENDING' || order?.status === 'PAID'
-    || (['ton', 'robokassa'].includes(order?.paymentProvider ?? '') && ['EXPIRED', 'FAILED'].includes(order?.status ?? ''));
+    || (['ton', 'prodamus', 'robokassa'].includes(order?.paymentProvider ?? '') && ['EXPIRED', 'FAILED'].includes(order?.status ?? ''));
   const { reload } = remote;
   useEffect(() => {
     if (!refresh) return;
@@ -916,11 +916,11 @@ function OrderPage() {
         {order.paymentProvider === 'mock' ? <div className="info-box"><p>{ru ? 'Локальный тестовый счёт. Реальные деньги не списываются.' : 'Local test invoice. No real money is charged.'}</p></div>
           : meta.testPayment === true && <div className="info-box"><p>{ru ? 'Тестовый платёж — реальные деньги не списываются.' : 'Test payment — no real money is charged.'}</p></div>}
         {order.paymentProvider === 'admin_grant' && <div className="info-box"><p>{ru ? 'Бесплатный пробный ключ выдан администратором. Оплата не требуется. Лимит и срок действия указаны в разделе «API-ключи».' : 'An administrator issued this free trial key. No payment is required. See API keys for its allowance and expiration.'}</p></div>}
-        {order.paymentProvider === 'robokassa' && order.status === 'PENDING' && <div className="info-box"><p>{ru ? 'Ожидаем подтверждение платежа от Robokassa. Если вы уже оплатили, не оплачивайте повторно: статус обновится автоматически.' : 'Waiting for payment confirmation from Robokassa. If you have already paid, do not pay again: the status updates automatically.'}</p></div>}
+        {order.paymentProvider === 'prodamus' && order.status === 'PENDING' && <div className="info-box"><p>{ru ? 'Ожидаем подтверждение платежа от Prodamus. Если вы уже оплатили, не оплачивайте повторно: статус обновится автоматически.' : 'Waiting for payment confirmation from Prodamus. If you have already paid, do not pay again: the status updates automatically.'}</p></div>}
         {order.status === 'PAID' && <div className="info-box"><Activity/><p>{t(toppingUp ? 'paidAwaitingTopUpHint' : 'paidAwaitingKeyHint')}</p></div>}
         {actionError && <div className="form-error">{actionError}</div>}
         <div className="card-actions">
-          {pending && order.checkoutUrl && ['robokassa', 'stripe'].includes(order.paymentProvider) && <a className="button" href={order.checkoutUrl}>{order.paymentProvider === 'robokassa' ? (ru ? 'Оплатить через СБП' : 'Pay via SBP') : t('continuePayment')}<ArrowRight size={16}/></a>}
+          {pending && order.checkoutUrl && ['prodamus', 'stripe'].includes(order.paymentProvider) && <a className="button" href={order.checkoutUrl}>{order.paymentProvider === 'prodamus' ? (ru ? 'Оплатить через СБП' : 'Pay via SBP') : t('continuePayment')}<ArrowRight size={16}/></a>}
           {pending && order.paymentProvider === 'mock' && <button className="button" onClick={async () => {
             setActionError('');
             try { await api(`/api/payments/mock/${order.id}/complete`, { method: 'POST' }); await remote.reload(); }

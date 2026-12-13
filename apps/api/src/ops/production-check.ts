@@ -2,7 +2,7 @@ import { Decimal } from 'decimal.js';
 import { config } from '../config.js';
 import { closeDatabase, sql } from '../db/index.js';
 import { verifyPassword } from '../lib/crypto.js';
-import { availablePaymentMethods, robokassaConfigured } from '../services/payment-options.js';
+import { availablePaymentMethods, prodamusConfigured } from '../services/payment-options.js';
 
 // Read-only preflight. Prints check names and aggregates, never credentials or user data.
 async function main() {
@@ -14,13 +14,14 @@ async function main() {
   check(config.NODE_ENV === 'production', 'NODE_ENV=production');
   check(!config.ALLOW_MOCK_PAYMENTS && !config.paymentMethods.includes('mock'), 'Mock payments disabled');
   const methods = availablePaymentMethods();
-  check(methods.some(method => (method === 'robokassa' && config.paymentCurrencies.includes('RUB'))
+  check(methods.some(method => (method === 'prodamus' && config.paymentCurrencies.includes('RUB'))
     || (['ton', 'nowpayments'].includes(method) && config.paymentCurrencies.includes('USDT'))), 'At least one configured live payment method and currency');
-  if (config.paymentMethods.includes('robokassa')) {
-    if (robokassaConfigured()) {
-      check(!config.ROBOKASSA_TEST_MODE && config.paymentCurrencies.includes('RUB'), 'Robokassa live SBP checkout in RUB');
-      console.info('INFO Verify SBP activation, matching hash algorithm and ResultURL delivery in the Robokassa merchant account.');
-    } else console.info('INFO Robokassa awaits credentials; the SBP button is disabled. Other configured methods remain available.');
+  if (config.paymentMethods.includes('prodamus')) {
+    if (prodamusConfigured()) {
+      check(!config.PRODAMUS_TEST_MODE && config.paymentCurrencies.includes('RUB'), 'Prodamus live SBP checkout in RUB');
+      console.info('INFO Verify SBP activation, live mode and signed webhook delivery in the Prodamus merchant account.');
+      if (!config.PRODAMUS_SYS) console.info('INFO Configure the notification URL in Prodamus: ' + new URL('/api/webhooks/prodamus', config.PUBLIC_APP_URL).href);
+    } else console.info('INFO Prodamus awaits credentials; the SBP button is disabled. Other configured methods remain available.');
   }
   if (config.paymentMethods.includes('ton')) {
     check(Boolean(config.TON_RECEIVER_ADDRESS && config.TONCENTER_API_KEY), 'Direct TON wallet and indexer API key configured');

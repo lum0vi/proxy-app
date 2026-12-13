@@ -3,7 +3,7 @@ info:
   title: Ksapi API
   version: 0.1.0
   description: |
-    Store API and inference gateway for prepaid API keys. The selected package amount becomes the key's USDT balance. Pay in RUB through Robokassa or in USDT on TON through NOWPayments.
+    Store API and inference gateway for prepaid API keys. The selected package amount becomes the key's USDT balance. Pay in RUB through Prodamus or in USDT on TON through NOWPayments.
     OpenAI-compatible, Anthropic Messages, and Gemini requests draw from this shared balance.
     The gateway does not store prompt or response bodies and accepts stateless requests.
     Synchronous inference briefly waits for a concurrency slot (10 seconds by default).
@@ -96,7 +96,7 @@ paths:
                     description: Enabled checkout currencies; a method also needs complete provider credentials.
                   paymentMethods:
                     type: array
-                    items: { enum: [robokassa, nowpayments, ton, mock] }
+                    items: { enum: [prodamus, nowpayments, ton, mock] }
   /api/auth/register:
     post:
       tags: [Authentication]
@@ -196,10 +196,10 @@ paths:
                     items: { enum: [USDT, RUB] }
                   paymentMethods:
                     type: array
-                    items: { enum: [robokassa, nowpayments, ton, mock] }
+                    items: { enum: [prodamus, nowpayments, ton, mock] }
                   testPaymentMethods:
                     type: array
-                    items: { enum: [mock, robokassa] }
+                    items: { enum: [mock, prodamus] }
                     description: Methods currently issuing test keys; test funds cannot top up live keys.
                   cryptoCurrency:
                     type: [string, 'null']
@@ -285,7 +285,7 @@ paths:
       summary: Create a one-time checkout for a new key or an existing key top-up
       description: >-
         Omit topUpKeyId to buy a new API key. Include the ID of an owned, eligible key
-        to add the selected USDT amount to its balance after payment confirmation. Robokassa charges RUB at a locked exchange rate; NOWPayments charges USDT on TON. Key IDs
+        to add the selected USDT amount to its balance after payment confirmation. Prodamus charges RUB at a locked exchange rate; NOWPayments charges USDT on TON. Key IDs
         are available from GET /api/keys. The key secret and existing usage stay attached to the same key.
       operationId: createOrder
       security: [{ sessionCookie: [] }]
@@ -298,11 +298,11 @@ paths:
               required: [productId, paymentProvider]
               properties:
                 productId: { type: string, format: uuid }
-                paymentProvider: { enum: [robokassa, nowpayments, ton, mock] }
+                paymentProvider: { enum: [prodamus, nowpayments, ton, mock] }
                 paymentCurrency:
                   type: string
                   enum: [RUB, USDT]
-                  description: Payment currency. Robokassa supports RUB, NOWPayments supports USDT, and local mock payments support both. If omitted, defaults to RUB for Robokassa and USDT otherwise. The server locks the RUB exchange rate when creating the invoice; the key balance is always credited in USDT.
+                  description: Payment currency. Prodamus supports RUB, NOWPayments supports USDT, and local mock payments support both. If omitted, defaults to RUB for Prodamus and USDT otherwise. The server locks the RUB exchange rate when creating the invoice; the key balance is always credited in USDT.
                 topUpKeyId: { type: string, format: uuid }
       responses:
         '201':
@@ -1034,13 +1034,43 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+  /api/webhooks/prodamus:
+    post:
+      tags: [Store]
+      operationId: confirmProdamusPayment
+      summary: Process a signed Prodamus payment notification
+      description: >-
+        Only a signed success for the original order, form, mode and exact RUB amount can credit the balance.
+        The browser return URL cannot confirm a payment. Duplicate deliveries are idempotent.
+      security: []
+      parameters:
+        - in: header
+          name: Sign
+          required: true
+          description: HMAC-SHA256 of the entire canonical Prodamus payload.
+          schema: { type: string, pattern: '^[a-fA-F0-9]{64}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProdamusResult' }
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/ProdamusResult' }
+      responses:
+        '200':
+          description: Acknowledged. Only successful payments are recorded.
+          content:
+            text/plain:
+              schema: { type: string, example: success }
+        '400': { description: Invalid signature, malformed fields or order mismatch. }
+        '503': { description: Payment configuration unavailable. }
   /api/webhooks/robokassa:
     post:
       tags: [Store]
       operationId: confirmRobokassaPayment
-      summary: Confirm a signed Robokassa ResultURL notification
+      summary: Legacy Robokassa ResultURL for outstanding live invoices only
       description: >-
-        Configure this URL as ResultURL with POST in the merchant account.
+        Enabled only for a live merchant with the previous login and callback password configured.
         SignatureValue uses the configured hash (SHA256 by default) over the exact
         OutSum string, InvId, Password 2, and alphabetically sorted Shp_* parameters.
         The saved invoice, RUB amount, order, merchant and test mode must match.
@@ -1071,7 +1101,7 @@ paths:
         - { in: query, name: InvId, required: true, schema: { type: string, pattern: '^[1-9][0-9]{0,18}$' } }
         - { in: query, name: SignatureValue, required: true, schema: { type: string } }
         - { in: query, name: Shp_order, required: true, schema: { type: string, format: uuid } }
-        - { in: query, name: Shp_test, required: true, schema: { type: string, enum: ['0', '1'] } }
+        - { in: query, name: Shp_test, required: true, schema: { type: string, enum: ['0'] } }
       responses:
         '200':
           description: Same idempotent ACK as POST; additional Shp_* parameters must also be signed.
@@ -1451,6 +1481,17 @@ components:
         text/event-stream:
           schema: { type: string }
   schemas:
+    ProdamusResult:
+      type: object
+      required: [order_id, order_num, payment_status, sum, currency]
+      properties:
+        order_id: { type: [string, integer], description: Prodamus payment ID. }
+        order_num: { type: string, format: uuid, description: Original Ksapi order ID. }
+        payment_status: { type: string, example: success }
+        sum: { type: [string, number], example: '100.50' }
+        currency: { type: string, example: rub }
+        domain: { type: string, example: shop.payform.ru }
+        demo_mode: { type: [string, integer, boolean] }
     RobokassaResult:
       type: object
       required: [OutSum, InvId, SignatureValue, Shp_order, Shp_test]
@@ -1459,7 +1500,7 @@ components:
         InvId: { type: string, pattern: '^[1-9][0-9]{0,18}$', description: Positive signed 64-bit invoice number stored before checkout. }
         SignatureValue: { type: string, description: Hex hash using Password 2 and the merchant hash algorithm. }
         Shp_order: { type: string, format: uuid }
-        Shp_test: { type: string, enum: ['0', '1'] }
+        Shp_test: { type: string, enum: ['0'] }
     VideoCreate:
       type: object
       required: [model, prompt, seconds]
@@ -1699,7 +1740,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         status: { enum: [PENDING, PAID, FULFILLED, FAILED, EXPIRED, REFUNDED] }
-        paymentProvider: { enum: [robokassa, nowpayments, ton, mock, stripe, yookassa, admin_grant], description: 'admin_grant is an administrator-issued free trial and is never accepted at checkout. Stripe and YooKassa are historical providers.' }
+        paymentProvider: { enum: [prodamus, robokassa, nowpayments, ton, mock, stripe, yookassa, admin_grant], description: 'admin_grant is an administrator-issued free trial and is never accepted at checkout. Robokassa, Stripe and YooKassa are historical providers.' }
         amount: { type: string, description: Amount charged in the payment currency; zero for admin_grant. }
         currency: { type: string, description: RUB or USDT for new orders; original currency for historical orders. }
         creditAmount: { type: string, description: USDT credited exactly once after payment confirmation or administrative grant. }
