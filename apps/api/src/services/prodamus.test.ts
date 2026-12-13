@@ -34,7 +34,20 @@ describe('Prodamus SBP checkout', () => {
     expect(parseProdamusForm(body.toString())).toEqual({ ...fields, signature: prodamusSignature(fields, config.PRODAMUS_SECRET_KEY) });
     expect(body.toString()).not.toContain(config.PRODAMUS_SECRET_KEY);
   });
+  it('accepts a Prodamus short link for a live checkout with dashboard notifications', async () => {
+    Object.assign(config, { PRODAMUS_SYS: '', PRODAMUS_TEST_MODE: false });
+    const url = 'https://tiny.payform.ru/abc123';
+    const fetch = vi.fn().mockResolvedValue(new Response(url));
+    vi.stubGlobal('fetch', fetch);
+    const checkout = await createProdamusCheckout(order);
+    expect(checkout.checkoutUrl).toBe(url);
+    expect(checkout.metadata?.testPayment).toBe(false);
+    const fields = fetch.mock.calls[0]![1].body as URLSearchParams;
+    expect(fields.get('_param_ksapi_test')).toBe('0');
+    for (const key of ['demo_mode', 'sys', 'urlNotification']) expect(fields.has(key)).toBe(false);
+  });
   it.each(['error', 'http://payform.ru/x', 'https://payform.ru.evil.invalid/x', 'https://user@payform.ru/x',
+    'https://tiny.payform.ru.evil.invalid/x', 'https://tiny.payform.ru:8443/x', 'http://tiny.payform.ru/x',
     'https://another.payform.ru/x', 'https://payform.ru/'])('rejects an invalid checkout link %s', async link => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(link)));
     await expect(createProdamusCheckout(order)).rejects.toMatchObject({ statusCode: 502 });

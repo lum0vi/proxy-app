@@ -124,7 +124,7 @@ export async function createProdamusCheckout(order: CheckoutOrder): Promise<Chec
     } finally { await reader.cancel().catch(() => undefined); }
     const link = new URL(Buffer.concat(chunks).toString('utf8').trim());
     if (link.protocol !== 'https:' || link.username || link.password || link.pathname === '/' || link.href.length > 2048
-      || !['https://payform.ru', merchant.origin].includes(link.origin)) throw new Error('Invalid link origin');
+      || !['https://payform.ru', 'https://tiny.payform.ru', merchant.origin].includes(link.origin)) throw new Error('Invalid link origin');
     return { externalId: order.id, checkoutUrl: link.href, metadata: {
       merchantDomain: merchant.hostname, testPayment: config.PRODAMUS_TEST_MODE, paymentMethod: 'SBP',
     } };
