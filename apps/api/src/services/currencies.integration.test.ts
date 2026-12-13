@@ -78,7 +78,7 @@ integration('RUB checkout and USD ledger with HTTP payment providers', () => {
       throw new Error(`Unexpected outbound request to ${url.hostname}`);
     });
     config.paymentCurrencies.push('USDT');
-    config.paymentMethods.push('robokassa', 'nowpayments');
+    config.paymentMethods.push('robokassa', 'nowpayments', 'prodamus');
     const suffix = randomUUID();
     const [pool] = await sql<{ id: string }[]>`INSERT INTO upstream_pools (name, slug, base_url, credential_capacity)
       VALUES ('Currency test', ${`currency-${suffix}`}, ${base}, 5) RETURNING id`;
@@ -352,9 +352,9 @@ integration('RUB checkout and USD ledger with HTTP payment providers', () => {
   it('rejects payment currencies incompatible with real providers before creating an order or calling checkout', async () => {
     const before = await sql`SELECT id, status, upstream_credential_id FROM orders WHERE user_id = ${userId} ORDER BY id`;
     const beforeCryptoCreations = cryptoCheckoutRequests;
-    for (const [paymentProvider, paymentCurrency] of [['robokassa', 'USDT'], ['nowpayments', 'RUB']]) {
+    for (const [paymentProvider, paymentCurrency] of [['prodamus', 'USDT'], ['nowpayments', 'RUB']]) {
       const response = await app.inject({ method: 'POST', url: '/api/orders', headers: sessionHeaders,
-        payload: { ...offerAcceptance, productId, paymentProvider, paymentCurrency } });
+        payload: { ...offerAcceptance, productId, balanceUsd: '10.00', paymentProvider, paymentCurrency } });
       expect(response.statusCode).toBe(400);
       expect(response.json().error.code).toBe('INVALID_PAYMENT_CURRENCY');
     }

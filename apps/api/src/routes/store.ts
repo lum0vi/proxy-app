@@ -12,6 +12,7 @@ import { AppError, assertFound } from '../lib/errors.js';
 import { customerKeys } from '../services/customer-keys.js';
 import { createOrder, markOrderPaid, tryFulfillPaidOrder } from '../services/orders.js';
 import { activePeakMultiplier, calculateUsageCost, moneyString, retailMultiplier, retailPrice, retailUsageCost } from '../services/pricing.js';
+import { balancePurchaseOptions, balanceUsdSchema } from '../services/balance-purchase.js';
 import type { Protocol } from '../proxy/protocols.js';
 import { getPriceRates } from '../services/price-rates.js';
 import type { AuthenticatedRequest } from '../types.js';
@@ -19,7 +20,9 @@ import { checkoutOfferSchema } from '../legal/offer.js';
 
 const createOrderSchema = checkoutOfferSchema.extend({
   productId: z.string().uuid(),
-  paymentProvider: z.enum(['robokassa', 'nowpayments', 'ton', 'mock']),
+  balanceUsd: balanceUsdSchema.optional(),
+  expectedUsdRubRate: z.string().regex(/^\d{1,12}(?:\.\d{1,8})?$/).optional(),
+  paymentProvider: z.enum(['prodamus', 'nowpayments', 'ton', 'mock']),
   paymentCurrency: z.enum(['RUB', 'USD', 'USDT']).optional(),
   topUpKeyId: z.string().uuid().optional(),
 });
@@ -27,6 +30,7 @@ const createOrderSchema = checkoutOfferSchema.extend({
 const passwordSchema = z.object({ password: z.string().min(1).max(200) });
 
 const estimateSchema = z.object({
+  balanceUsd: balanceUsdSchema.optional(),
   model: z.string().min(1).max(200),
   inputTokens: z.coerce.number().int().min(0).max(1_100_000).default(0),
   imageCount: z.coerce.number().int().min(1).max(10).optional(),
@@ -89,7 +93,14 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
       WHERE p.active AND up.active
       ORDER BY p.wholesale_credits ASC, p.slug ASC
     `;
+    const options = rows.filter(product => product.durationDays === null && product.currency === 'USD');
+    const selected = config.CUSTOM_BALANCE_PRODUCT_ID
+      ? options.find(product => product.id === config.CUSTOM_BALANCE_PRODUCT_ID)
+      : options.find(product => product.slug === 'developer-key' && product.inventory > 0)
+        ?? options.find(product => product.inventory > 0) ?? options[0];
     return {
+      balancePurchase: balancePurchaseOptions(),
+      purchaseProductId: selected?.id ?? null,
       videoGenerationEnabled: config.VIDEO_GENERATION_ENABLED,
       products: rows.map(({ wholesaleCredits, models, ...product }) => {
         const price = retailPrice(wholesaleCredits);
@@ -109,7 +120,8 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
         };
       }),
       paymentMethods: config.salesEnabled ? availablePaymentMethods() : [],
-      testPaymentMethods: availablePaymentMethods().filter(method => method === 'mock' || (method === 'robokassa' && config.ROBOKASSA_TEST_MODE)),
+      testPaymentMethods: availablePaymentMethods().filter(method => method === 'mock' || (method === 'prodamus' && config.PRODAMUS_TEST_MODE)
+        || (method === 'robokassa' && config.ROBOKASSA_TEST_MODE)),
       paymentCurrencies: config.salesEnabled ? config.paymentCurrencies : [],
       currency: 'USD',
     };
@@ -146,7 +158,7 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
     return {
       cost: cost.toFixed(8),
       currency: 'USD',
-      requestsPerKey: cost.gt(0) ? price.dividedToIntegerBy(cost).toFixed(0) : null,
+      requestsPerKey: cost.gt(0) ? new Decimal(usage.balanceUsd ?? price).dividedToIntegerBy(cost).toFixed(0) : null,
       longContextApplied: !imageCount && terms.longContextThreshold !== null && usage.inputTokens > terms.longContextThreshold,
       peakApplied: Number(peak) > 1,
     };

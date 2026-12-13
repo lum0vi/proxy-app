@@ -29,17 +29,15 @@ const examples = [
   { label: ['Большой контекст', 'Long context'], input: 300000, cached: 120000, output: 3000 },
 ];
 
-export function UsageEstimator({ products, exchange }: { products: Product[]; exchange: PriceRates | null }) {
+export function UsageEstimator({ product, balanceUsd, exchange }: { product: Product; balanceUsd: string; exchange: PriceRates | null }) {
   const { locale } = usePreferences();
   const ru = locale === 'ru';
-  const [selectedProduct, setSelectedProduct] = useState('');
   const [selectedModel, setSelectedModel] = useState('');
   const [tokens, setTokens] = useState({ input: '12000', cached: '4000', output: '1500', write5m: '0', write1h: '0' });
   const [imageCount, setImageCount] = useState('1');
   const [videoDuration, setVideoDuration] = useState('');
   const [quote, setQuote] = useState<{ url: string; value?: Estimate }>({ url: '' });
   const [attempt, setAttempt] = useState(0);
-  const product = products.find(({ id }) => id === selectedProduct) ?? products[0];
   const models = product?.models ?? [];
   const model = models.find(({ model }) => model === selectedModel) ?? models.find(({ model }) => model === defaultModel) ?? models[0];
   const images = model?.protocol === 'IMAGES';
@@ -54,6 +52,7 @@ export function UsageEstimator({ products, exchange }: { products: Product[]; ex
     && input + output > 0 && input <= 1_100_000 && cached + Number(write5m) + Number(write1h) <= input && output <= 128_000;
   const query = new URLSearchParams(videos ? { model: model.model, inputTokens: '0', outputTokens: '0', videoSeconds } : images ? { model: model.model, inputTokens: '0', outputTokens: '0', imageCount }
     : { model: model?.model ?? '', inputTokens: tokens.input, cachedInputTokens: tokens.cached, outputTokens: tokens.output, cacheWrite5mTokens: write5m, cacheWrite1hTokens: write1h });
+  query.set('balanceUsd', balanceUsd);
   const url = valid && model && product ? `/api/products/${product.id}/estimate?${query}` : '';
 
   useEffect(() => {
@@ -67,7 +66,6 @@ export function UsageEstimator({ products, exchange }: { products: Product[]; ex
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [url, attempt]);
 
-  if (!product) return <p className="store-muted">{ru ? 'Калькулятор появится после добавления пакетов.' : 'The calculator will be available when packages are added.'}</p>;
   const result = quote.url === url ? quote.value : undefined;
   const inputs: [keyof typeof tokens, string, number, number][] = [
     ['input', ru ? 'Вход, токены' : 'Input tokens', 0, 1_100_000],
@@ -80,9 +78,7 @@ export function UsageEstimator({ products, exchange }: { products: Product[]; ex
   return <div className="estimate-panel">
     <div className="estimate-form">
       <div className="estimate-selects">
-        <label className="field"><span>{ru ? 'Пакет' : 'Package'}</span><select value={product.id} onChange={(event) => setSelectedProduct(event.target.value)}>
-          {products.map((item) => <option key={item.id} value={item.id}>{item.name}{exchange && ` · ≈ ${money(Number(item.retailPrice) * Number(exchange.usdToRub), locale, 'RUB')}`}</option>)}
-        </select></label>
+        <label className="field"><span>{ru ? 'Баланс ключа' : 'Key balance'}</span><Link className="button ghost" to="/#pricing">{money(balanceUsd, locale)}</Link></label>
         <label className="field"><span>{ru ? 'Модель' : 'Model'}</span><select value={model?.model ?? ''} disabled={!model} onChange={(event) => setSelectedModel(event.target.value)}>
           {!model && <option value="">{ru ? 'Тарифы пока не заданы' : 'Rates are unavailable'}</option>}
           {families.map((name) => <optgroup key={name} label={name}>{models.filter((item) => family(item.model, item.protocol) === name).map((item) => <option key={item.model}>{item.model}</option>)}</optgroup>)}
@@ -106,7 +102,7 @@ export function UsageEstimator({ products, exchange }: { products: Product[]; ex
     <div className="estimate-result">
       <span className="estimate-icon"><Calculator size={22}/></span>
       <div aria-live="polite">
-        <span>{ru ? 'Примерно запросов на пакет' : 'Estimated requests per package'}</span>
+        <span>{ru ? 'Примерно запросов на этот баланс' : 'Estimated requests for this balance'}</span>
         <strong>{result?.requestsPerKey != null ? new Intl.NumberFormat(locale).format(BigInt(result.requestsPerKey)) : '—'}</strong>
         <p>{ru ? 'Стоимость запроса' : 'Cost per request'} {result && exchange ? `≈ ${money(Number(result.cost) * Number(exchange.usdToRub), locale, 'RUB', 8)}` : '—'}</p>
         {result && <p>{ru ? 'Расход с баланса' : 'Key credit used'} · {money(result.cost, locale, 'USD', 8)}</p>}
@@ -114,7 +110,7 @@ export function UsageEstimator({ products, exchange }: { products: Product[]; ex
         {result?.peakApplied && <p>{ru ? 'Применена ставка часов пик' : 'Peak-hour rate applied'}</p>}
         {url && quote.url === url && !result && <button type="button" className="text-button" onClick={() => { setQuote({ url: '' }); setAttempt(attempt + 1); }}>{ru ? 'Повторить расчёт' : 'Retry estimate'}</button>}
       </div>
-      {product.inventory > 0 && <Link className="button small" to={`/dashboard/buy?product=${product.id}`}>{ru ? 'Выбрать пакет' : 'Choose package'} <ArrowRight size={16}/></Link>}
+      {product.inventory > 0 && <Link className="button small" to={`/dashboard/buy?balanceUsd=${balanceUsd}`}>{ru ? 'Купить ключ' : 'Buy key'} <ArrowRight size={16}/></Link>}
     </div>
   </div>;
 }
@@ -142,7 +138,7 @@ export function ModelCatalog({ products, exchange }: { products: Product[]; exch
       </div>
       {displayCurrency === 'RUB' && <p className="catalog-currency-note">{ru ? 'Справочный эквивалент по текущему курсу. Списание с баланса — в USD.' : 'Indicative equivalent at the current exchange rate. Usage is charged in USD.'}</p>}</div>}
       <div className="table-scroll"><table>
-        <caption>{ru ? 'Ставки пакета' : 'Rates for'} {product.name}</caption>
+        <caption>{ru ? 'Ставки моделей' : 'Model rates'}</caption>
         <thead><tr>{[ru ? 'Модель' : 'Model', ru ? 'Вход (млн. токенов)' : 'Input (1M tokens)', ru ? 'Кэш (млн. токенов)' : 'Cache (1M tokens)', ru ? 'Ответ (млн. токенов)' : 'Output (1M tokens)', ru ? 'Изображения / видео' : 'Images / video', ru ? 'Доступ' : 'Access'].map((label) => <th key={label}>{label}</th>)}</tr></thead>
         <tbody>{rates.map((rate) => <tr key={rate.model}>
           <td><code>{rate.model}</code>{Object.keys(rate.mediaOptions ?? {}).length > 0 && <small className="catalog-status">{Object.entries(rate.mediaOptions).map(([key, values]) => `${key}: ${values.join(", ")}`).join(" · ")}</small>}{rate.longContextThreshold && <small className="catalog-status">{Number(rate.longContextMultiplier)}× &gt; {new Intl.NumberFormat(locale).format(rate.longContextThreshold)}</small>}{Number(rate.peakMultiplier) > 1 && <small className="catalog-status">{Number(rate.peakMultiplier)}× {ru ? 'в часы пик' : 'at peak times'}</small>}</td>
