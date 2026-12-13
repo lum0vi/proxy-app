@@ -42,6 +42,20 @@ export const proxyRequests = new Counter({
   registers: [metricsRegistry],
 });
 
+export const routeSelectionDuration = new Histogram({
+  name: 'proxiapp_route_selection_seconds',
+  help: 'Time to authorize, select and reserve a model route, including rejections and reroutes',
+  buckets: [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 3],
+  registers: [metricsRegistry],
+});
+
+export const routeFailovers = new Counter({
+  name: 'proxiapp_route_failovers_total',
+  help: 'Safe switches to another credential before generation',
+  labelNames: ['reason'] as const,
+  registers: [metricsRegistry],
+});
+
 export const proxyDuration = new Histogram({
   name: 'proxiapp_proxy_request_duration_seconds',
   help: 'End-to-end upstream request duration, including streams',

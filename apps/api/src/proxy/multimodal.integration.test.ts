@@ -89,6 +89,7 @@ integration('native SDKs, images and durable video billing', () => {
     });
     upstream.post('/v1/videos', async (request, reply) => {
       const body = await bodyOf(request); videoCalls++;
+      if (request.headers.authorization === `Bearer ${rootSlug}-video-busy`) return reply.code(429).send({ error: { code: 'rate_limit_exceeded' } });
       if (body.prompt === 'reject') return reply.code(422).send({ error: { message: 'private upstream detail' } });
       if (body.prompt === 'ambiguous') return reply.code(503).send({ error: { message: 'private upstream detail' } });
       const id = `provider_video_${videoCalls}`;
@@ -293,7 +294,8 @@ integration('native SDKs, images and durable video billing', () => {
     expect(await sql`SELECT 1 FROM request_leases l JOIN video_jobs j ON j.lease_id = l.id WHERE j.id = ${result.id.slice(6)}`).toHaveLength(0);
   });
 
-  it('retains uncertain reservations, exposes admin review and never retries ambiguous generation', async () => {
+  it('retains uncertain reservations, exposes admin review and never retries ambiguous generation', async ({ onTestFinished }) => {
+    onTestFinished(async () => { await sql`UPDATE upstream_credentials SET routing_retry_at = NULL WHERE id = ${credentials[4]!}`; });
     const before = await balance(); const idempotency = randomUUID(); const calls = videoCalls;
     const create = () => app.inject({ method: 'POST', url: '/v1/videos', headers: { ...headers(), 'idempotency-key': idempotency }, payload: videoBody('ambiguous') });
     const response = await create(); const id = (response.json().id as string).slice(6);
@@ -331,6 +333,38 @@ integration('native SDKs, images and durable video billing', () => {
       videos.get(row!.upstreamId)!.status = 'failed'; await refreshVideoJob(id, true);
       expect(await balance()).toBe(original!.used);
     } finally { await sql`UPDATE api_keys SET credits_total = ${original!.total} WHERE id = ${keyIds[0]!}`; }
+  });
+
+  it('moves a rejected video submission and its durable hold together, then polls and settles only the accepted job', async () => {
+    const idempotency = randomUUID();
+    const before = await balance();
+    const calls = videoCalls;
+    await sql`UPDATE upstream_pools SET routing_priority = 20 WHERE id = ${pools[4]!}`;
+    const [backup] = await sql`INSERT INTO upstream_pools(name, slug, base_url, protocol, parent_pool_id)
+      SELECT 'Video alternative', ${rootSlug + '-video-busy'}, base_url, protocol, parent_pool_id
+      FROM upstream_pools WHERE id = ${pools[4]!} RETURNING id`;
+    pools.push(backup!.id);
+    await sql`INSERT INTO model_rates(pool_id,model,per_second,media_options)
+      SELECT ${backup!.id}, model, 0.05, media_options FROM model_rates WHERE pool_id = ${pools[4]!}`;
+    const [busy] = await sql`INSERT INTO upstream_credentials(pool_id, label, encrypted_key, key_hint)
+      VALUES (${backup!.id}, 'Busy', ${encryptSecret(rootSlug + '-video-busy')}, 'masked') RETURNING id`;
+    await refreshUpstreamCatalog(busy!.id);
+    const create = () => app.inject({ method: 'POST', url: '/v1/videos',
+      headers: { ...headers(), 'idempotency-key': idempotency }, payload: videoBody('retry-video') });
+    const result = await create();
+    expect(result.json().status).toBe('queued');
+    const id = String(result.json().id).slice(6);
+    const [job] = await sql`SELECT j.upstream_id, j.upstream_credential_id, j.accounting, l.retail_reserved_cost::text AS held,
+      l.upstream_credential_id AS reserved_on, u.upstream_credential_id AS billed_on FROM video_jobs j
+      JOIN request_leases l ON l.id = j.lease_id JOIN usage_records u ON u.request_id = j.request_id WHERE j.id = ${id}`;
+    expect(job).toMatchObject({ upstreamCredentialId: credentials[4], reservedOn: credentials[4], billedOn: credentials[4],
+      held: '0.80000000', accounting: { credential: { id: credentials[4], encryptedKey: '' } } });
+    expect(videoCalls).toBe(calls + 2);
+    videos.get(job!.upstreamId)!.status = 'completed';
+    await refreshVideoJob(id, true);
+    expect((await create()).json().status).toBe('completed');
+    expect(videoCalls).toBe(calls + 2);
+    expect(Number(await balance()) - Number(before)).toBeCloseTo(0.8, 8);
   });
 
   it('buys 1, 2 and 5 USD top-ups and their RUB equivalents without changing the existing key', async () => {

@@ -1,6 +1,7 @@
 import { config } from '../config.js';
 import { sql } from '../db/index.js';
 import { decryptSecret, upstreamKeyFingerprint } from '../lib/crypto.js';
+import { upstreamOrigin } from '../lib/upstream-url.js';
 import { catalogHeaders, type Protocol } from '../proxy/protocols.js';
 
 interface CredentialToCheck {
@@ -69,7 +70,7 @@ export async function refreshUpstreamCatalog(id: string, request: typeof fetch =
   let fingerprint: string | null = null;
   const signal = AbortSignal.timeout(15_000);
   try {
-    if (config.NODE_ENV === 'production' && new URL(credential.baseUrl).protocol !== 'https:') throw new Error('Insecure upstream URL');
+    if (!upstreamOrigin(credential.baseUrl)) throw new Error('Invalid upstream URL');
     const secret = decryptSecret(credential.encryptedKey);
     fingerprint = upstreamKeyFingerprint(secret);
     const fetchCatalog = (path: string, protocol: Protocol) => request(`${credential.baseUrl.replace(/\/+$/, '')}${path}`, {

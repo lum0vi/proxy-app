@@ -8,6 +8,7 @@ import { config } from '../config.js';
 import { sql } from '../db/index.js';
 import { encryptSecret, keyHint, upstreamKeyFingerprint } from '../lib/crypto.js';
 import { AppError, assertFound } from '../lib/errors.js';
+import { upstreamOrigin } from '../lib/upstream-url.js';
 import { protocols } from '../proxy/protocols.js';
 import { adminVideoRoutes } from '../proxy/videos.js';
 import { isDuplicateUpstreamKey, refreshUpstreamCatalog } from '../services/upstream-catalog.js';
@@ -21,13 +22,7 @@ import { createTrialKey, revokeTrialKey, trialKeySchema } from '../services/tria
 const poolSchema = z.object({
   name: z.string().trim().min(2).max(100),
   slug: z.string().regex(/^[a-z0-9-]+$/).max(80),
-  baseUrl: z.string().url().refine((value) => {
-    try {
-      const url = new URL(value);
-      return (url.protocol === 'https:' || (config.NODE_ENV !== 'production' && url.protocol === 'http:'))
-        && !url.username && !url.password && !url.search && !url.hash;
-    } catch { return false; }
-  }, 'Use a plain HTTPS API base URL (HTTP is allowed in development)')
+  baseUrl: z.string().url().refine(value => !!upstreamOrigin(value), 'Use a plain HTTPS API base URL (HTTP is allowed in development)')
     .transform((value) => value.replace(/\/+$/, '').replace(/\/v1(?:beta)?$/, '')),
   credentialCapacity: z.number().int().min(1).max(1000).default(config.USERS_PER_UPSTREAM_KEY),
   protocol: z.enum(protocols).default('OPENAI'),
@@ -44,6 +39,23 @@ const credentialSchema = z.object({
   spendLimit: z.string().regex(/^\d+(?:\.\d+)?$/).nullable().optional(),
   testOnly: z.boolean().default(false),
 });
+// Call while holding the credential row lock. Pending generations and video
+// downloads must keep using the exact secret on which they were accepted.
+async function assertCredentialIdle(tx: TransactionSql, id: string) {
+  const [blocked] = await tx`
+    SELECT 1 WHERE EXISTS (
+      SELECT 1 FROM request_leases WHERE upstream_credential_id = ${id} AND expires_at > now()
+    ) OR EXISTS (
+      SELECT 1 FROM video_jobs WHERE upstream_credential_id = ${id} AND (
+        state NOT IN ('COMPLETED', 'FAILED') OR (state = 'COMPLETED' AND (expires_at IS NULL OR expires_at > now()))
+      )
+    ) OR EXISTS (
+      SELECT 1 FROM ce_key_provisioning_jobs WHERE credential_id = ${id}
+    )
+  `;
+  if (blocked) throw new AppError(409, 'CREDENTIAL_IN_USE', 'The key is still needed for active requests, accessible videos, or CE provisioning.');
+}
+
 const keyListQuery = z.object({
   activeOnly: z.enum(['true', 'false']).default('true').transform(value => value === 'true'),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
@@ -225,7 +237,13 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       SELECT uc.id, uc.pool_id, up.name AS pool_name, uc.label, uc.key_hint, uc.status, uc.priority, uc.test_only,
         uc.max_concurrency, uc.spend_limit::text, uc.spend_used::text, uc.last_health_at,
         uc.available_models, uc.catalog_valid_until,
-        uc.last_used_at, uc.last_error, uc.created_at,
+        uc.last_used_at, uc.last_error, uc.created_at, uc.routing_retry_at,
+        (SELECT count(*)::int FROM request_leases l WHERE l.upstream_credential_id = uc.id
+          AND l.in_flight AND l.expires_at > now()) AS in_flight,
+        (SELECT jsonb_build_object('model', r.model, 'endpoint', r.endpoint, 'firstByteMs', r.first_byte_ms,
+           'bytesPerSecond', r.bytes_per_second, 'measuredAt', r.measured_at)
+         FROM upstream_route_stats r WHERE r.upstream_credential_id = uc.id AND r.measured_at > now() - interval '30 minutes'
+         ORDER BY r.measured_at DESC LIMIT 1) AS recent_speed,
         COALESCE(s.assigned, 0) AS assigned_keys, COALESCE(load.active_users, 0) AS assigned_users
       FROM upstream_credentials uc
       JOIN upstream_pools up ON up.id = uc.pool_id
@@ -245,7 +263,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         uc.priority DESC, COALESCE(load.active_users, 0) ASC,
         uc.last_used_at ASC NULLS FIRST, up.name, uc.created_at, uc.id
     `;
-    return { credentials };
+    return { credentials, priceTolerancePercent: config.ROUTING_PRICE_TOLERANCE_PERCENT, maxAttempts: config.ROUTING_MAX_ATTEMPTS };
   });
 
   app.post('/api/admin/pools/:poolId/credentials', async (request, reply) => {
@@ -282,29 +300,38 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       apiKey: z.string().trim().min(8).max(2000).optional(),
     }).parse(request.body);
     const recheck = Boolean(body.apiKey) || body.status === 'ACTIVE' || body.testOnly !== undefined;
-    const rows = await sql<{ id: string }[]>`
-      UPDATE upstream_credentials SET
-        label = COALESCE(${body.label ?? null}, label),
-        status = CASE WHEN ${body.status === 'DISABLED' || body.status === 'EXHAUSTED'} THEN ${body.status ?? null}::text
-                      WHEN ${recheck} AND (status <> 'DISABLED' OR ${body.status === 'ACTIVE'}) THEN 'DEGRADED'
-                      ELSE COALESCE(${body.status ?? null}, status) END,
-        priority = COALESCE(${body.priority ?? null}, priority),
-        max_concurrency = COALESCE(${body.maxConcurrency ?? null}, max_concurrency),
-        test_only = COALESCE(${body.testOnly ?? null}, test_only),
-        spend_limit = CASE WHEN ${body.spendLimit === null} THEN NULL ELSE COALESCE(${body.spendLimit ?? null}, spend_limit) END,
-        encrypted_key = CASE WHEN ${Boolean(body.apiKey)} THEN ${body.apiKey ? encryptSecret(body.apiKey) : ''} ELSE encrypted_key END,
-        key_fingerprint = COALESCE(${body.apiKey ? upstreamKeyFingerprint(body.apiKey) : null}, key_fingerprint),
-        key_hint = CASE WHEN ${Boolean(body.apiKey)} THEN ${body.apiKey ? keyHint(body.apiKey) : ''} ELSE key_hint END,
-        available_models = CASE WHEN ${recheck} THEN ARRAY[]::text[] ELSE available_models END,
-        catalog_valid_until = CASE WHEN ${recheck} THEN NULL ELSE catalog_valid_until END,
-        updated_at = now()
-      WHERE id = ${params.id} AND deleted_at IS NULL RETURNING id
-    `.catch((error: unknown) => {
-      if (isDuplicateUpstreamKey(error)) throw new AppError(409, 'UPSTREAM_KEY_DUPLICATE', 'This provider key is already registered');
-      throw error;
+    await sql.begin(async tx => {
+      if (body.apiKey) {
+        const [current] = await tx`SELECT id FROM upstream_credentials WHERE id = ${params.id} AND deleted_at IS NULL FOR UPDATE`;
+        assertFound(current, 'CREDENTIAL_NOT_FOUND', 'Upstream key not found');
+        await assertCredentialIdle(tx, params.id);
+        await tx`DELETE FROM upstream_route_stats WHERE upstream_credential_id = ${params.id}`;
+      }
+      const rows = await tx<{ id: string }[]>`
+        UPDATE upstream_credentials SET
+          label = COALESCE(${body.label ?? null}, label),
+          status = CASE WHEN ${body.status === 'DISABLED' || body.status === 'EXHAUSTED'} THEN ${body.status ?? null}::text
+                        WHEN ${recheck} AND (status <> 'DISABLED' OR ${body.status === 'ACTIVE'}) THEN 'DEGRADED'
+                        ELSE COALESCE(${body.status ?? null}, status) END,
+          priority = COALESCE(${body.priority ?? null}, priority),
+          max_concurrency = COALESCE(${body.maxConcurrency ?? null}, max_concurrency),
+          test_only = COALESCE(${body.testOnly ?? null}, test_only),
+          spend_limit = CASE WHEN ${body.spendLimit === null} THEN NULL ELSE COALESCE(${body.spendLimit ?? null}, spend_limit) END,
+          encrypted_key = CASE WHEN ${Boolean(body.apiKey)} THEN ${body.apiKey ? encryptSecret(body.apiKey) : ''} ELSE encrypted_key END,
+          key_fingerprint = COALESCE(${body.apiKey ? upstreamKeyFingerprint(body.apiKey) : null}, key_fingerprint),
+          key_hint = CASE WHEN ${Boolean(body.apiKey)} THEN ${body.apiKey ? keyHint(body.apiKey) : ''} ELSE key_hint END,
+          routing_retry_at = CASE WHEN ${Boolean(body.apiKey)} THEN NULL ELSE routing_retry_at END,
+          available_models = CASE WHEN ${recheck} THEN ARRAY[]::text[] ELSE available_models END,
+          catalog_valid_until = CASE WHEN ${recheck} THEN NULL ELSE catalog_valid_until END,
+          updated_at = now()
+        WHERE id = ${params.id} AND deleted_at IS NULL RETURNING id
+      `.catch((error: unknown) => {
+        if (isDuplicateUpstreamKey(error)) throw new AppError(409, 'UPSTREAM_KEY_DUPLICATE', 'This provider key is already registered');
+        throw error;
+      });
+      assertFound(rows[0], 'CREDENTIAL_NOT_FOUND', 'Upstream key not found');
+      await audit(request, 'UPDATE', 'UPSTREAM_CREDENTIAL', params.id, { ...body, apiKey: body.apiKey ? '[REDACTED]' : undefined }, tx);
     });
-    assertFound(rows[0], 'CREDENTIAL_NOT_FOUND', 'Upstream key not found');
-    await audit(request, 'UPDATE', 'UPSTREAM_CREDENTIAL', params.id, { ...body, apiKey: body.apiKey ? '[REDACTED]' : undefined });
     if (recheck) await checkCatalogForAdmin(request, params.id);
     return { ok: true };
   });
@@ -318,18 +345,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       const current = assertFound(credential, 'CREDENTIAL_NOT_FOUND', 'Upstream key not found');
       if (current.deletedAt) return;
 
-      const [blocked] = await tx`
-        SELECT 1 WHERE EXISTS (
-          SELECT 1 FROM request_leases WHERE upstream_credential_id = ${id} AND expires_at > now()
-        ) OR EXISTS (
-          SELECT 1 FROM video_jobs WHERE upstream_credential_id = ${id} AND (
-            state NOT IN ('COMPLETED', 'FAILED') OR (state = 'COMPLETED' AND (expires_at IS NULL OR expires_at > now()))
-          )
-        ) OR EXISTS (
-          SELECT 1 FROM ce_key_provisioning_jobs WHERE credential_id = ${id}
-        )
-      `;
-      if (blocked) throw new AppError(409, 'CREDENTIAL_IN_USE', 'The key is still needed for active requests, accessible videos, or CE provisioning.');
+      await assertCredentialIdle(tx, id);
 
       // Retain the row for orders, usage history, and automatic reassignment of client keys.
       await tx`UPDATE upstream_credentials SET status = 'DISABLED', encrypted_key = '', key_fingerprint = NULL,

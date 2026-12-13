@@ -6,7 +6,8 @@ import { config } from '../config.js';
 import { sql, type Database } from '../db/index.js';
 import { decryptSecret, sha256 } from '../lib/crypto.js';
 import { AppError } from '../lib/errors.js';
-import { proxyRequests } from '../observability/metrics.js';
+import { RouteScope } from './routing.js';
+import { UpstreamDispatch, videoSnapshot } from './dispatch.js';
 import type { AuthenticatedRequest } from '../types.js';
 import { acquireLease, assertVideoGenerationAllowed, emptyUsage, finalizeUsage, keyHash, resolveKey, type LeaseContext } from './accounting.js';
 import { prepareMedia } from './media.js';
@@ -62,7 +63,7 @@ function upstreamUrl(job: VideoJob, suffix = '') {
   return `${job.accounting.credential.baseUrl.replace(/\/+$/, '')}/v1/videos/${encodeURIComponent(job.upstreamId)}${suffix}`;
 }
 
-async function jsonResponse(response: Response) {
+async function jsonResponse(response: Response, observe?: (bytes: number) => void) {
   if (!response.body || !isJsonMediaType(mediaType(response.headers.get('content-type')))) {
     await response.body?.cancel(); throw new Error('Invalid video response');
   }
@@ -73,6 +74,7 @@ async function jsonResponse(response: Response) {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
+      observe?.(value.length);
       size += value.length;
       if (size > 1024 * 1024) throw new Error('Video response too large');
       chunks.push(value);
@@ -185,6 +187,8 @@ export async function videoRoutes(app: FastifyInstance) {
     const supplied = request.headers['idempotency-key'];
     if (supplied !== undefined && (typeof supplied !== 'string' || !/^[\x21-\x7e]{1,200}$/.test(supplied))) throw new AppError(400, 'INVALID_IDEMPOTENCY_KEY', 'Invalid Idempotency-Key');
     const idempotency = supplied ? sha256(String(supplied)) : null;
+    const scope = new RouteScope();
+    const hash = keyHash(request);
     const created = await withModelDatabase(db => db.begin(async tx => {
       if (idempotency) {
         await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`video:${key.id}:${idempotency}`}, 0))`;
@@ -194,38 +198,32 @@ export async function videoRoutes(app: FastifyInstance) {
           return { id: previous.id, fresh: false, lease: previous.accounting };
         }
       }
-      const lease = await acquireLease(keyHash(request), '/v1/videos', body, tx);
+      const lease = await acquireLease(hash, '/v1/videos', body, tx, scope);
       const id = randomUUID();
       // Async reservations survive restarts and cannot expire while billing is uncertain.
       await tx`UPDATE request_leases SET expires_at = '9999-12-31T00:00:00Z' WHERE id = ${lease.id}`;
-      const snapshot = { ...lease, credential: { ...lease.credential, encryptedKey: '' } };
       await tx`INSERT INTO video_jobs (id, api_key_id, upstream_credential_id, lease_id, request_id, model, seconds, size, idempotency_key, input_hash, accounting)
         VALUES (${id}, ${key.id}, ${lease.credential.id}, ${lease.id}, ${lease.requestId}, ${body.model}, ${body.videoSeconds!},
-          ${typeof body.media?.size === 'string' ? body.media.size : null}, ${idempotency}, ${body.inputHash!}, ${tx.json(JSON.parse(JSON.stringify(snapshot)))})`;
+          ${typeof body.media?.size === 'string' ? body.media.size : null}, ${idempotency}, ${body.inputHash!}, ${tx.json(videoSnapshot(lease))})`;
       return { id, fresh: true, lease };
     }));
     reply.header('cache-control', 'no-store').header('x-proxy-request-id', created.lease.requestId);
     if (created.fresh) {
-      let status = '502';
+      const dispatch = new UpstreamDispatch(created.lease, scope, request, hash, '/v1/videos', body, created.id);
       try {
-        const response = await fetch(`${created.lease.credential.baseUrl.replace(/\/+$/, '')}/v1/videos`, {
-          method: 'POST', headers: { authorization: `Bearer ${decryptSecret(created.lease.credential.encryptedKey)}`,
-            'content-type': body.contentType, 'idempotency-key': created.id, 'x-proxy-request-id': created.lease.requestId },
-          body: new Uint8Array(body.buffer), redirect: 'manual', signal: AbortSignal.timeout(Math.min(60_000, config.UPSTREAM_REQUEST_TIMEOUT_MS)),
-        });
-        status = String(response.status);
+        const response = await dispatch.send(AbortSignal.timeout(Math.min(60_000, config.UPSTREAM_REQUEST_TIMEOUT_MS)));
         if (response.ok) {
-          const value = await jsonResponse(response);
+          const value = await jsonResponse(response, dispatch.observe);
           await withModelDatabase(db => applyResult(created.id, value, false, undefined, db));
-        }
-        else {
-          await response.body?.cancel();
-          if ([400, 401, 402, 403, 404, 413, 415, 422, 429].includes(response.status)) {
-            await withModelDatabase(db => applyResult(created.id, {}, true, undefined, db));
-          } else await withModelDatabase(db => review(created.id, 'VIDEO_SUBMISSION_UNCONFIRMED', db));
-        }
-      } catch { await withModelDatabase(db => review(created.id, 'VIDEO_SUBMISSION_UNCONFIRMED', db)); }
-      finally { proxyRequests.inc({ provider: created.lease.credential.providerSlug, endpoint: '/v1/videos', status }); }
+          if (value.status !== 'failed') await dispatch.recordSpeed();
+        } else if (!dispatch.rejected?.uncertain &&
+          (dispatch.rejected?.failure || [400, 401, 402, 403, 404, 413, 415, 422, 429].includes(response.status))) {
+          await withModelDatabase(db => applyResult(created.id, {}, true, undefined, db));
+        } else await withModelDatabase(db => review(created.id, 'VIDEO_SUBMISSION_UNCONFIRMED', db));
+      } catch {
+        if (!dispatch.attempted) await withModelDatabase(db => applyResult(created.id, {}, true, undefined, db));
+        else await withModelDatabase(db => review(created.id, 'VIDEO_SUBMISSION_UNCONFIRMED', db));
+      } finally { dispatch.finish(String(dispatch.status ?? 502)); }
     }
     return publicJob(await withModelDatabase(db => jobRow(created.id, db)));
   });

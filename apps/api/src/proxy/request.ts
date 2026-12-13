@@ -109,6 +109,12 @@ export function prepareInference(request: FastifyRequest, endpoint: string, keyI
     throw new AppError(415, 'JSON_REQUIRED', 'This endpoint requires a JSON object');
   }
   const json = { ...request.body } as Record<string, unknown>;
+  // Some OpenAI-compatible aggregators accept their own routing extensions.
+  // Allowing those would bypass the catalog, price and endpoint checks here.
+  if (['provider', 'providers', 'models', 'route', 'fallbacks', 'upstream', 'base_url', 'api_key', 'extra_headers']
+    .some(field => json[field] != null)) {
+    throw new AppError(400, 'ROUTING_OVERRIDE_NOT_ALLOWED', 'Select a single model from the available catalog');
+  }
   const gemini = geminiRoute(request.url.split('?', 1)[0]!);
   const isAnthropic = endpoint.startsWith('/v1/messages');
   const countOnly = endpoint.endsWith('/count_tokens') || endpoint.endsWith('/countTokens');

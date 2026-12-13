@@ -181,7 +181,11 @@ integration('CE PayGo key provisioning', () => {
     expect(requests).toBe(1);
 
     const delivered: { to: string; subject: string; text: string }[] = [];
-    const deliver = async (email: typeof delivered[number]) => { delivered.push(email); };
+    const deliver = async (email: typeof delivered[number]) => {
+      // The gateway can still reserve this account while SMTP is waiting.
+      await sql`SELECT provider FROM provider_balances WHERE provider = ${ceBalanceProvider} FOR NO KEY UPDATE NOWAIT`;
+      delivered.push(email);
+    };
     await processProviderBalanceAlerts(deliver, false);
     expect(delivered).toHaveLength(0);
     expect(await reads()).toEqual([{ status: 'PENDING', lastError: 'SMTP_NOT_CONFIGURED' }]);
