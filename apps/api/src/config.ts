@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { tonAddress } from './lib/ton.js';
 import { browserOrigins } from './lib/browser-origins.js';
 import { loadEnvironment } from './lib/environment.js';
 
@@ -73,37 +72,17 @@ const envSchema = z.object({
   FORCE_STREAM_USAGE: booleanString(true),
   AFFINITY_TTL_HOURS: z.coerce.number().int().positive().default(24),
   PROXY_ALLOWED_PATHS: z.string().default('/v1/models,/v1/responses,/v1/responses/compact,/v1/chat/completions,/v1/images/generations,/v1/images/edits,/v1/videos,/v1/messages,/v1/messages/count_tokens,/v1beta/models,/v1beta/generateContent,/v1beta/streamGenerateContent,/v1beta/countTokens'),
-  CRYPTO_PAYMENTS_ENABLED: booleanString(),
   PAYMENT_METHODS: z.string().default('prodamus'),
   PAYMENT_CURRENCIES: z.string().default('RUB'),
   SALES_ENABLED: envBoolean.optional(),
   ALLOW_MOCK_PAYMENTS: booleanString(),
   STRIPE_SECRET_KEY: z.string().default(''),
   STRIPE_WEBHOOK_SECRET: z.string().default(''),
-  NOWPAYMENTS_API_KEY: z.string().default(''),
-  NOWPAYMENTS_IPN_SECRET: z.string().default(''),
-  NOWPAYMENTS_PAY_CURRENCY: z.literal('usdtton').default('usdtton'),
-  NOWPAYMENTS_API_URL: z.string().url().default('https://api.nowpayments.io/v1'),
-  TON_RECEIVER_ADDRESS: z.string().trim().default('').refine(value => {
-    try { return !value || Boolean(tonAddress(value)); } catch { return false; }
-  }, 'Use a valid mainnet TON wallet address'),
-  TONCENTER_API_KEY: z.string().default(''),
-  TONCENTER_API_URL: z.string().url().default('https://toncenter.com/api/v3'),
-  TON_AUTO_APPROVE: booleanString(true),
-  TON_INVOICE_TTL_MINUTES: z.coerce.number().int().min(10).max(1440).default(15),
   PRODAMUS_PAYMENT_URL: z.string().trim().default(''),
   PRODAMUS_FORM_URL: z.string().trim().default(''),
   PRODAMUS_SECRET_KEY: z.string().trim().default(''),
   PRODAMUS_SYS: z.string().trim().max(128).default(''),
   PRODAMUS_TEST_MODE: booleanString(),
-  ROBOKASSA_MERCHANT_LOGIN: z.string().trim().max(100).default(''),
-  ROBOKASSA_PASSWORD_1: z.string().default(''),
-  ROBOKASSA_PASSWORD_2: z.string().default(''),
-  ROBOKASSA_HASH_ALGORITHM: z.enum(['sha256', 'sha384', 'sha512', 'md5']).default('sha256'),
-  ROBOKASSA_TEST_MODE: booleanString(),
-  ROBOKASSA_RECEIPTS_ENABLED: booleanString(),
-  ROBOKASSA_RECEIPT_TAX: z.enum(['none', 'vat0', 'vat5', 'vat7', 'vat10', 'vat20', 'vat22']).default('none'),
-  ROBOKASSA_RECEIPT_SNO: z.enum(['osn', 'usn_income', 'usn_income_outcome', 'esn', 'patent']).optional(),
   SMTP_HOST: z.string().default(''),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
   SMTP_SECURE: booleanString(),
@@ -128,15 +107,13 @@ if (PRODAMUS_FORM_URL && PRODAMUS_PAYMENT_URL && new URL(PRODAMUS_FORM_URL).href
 parsed.data.PRODAMUS_PAYMENT_URL ||= PRODAMUS_FORM_URL;
 
 const paymentMethods = [...new Set(parsed.data.PAYMENT_METHODS.split(',')
-  .map((value) => value.trim().toLowerCase()).map(value => value === 'robokassa' ? 'prodamus' : value)
-  .filter(method => method && (parsed.data.CRYPTO_PAYMENTS_ENABLED || !['ton', 'nowpayments'].includes(method))))];
+  .map((value) => value.trim().toLowerCase()).filter(Boolean))];
 const allowedPaymentCurrencies = [...new Set(parsed.data.PAYMENT_CURRENCIES.split(',').map(value => value.trim().toUpperCase()).filter(Boolean))];
-if (!allowedPaymentCurrencies.length || allowedPaymentCurrencies.some(value => !['USD', 'USDT', 'RUB'].includes(value))) {
+if (!allowedPaymentCurrencies.length || allowedPaymentCurrencies.some(value => !['USD', 'RUB'].includes(value))) {
   throw new Error('PAYMENT_CURRENCIES contains an unsupported currency');
 }
-const paymentCurrencies = allowedPaymentCurrencies.filter(currency => paymentMethods.some(method => (method === 'mock' && currency !== 'USDT')
-  || (currency === 'RUB' && method === 'prodamus')
-  || (currency === 'USDT' && ['nowpayments', 'ton'].includes(method))));
+const paymentCurrencies = allowedPaymentCurrencies.filter(currency => paymentMethods.includes('mock')
+  || (currency === 'RUB' && paymentMethods.includes('prodamus')));
 
 if (parsed.data.USD_RUB_RATE && !/[1-9]/.test(parsed.data.USD_RUB_RATE)) throw new Error('USD_RUB_RATE must be positive');
 if (!/[1-9]/.test(parsed.data.PRICE_MARKUP)) throw new Error('PRICE_MARKUP must be positive');
@@ -153,7 +130,7 @@ if (parsed.data.PRODAMUS_PAYMENT_URL) {
 }
 
 for (const method of paymentMethods) {
-  if (!['prodamus', 'nowpayments', 'ton', 'mock'].includes(method)) {
+  if (!['prodamus', 'mock'].includes(method)) {
     throw new Error(`Unsupported payment method: ${method}`);
   }
 }
@@ -170,8 +147,7 @@ if (parsed.data.NODE_ENV === 'production') {
   if (env.SALES_ENABLED && paymentCurrencies.length === 0) throw new Error('No enabled payment method supports PAYMENT_CURRENCIES');
   if (env.ALLOW_MOCK_PAYMENTS) throw new Error('ALLOW_MOCK_PAYMENTS must be false in production');
   if (env.PRODAMUS_TEST_MODE) throw new Error('PRODAMUS_TEST_MODE must be false in production');
-  if (env.SALES_ENABLED && paymentCurrencies.length === 1 && paymentCurrencies[0] === 'RUB'
-    && !hasProdamusCredentials(env)) throw new Error('Configure Prodamus before enabling RUB-only sales');
+  if (env.SALES_ENABLED && !hasProdamusCredentials(env)) throw new Error('Configure Prodamus before enabling RUB-only sales');
   if (paymentMethods.includes('prodamus') && new URL(env.PRODAMUS_PAYMENT_URL || 'https://unconfigured.invalid').hostname === 'demo.payform.ru') {
     throw new Error('Use your own Prodamus merchant page in production');
   }
@@ -180,18 +156,6 @@ if (parsed.data.NODE_ENV === 'production') {
     || env.KEY_ENCRYPTION_SECRET.toLowerCase() === '0123456789abcdef'.repeat(4)
     || env.ADMIN_PASSWORD === 'ChangeThisAdminPassword123!') {
     throw new Error('Replace development secrets before starting in production');
-  }
-  if (paymentMethods.includes('nowpayments') && (!env.NOWPAYMENTS_API_KEY || !env.NOWPAYMENTS_IPN_SECRET)) {
-    throw new Error('NOWPayments is enabled but its API key or IPN secret is missing');
-  }
-  if (env.NOWPAYMENTS_API_URL !== 'https://api.nowpayments.io/v1') throw new Error('Use the official NOWPayments API in production');
-  if (paymentMethods.includes('ton') && (!env.TON_RECEIVER_ADDRESS || !env.TONCENTER_API_KEY)) {
-    throw new Error('Configure TON_RECEIVER_ADDRESS and TONCENTER_API_KEY before enabling direct TON payments');
-  }
-  if (env.TONCENTER_API_URL !== 'https://toncenter.com/api/v3') throw new Error('Use the mainnet TON Center API in production');
-  if (env.ROBOKASSA_MERCHANT_LOGIN
-    && env.ROBOKASSA_PASSWORD_1 && env.ROBOKASSA_PASSWORD_2 && env.ROBOKASSA_TEST_MODE) {
-    throw new Error('ROBOKASSA_TEST_MODE must be false in production; use a separate staging environment');
   }
 }
 

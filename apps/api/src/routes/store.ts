@@ -1,9 +1,7 @@
 import { visibleOrder, availablePaymentMethods } from '../services/payment-options.js';
-import { inspectTonTransaction } from '../services/ton-payments.js';
 import type { FastifyInstance } from 'fastify';
 import { Decimal } from 'decimal.js';
 import { z } from 'zod';
-import { tonHash } from '../lib/ton.js';
 import { requireAuth } from '../auth/session.js';
 import { config } from '../config.js';
 import { sql } from '../db/index.js';
@@ -22,8 +20,8 @@ const createOrderSchema = checkoutOfferSchema.extend({
   productId: z.string().uuid(),
   balanceUsd: balanceUsdSchema.optional(),
   expectedUsdRubRate: z.string().regex(/^\d{1,12}(?:\.\d{1,8})?$/).optional(),
-  paymentProvider: z.enum(['prodamus', 'nowpayments', 'ton', 'mock']),
-  paymentCurrency: z.enum(['RUB', 'USD', 'USDT']).optional(),
+  paymentProvider: z.enum(['prodamus', 'mock']),
+  paymentCurrency: z.enum(['RUB', 'USD']).optional(),
   topUpKeyId: z.string().uuid().optional(),
 });
 
@@ -120,8 +118,7 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
         };
       }),
       paymentMethods: config.salesEnabled ? availablePaymentMethods() : [],
-      testPaymentMethods: availablePaymentMethods().filter(method => method === 'mock' || (method === 'prodamus' && config.PRODAMUS_TEST_MODE)
-        || (method === 'robokassa' && config.ROBOKASSA_TEST_MODE)),
+      testPaymentMethods: availablePaymentMethods().filter(method => method === 'mock' || (method === 'prodamus' && config.PRODAMUS_TEST_MODE)),
       paymentCurrencies: config.salesEnabled ? config.paymentCurrencies : [],
       currency: 'USD',
     };
@@ -204,26 +201,6 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
       WHERE o.id = ${params.id} AND o.user_id = ${userId}
     `;
     return { order: visibleOrder(assertFound(order, 'ORDER_NOT_FOUND', 'Order not found')) };
-  });
-
-  if (config.paymentMethods.includes('ton')) app.post('/api/orders/:id/payment-claim', { preHandler: requireAuth }, async request => {
-    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
-    const { transactionHash } = z.object({ transactionHash: z.string().trim().min(43).max(64) }).parse(request.body);
-    let hash: string;
-    try { hash = tonHash(transactionHash); } catch { throw new AppError(400, 'INVALID_TRANSACTION_HASH', 'Enter a TON transaction hash'); }
-    const userId = (request as AuthenticatedRequest).authUser.id;
-    const [invoice] = await sql`SELECT metadata FROM orders WHERE id = ${id} AND user_id = ${userId} AND payment_provider = 'ton'`;
-    if (assertFound(invoice, 'ORDER_NOT_FOUND', 'TON invoice not found').metadata.verification === 'txid') {
-      await inspectTonTransaction(id, hash, true);
-      return { verified: true };
-    }
-    // A public hash is not proof that the submitter owns a payment. This only opens a review request.
-    const [order] = await sql`UPDATE orders SET metadata = metadata || ${sql.json({
-      paymentClaim: { transactionHash: hash, submittedAt: new Date().toISOString() },
-    })}, updated_at = now() WHERE id = ${id} AND user_id = ${userId} AND payment_provider = 'ton'
-      AND status NOT IN ('PAID', 'FULFILLED', 'REFUNDED') RETURNING id`;
-    assertFound(order, 'ORDER_NOT_FOUND', 'Unpaid TON order not found');
-    return { submitted: true };
   });
 
   app.post('/api/payments/mock/:orderId/complete', { preHandler: requireAuth }, async (request) => {

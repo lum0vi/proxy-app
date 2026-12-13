@@ -21,7 +21,6 @@
     "@fastify/cors": "11.1.0",
     "@fastify/helmet": "13.0.2",
     "@fastify/rate-limit": "10.3.0",
-    "@ton/core": "^0.63.1",
     "decimal.js": "^10.6.0",
     "dotenv": "^17.2.3",
     "fastify": "5.12.8",

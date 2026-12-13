@@ -14,8 +14,7 @@ async function main() {
   check(config.NODE_ENV === 'production', 'NODE_ENV=production');
   check(!config.ALLOW_MOCK_PAYMENTS && !config.paymentMethods.includes('mock'), 'Mock payments disabled');
   const methods = availablePaymentMethods();
-  check(methods.some(method => (method === 'prodamus' && config.paymentCurrencies.includes('RUB'))
-    || (['ton', 'nowpayments'].includes(method) && config.paymentCurrencies.includes('USDT'))), 'At least one configured live payment method and currency');
+  check(methods.includes('prodamus') && config.paymentCurrencies.includes('RUB'), 'Prodamus checkout in RUB configured');
   if (config.paymentMethods.includes('prodamus')) {
     if (prodamusConfigured()) {
       check(!config.PRODAMUS_TEST_MODE && config.paymentCurrencies.includes('RUB'), 'Prodamus live SBP checkout in RUB');
@@ -23,16 +22,6 @@ async function main() {
       if (!config.PRODAMUS_SYS) console.info('INFO Configure the notification URL in Prodamus: ' + new URL('/api/webhooks/prodamus', config.PUBLIC_APP_URL).href);
     } else console.info('INFO Prodamus awaits credentials; the SBP button is disabled. Other configured methods remain available.');
   }
-  if (config.paymentMethods.includes('ton')) {
-    check(Boolean(config.TON_RECEIVER_ADDRESS && config.TONCENTER_API_KEY), 'Direct TON wallet and indexer API key configured');
-    const [scan] = await sql<{ healthy: boolean }[]>`SELECT count(*) > 0 AND bool_and(error_code IS NULL
-      AND checked_at > now() - interval '3 minutes' AND scanned_through > now() - interval '10 minutes') AS healthy FROM ton_payment_scans`;
-    check(scan?.healthy === true, 'TON worker has a fresh, successful blockchain scan');
-    const [review] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM ton_payments WHERE status = 'REVIEW'`;
-    check((review?.count ?? 0) === 0, 'No unresolved USDT transfers');
-    console.info(`INFO TON payment approval: ${config.TON_AUTO_APPROVE ? 'automatic exact-match payments' : 'manual administrator review'}`);
-  }
-  if (config.paymentMethods.includes('nowpayments')) check(Boolean(config.NOWPAYMENTS_API_KEY && config.NOWPAYMENTS_IPN_SECRET), 'NOWPayments API key and webhook secret configured');
   const url = new URL(config.PUBLIC_APP_URL);
   check(url.protocol === 'https:' && url.pathname === '/' && !url.search && !url.hash
     && !/^(localhost|127\.|0\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(url.hostname)

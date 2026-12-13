@@ -41,7 +41,7 @@ describe('workspace environment loading', () => {
 
   it('does not load local credentials into a test environment', () => {
     const root = fixture();
-    writeFileSync(join(root, '.env'), 'DATABASE_URL=postgres://live/unused\nTONCENTER_API_KEY=local-credential\n');
+    writeFileSync(join(root, '.env'), 'DATABASE_URL=postgres://live/unused\nPRODAMUS_SECRET_KEY=local-credential\n');
     const environment = { NODE_ENV: 'test' };
     loadEnvironment({ moduleUrl: pathToFileURL(join(root, 'apps/api/src/lib/environment.ts')).href, environment });
     expect(environment).toEqual({ NODE_ENV: 'test' });

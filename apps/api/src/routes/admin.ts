@@ -16,7 +16,6 @@ import { updateUserAccess } from '../services/user-access.js';
 import { providerBalanceStatus } from '../services/provider-balances.js';
 import { listProviderKeys, listUserKeys, requestProviderKeyRefresh } from '../services/provider-keys.js';
 import type { AuthenticatedRequest } from '../types.js';
-import { inspectTonTransaction, reviewTonPayment, tonPaymentOverview } from '../services/ton-payments.js';
 import { createTrialKey, revokeTrialKey, trialKeySchema } from '../services/trial-keys.js';
 
 const poolSchema = z.object({
@@ -103,22 +102,6 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', requireAdmin);
   await adminVideoRoutes(app);
 
-  if (config.paymentMethods.includes('ton')) {
-    app.get('/api/admin/payments/ton', tonPaymentOverview);
-    app.post('/api/admin/payments/ton/inspect', async request => {
-      const body = z.object({ orderId: z.string().uuid(), transactionHash: z.string().trim().min(43).max(64) }).parse(request.body);
-      await inspectTonTransaction(body.orderId, body.transactionHash);
-      await audit(request, 'INSPECT_PAYMENT', 'ORDER', body.orderId);
-      return { verified: true };
-    });
-    app.post('/api/admin/payments/ton/:id/review', async request => {
-      const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
-      const body = z.object({ decision: z.enum(['approve', 'reject']), orderId: z.string().uuid().optional(),
-        note: z.string().trim().min(10).max(1000) }).parse(request.body);
-      await reviewTonPayment({ ...body, id, actorId: (request as AuthenticatedRequest).authUser.id });
-      return { reviewed: true };
-    });
-  }
 
   app.get('/api/admin/provider-keys', request => listProviderKeys(keyListQuery.parse(request.query)));
 

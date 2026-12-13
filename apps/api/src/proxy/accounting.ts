@@ -1,3 +1,4 @@
+import { testPaymentAllowed } from '../services/payment-options.js';
 import { randomUUID } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import type postgres from 'postgres';
@@ -88,8 +89,7 @@ export async function resolveKey(db: postgres.Sql | postgres.TransactionSql, has
     ${lock ? db`FOR UPDATE OF ak` : db``}
   `;
   if (!key) throw new AppError(401, 'INVALID_API_KEY', 'Invalid API key');
-  if (key.testPayment && (config.NODE_ENV === 'production'
-    || (key.paymentProvider === 'mock' ? !config.ALLOW_MOCK_PAYMENTS : !((key.paymentProvider === 'robokassa' && config.ROBOKASSA_TEST_MODE) || (key.paymentProvider === 'prodamus' && config.PRODAMUS_TEST_MODE))))) {
+  if (key.testPayment && !testPaymentAllowed(key.paymentProvider)) {
     throw new AppError(403, 'TEST_KEY_DISABLED', 'Test payment keys are not enabled in this environment');
   }
   if (key.userStatus !== 'ACTIVE') throw new AppError(403, 'USER_INACTIVE', 'This account is suspended');

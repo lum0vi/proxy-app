@@ -114,12 +114,12 @@ integration('custom USD balance with Prodamus over HTTP and PostgreSQL', () => {
     expect(await sql`SELECT id, credits_total::text FROM api_keys WHERE user_id = ${userId}`)
       .toEqual([{ id: key!.id, creditsTotal: '24.68000000' }]);
   });
-  it('accepts signed dashboard notifications without SYS and refuses new Robokassa orders', async () => {
+  it('accepts signed dashboard notifications without SYS and refuses unsupported payment methods', async () => {
     const sys = config.PRODAMUS_SYS;
     Object.assign(config, { PRODAMUS_SYS: '' });
     try {
       expect((await app.inject('/api/config')).json().paymentMethods).toContain('prodamus');
-      expect((await create({ paymentProvider: 'robokassa' })).statusCode).toBe(400);
+      expect((await create({ paymentProvider: 'retired' })).statusCode).toBe(400);
       const response = await create();
       expect(response.statusCode).toBe(201);
       const id = response.json().order.id;

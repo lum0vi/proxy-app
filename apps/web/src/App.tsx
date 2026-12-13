@@ -24,9 +24,6 @@ import { AdminVideos } from './components/AdminVideos';
 import { MediaDocs } from './components/MediaDocs';
 import { Storefront } from './components/Storefront';
 import { PriceCurrencies } from './components/PriceCurrencies';
-import { cryptoPayments } from './lib/store';
-import { CryptoInvoice } from './components/CryptoInvoice';
-import { AdminPayments } from './components/AdminPayments';
 import { ProviderBalances } from './components/ProviderBalances';
 import { AdminUserKeys, ProviderKeys } from './components/ProviderKeys';
 import { supportTelegram } from './components/Support';
@@ -538,12 +535,6 @@ function StatusPill({ status, topUp = false }: { status: string; topUp?: boolean
   return <span className={`status-pill ${status.toLowerCase()}`}><i/>{status === 'PAID' ? t(topUp ? 'paidAwaitingTopUp' : 'paidAwaitingKey') : labels[status] ?? status}</span>;
 }
 
-function orderDisplayStatus(order: Order): string {
-  if (!cryptoPayments) return order.status;
-  const payment = String(order.metadata.tonPaymentStatus ?? '');
-  return ['REVIEW', 'REJECTED'].includes(payment) && !['PAID', 'FULFILLED', 'REFUNDED'].includes(order.status) ? payment : order.status;
-}
-
 function DashboardOverview() {
   const { t, locale } = usePreferences();
   const keys = useRemote(() => api<{ keys: CustomerKeySummary[] }>('/api/keys/summary'), []);
@@ -564,7 +555,7 @@ function DashboardOverview() {
     <section className="panel"><div className="panel-head"><h2>{t('recentOrders')}</h2><Link to="/dashboard/orders">{t('orders')} <ArrowRight size={15}/></Link></div>
       {orders.loading ? <Loading/> : orders.error ? <ErrorState message={orders.error} retry={orders.reload}/> : <DataTable headers={[t('order'), t('amount'), t('status'), t('created')]} rows={(orders.data?.orders.slice(0,5) ?? []).map((order) => [
         <Link to={`/dashboard/orders/${order.id}`}>{order.topUpKeyId ? `${t('topUp')} · ${order.productName}` : order.productName}</Link>,
-        order.amount && order.currency ? money(order.amount, locale, order.currency) : '—', <StatusPill status={orderDisplayStatus(order)} topUp={!!order.topUpKeyId}/>, formatDate(order.createdAt, locale),
+        order.amount && order.currency ? money(order.amount, locale, order.currency) : '—', <StatusPill status={order.status} topUp={!!order.topUpKeyId}/>, formatDate(order.createdAt, locale),
       ])}/>}
     </section>
   </>;
@@ -766,9 +757,9 @@ function BuyPage() {
   const key = keys.data?.keys.find((item) => item.id === topUpKeyId);
   const products = (catalog.data?.products ?? []).filter((item) => !toppingUp || key?.topUpProductIds?.includes(item.id));
   const testMethods = catalog.data?.testPaymentMethods ?? ['mock'];
-  const enabledMethods = (catalog.data?.paymentMethods ?? []).filter((item) => (cryptoPayments || item === 'prodamus' || item === 'mock') && (!toppingUp || testMethods.includes(item) === key?.testKey));
+  const enabledMethods = (catalog.data?.paymentMethods ?? []).filter((item) => (!toppingUp || testMethods.includes(item) === key?.testKey));
   const supportsCurrency = (method: PaymentMethod, currency: PaymentCurrency) => method === 'mock'
-    || (currency === 'RUB' ? method === 'prodamus' : cryptoPayments && ['nowpayments', 'ton'].includes(method));
+    || (currency === 'RUB' && method === 'prodamus');
   const enabledCurrencies = (catalog.data?.paymentCurrencies ?? []).filter(currency => enabledMethods.some(method => supportsCurrency(method, currency)));
   const currencies: PaymentCurrency[] = [...new Set<PaymentCurrency>([...enabledCurrencies, 'RUB'])];
   const sbpAvailable = enabledMethods.includes('prodamus') && enabledCurrencies.includes('RUB');
@@ -820,8 +811,6 @@ function BuyPage() {
         setError(ru ? 'Курс USD / ₽ недоступен. Повторите позже.' : 'The USD / RUB rate is unavailable. Try again later.');
       } else if (cause instanceof ApiError && cause.code === 'PAYMENT_PROVIDER_ERROR') {
         setError(ru ? 'Платёжная система не смогла выставить счёт. Попробуйте ещё раз позже.' : 'The payment processor could not create an invoice. Please try again later.');
-      } else if (cryptoPayments && cause instanceof ApiError && cause.code === 'TON_INVOICES_BUSY') {
-        setError(ru ? 'Выберите другую сумму или попробуйте позже.' : 'Try another amount or retry later.');
       } else if (cause instanceof ApiError && cause.code === 'PAYMENT_PROVIDER_UNAVAILABLE') {
         setError(ru ? 'Платёжная система временно недоступна. Счёт не получен — попробуйте позже.' : 'The payment processor is temporarily unavailable. No invoice was received — please try again later.');
       } else setError(cause instanceof Error ? cause.message : String(cause));
@@ -860,9 +849,9 @@ function BuyPage() {
                 : (ru ? 'Скоро · подключаем оплату в рублях' : 'Coming soon · RUB payments')}</small></span><i/>
           </button>
         {methods.filter(item => item !== 'prodamus').map((item) => <button type="button" className={method === item ? 'selected' : ''} disabled={busy} aria-pressed={method === item} onClick={() => { setChosenMethod(item); setError(''); }} key={item}>
-          {cryptoPayments && ['nowpayments', 'ton'].includes(item) ? <Wallet/> : <Zap/>}<span>
-            <b>{cryptoPayments && ['nowpayments', 'ton'].includes(item) ? 'USDT' : `${currency === 'RUB' ? (ru ? 'Рубли' : 'RUB') : currency} · ${t('testPayment')}`}</b>
-            <small>{cryptoPayments && ['nowpayments', 'ton'].includes(item) ? 'USDT · TON' : (ru ? 'Без списания денег' : 'No money is charged')}</small>
+          <Zap/><span>
+            <b>{`${currency === 'RUB' ? (ru ? 'Рубли' : 'RUB') : currency} · ${t('testPayment')}`}</b>
+            <small>{ru ? 'Без списания денег' : 'No money is charged'}</small>
           </span><i/>
         </button>)}</div>
         {!sbpAvailable && !method && <p className="store-muted" role="status">{ru ? 'Оплата через СБП временно недоступна.' : 'SBP is temporarily unavailable.'}</p>}
@@ -874,7 +863,6 @@ function BuyPage() {
         </dl>
         <p>{ru ? 'Разовая оплата. Вся сумма поступит на баланс нового ключа.' : 'One-time payment. The full amount goes to the new key balance.'}</p></>}
         <div className="summary-total"><span>{ru ? 'К оплате' : 'Amount to pay'}</span><strong>{paymentAmount}</strong></div>
-        {cryptoPayments && currency !== 'RUB' && <PriceCurrencies usd={usd} rates={exchange.data?.rates ?? null} loading={exchange.loading}/>}
         <div className="summary-credit"><span>{ru ? 'На баланс ключа' : 'Key balance credit'}</span><b>{money(usd, locale)}</b></div>
         {currency === 'RUB' && (needsRate ? <div className="checkout-rate-error" role="status">
           <p>{exchange.loading ? (ru ? 'Загружаем курс USD / ₽…' : 'Loading the USD / RUB rate…')
@@ -885,7 +873,6 @@ function BuyPage() {
         {method === 'prodamus' && <p>{testMethods.includes(method)
           ? (ru ? 'При тестовой оплате реальные деньги не списываются. Тестовый ключ не работает в продакшене.' : 'No real money is charged for test payments. Test keys do not work in production.')
           : (ru ? 'Проверьте сумму в счёте, затем перейдите к оплате через СБП.' : 'Review your invoice total, then continue to SBP payment.')}</p>}
-        {cryptoPayments && method && ['nowpayments', 'ton'].includes(method) && <p>{ru ? 'Отправьте USDT в сети TON. Адрес и точная сумма будут в счёте. Комиссия сети оплачивается отдельно.' : 'Send USDT on the TON network. The invoice provides the address and exact amount. Network fees are separate.'}</p>}
         <div className="registration-consent checkout-offer">
           <input id="checkout-offer" type="checkbox" required checked={offerAccepted} disabled={busy}
             onChange={event => setOfferAccepted(event.target.checked)} aria-labelledby="checkout-offer-label"/>
@@ -906,12 +893,11 @@ function OrdersPage() {
   const remote = useRemote(() => api<{ orders: Order[] }>('/api/orders'), []);
   return <>
     <PageTitle title={t('orders')}/>
-    {cryptoPayments && <AdminPayments onChange={remote.reload}/>}
     {remote.loading ? <Loading/> : remote.error ? <ErrorState message={remote.error} retry={remote.reload}/> : <section className="panel">
       <DataTable headers={[t('order'), t('paymentMethod'), t('amount'), t('status'), t('created')]} rows={(remote.data?.orders ?? []).map((order) => [
         <Link to={`/dashboard/orders/${order.id}`}>{order.topUpKeyId ? `${t('topUp')} · ${order.productName}` : order.productName}</Link>,
         paymentMethodLabel(order.paymentProvider, locale), order.amount && order.currency ? money(order.amount, locale, order.currency) : '—',
-        <StatusPill status={orderDisplayStatus(order)} topUp={!!order.topUpKeyId}/>, formatDate(order.createdAt, locale),
+        <StatusPill status={order.status} topUp={!!order.topUpKeyId}/>, formatDate(order.createdAt, locale),
       ])}/>
     </section>}
   </>;
@@ -924,7 +910,7 @@ function OrderPage() {
   const [actionError, setActionError] = useState('');
   const order = remote.data?.order.id === id ? remote.data?.order : undefined;
   const refresh = order?.status === 'PENDING' || order?.status === 'PAID'
-    || ((['prodamus', 'robokassa'].includes(order?.paymentProvider ?? '') || (cryptoPayments && order?.paymentProvider === 'ton')) && ['EXPIRED', 'FAILED'].includes(order?.status ?? ''));
+    || (order?.paymentProvider === 'prodamus' && ['EXPIRED', 'FAILED'].includes(order?.status ?? ''));
   const { reload } = remote;
   useEffect(() => {
     if (!refresh) return;
@@ -936,20 +922,11 @@ function OrderPage() {
   const ru = locale === 'ru';
   const toppingUp = !!order.topUpKeyId;
   const meta = order.metadata;
-  const crypto = cryptoPayments && ['nowpayments', 'ton'].includes(order.paymentProvider);
-  const invoiceDates = [Date.parse(order.reservedUntil)];
-  if (crypto && typeof meta.expirationEstimateDate === 'string') {
-    const expiry = Date.parse(meta.expirationEstimateDate);
-    if (Number.isFinite(expiry)) invoiceDates.push(expiry);
-  }
-  const invoiceDeadline = Math.min(...invoiceDates);
-  const pending = order.status === 'PENDING' && invoiceDeadline > Date.now();
+  const pending = order.status === 'PENDING' && Date.parse(order.reservedUntil) > Date.now();
   return <>
     <PageTitle eyebrow={order.id.slice(0, 8)} title={toppingUp ? `${t('topUp')} · ${order.productName}` : order.productName}
-      action={<StatusPill status={orderDisplayStatus(order)} topUp={toppingUp}/>}/>
+      action={<StatusPill status={order.status} topUp={toppingUp}/>}/>
     <div className="order-detail">
-      {cryptoPayments && crypto && order.amount && ['PENDING', 'EXPIRED', 'FAILED'].includes(order.status) && !!meta.payAddress &&
-        <CryptoInvoice key={order.id} order={{ ...order, amount: order.amount }} deadline={invoiceDeadline} reload={reload}/>}
       <section className="panel">
         <h2>{t('order')}</h2>
         <dl className="detail-list">
@@ -963,12 +940,12 @@ function OrderPage() {
         {order.paymentProvider === 'mock' ? <div className="info-box"><p>{ru ? 'Локальный тестовый счёт. Реальные деньги не списываются.' : 'Local test invoice. No real money is charged.'}</p></div>
           : meta.testPayment === true && <div className="info-box"><p>{ru ? 'Тестовый платёж — реальные деньги не списываются.' : 'Test payment — no real money is charged.'}</p></div>}
         {order.paymentProvider === 'admin_grant' && <div className="info-box"><p>{ru ? 'Бесплатный пробный ключ выдан администратором. Оплата не требуется. Лимит и срок действия указаны в разделе «API-ключи».' : 'An administrator issued this free trial key. No payment is required. See API keys for its allowance and expiration.'}</p></div>}
-        {['prodamus', 'robokassa'].includes(order.paymentProvider) && order.status === 'PENDING' && <div className="info-box"><p>{ru ? 'Ожидаем подтверждение платежа. Если вы уже оплатили счёт, повторная оплата не требуется. Статус обновится автоматически.' : 'Waiting for payment confirmation. If you have already paid, there is no need to pay again. The status will update automatically.'}</p></div>}
+        {order.paymentProvider === 'prodamus' && order.status === 'PENDING' && <div className="info-box"><p>{ru ? 'Ожидаем подтверждение платежа. Если вы уже оплатили счёт, повторная оплата не требуется. Статус обновится автоматически.' : 'Waiting for payment confirmation. If you have already paid, there is no need to pay again. The status will update automatically.'}</p></div>}
         {order.status === 'PAID' && <div className="info-box"><Activity/><p>{t(toppingUp ? 'paidAwaitingTopUpHint' : 'paidAwaitingKeyHint')}</p></div>}
-        {pending && ['prodamus', 'robokassa'].includes(order.paymentProvider) && order.checkoutUrl && <p>{ru ? 'Оплачивая счёт, вы принимаете ' : 'By paying this invoice, you accept the '}<Link to="/offer">{ru ? 'публичную оферту' : 'public offer'}</Link>.</p>}
+        {pending && order.paymentProvider === 'prodamus' && order.checkoutUrl && <p>{ru ? 'Оплачивая счёт, вы принимаете ' : 'By paying this invoice, you accept the '}<Link to="/offer">{ru ? 'публичную оферту' : 'public offer'}</Link>.</p>}
         {actionError && <div className="form-error">{actionError}</div>}
         <div className="card-actions">
-          {pending && order.checkoutUrl && ['prodamus', 'robokassa', 'stripe'].includes(order.paymentProvider) && <a className="button" href={order.checkoutUrl}>{['prodamus', 'robokassa'].includes(order.paymentProvider) ? (ru ? 'Оплатить через СБП' : 'Pay via SBP') : t('continuePayment')}<ArrowRight size={16}/></a>}
+          {pending && order.checkoutUrl && ['prodamus', 'stripe'].includes(order.paymentProvider) && <a className="button" href={order.checkoutUrl}>{order.paymentProvider === 'prodamus' ? (ru ? 'Оплатить через СБП' : 'Pay via SBP') : t('continuePayment')}<ArrowRight size={16}/></a>}
           {pending && order.paymentProvider === 'mock' && <button className="button" onClick={async () => {
             setActionError('');
             try { await api(`/api/payments/mock/${order.id}/complete`, { method: 'POST' }); await remote.reload(); }
@@ -1444,7 +1421,6 @@ function AdminOrders() {
   const remote = useRemote(() => api<{ orders: AnyRecord[] }>('/api/admin/orders'), []);
   return <>
     <PageTitle title={t('orders')}/>
-    {cryptoPayments && <AdminPayments onChange={remote.reload}/>}
     {remote.loading ? <Loading/> : remote.error ? <ErrorState message={remote.error} retry={remote.reload}/> : <section className="panel">
       <DataTable headers={[t('email'), t('order'), t('provider'), t('paymentMethod'), t('amount'), t('status'), t('created')]}
         rows={(remote.data?.orders ?? []).map(order => [

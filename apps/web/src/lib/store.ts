@@ -36,10 +36,8 @@ export interface Product {
   unpricedModels: ModelOption[];
 }
 
-// Keep dormant payment screens out of the public build. Re-enable together with CRYPTO_PAYMENTS_ENABLED on the API.
-export const cryptoPayments = false;
-export type PaymentMethod = 'prodamus' | 'nowpayments' | 'ton' | 'mock';
-export type PaymentCurrency = 'RUB' | 'USD' | 'USDT';
+export type PaymentMethod = 'prodamus' | 'mock';
+export type PaymentCurrency = 'RUB' | 'USD';
 
 export interface BalanceLimits { min: string; max: string; default: string; step: string; currency: 'USD' }
 
@@ -90,9 +88,8 @@ export function money(value: string | number, locale: Locale, currency = 'USD', 
 
 export function paymentMethodLabel(method: string, locale: Locale) {
   if (method === 'admin_grant') return locale === 'ru' ? 'Бесплатный пробный ключ' : 'Free trial key';
-  if (method === 'prodamus' || method === 'robokassa') return locale === 'ru' ? 'СБП' : 'SBP';
+  if (method === 'prodamus') return locale === 'ru' ? 'СБП' : 'SBP';
   if (method === 'archived') return locale === 'ru' ? 'Архивный заказ' : 'Archived order';
-  if (cryptoPayments && ['nowpayments', 'ton'].includes(method)) return 'USDT · TON';
   return method;
 }
 
