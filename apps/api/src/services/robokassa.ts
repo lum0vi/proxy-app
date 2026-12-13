@@ -67,8 +67,7 @@ export function parseRobokassaFields(input: unknown): Record<string, string> {
 }
 
 export function verifyRobokassaResult(input: unknown) {
-  // Outstanding ResultURL notifications only require the merchant login and password #2.
-  if (!config.ROBOKASSA_MERCHANT_LOGIN || !config.ROBOKASSA_PASSWORD_2) throw new AppError(503, 'PAYMENT_PROVIDER_UNAVAILABLE', 'Robokassa is not configured');
+  if (!robokassaConfigured()) throw new AppError(503, 'PAYMENT_PROVIDER_UNAVAILABLE', 'Robokassa is not configured');
   const fields = parseRobokassaFields(input);
   if (!invoice.safeParse(fields.InvId).success || !amount.safeParse(fields.OutSum).success
     || !orderId.safeParse(fields.Shp_order).success || !['0', '1'].includes(fields.Shp_test ?? '')) throw invalid();
