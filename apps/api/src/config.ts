@@ -54,6 +54,8 @@ const envSchema = z.object({
   CE_PROVISION_FREE_SLOTS: z.coerce.number().int().min(1).max(100).default(2),
   UPSTREAM_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(900_000),
   UPSTREAM_HEALTH_INTERVAL_MS: z.coerce.number().int().positive().default(300_000),
+  ROUTING_PRICE_TOLERANCE_PERCENT: z.coerce.number().min(0).max(10).default(2),
+  ROUTING_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(5).default(3),
   VIDEO_GENERATION_ENABLED: booleanString(false),
   VIDEO_JOB_TIMEOUT_MS: z.coerce.number().int().min(60_000).max(604_800_000).default(86_400_000),
   PROXY_ASSUMED_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(1).max(1_000_000).default(128_000),

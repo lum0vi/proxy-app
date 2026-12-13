@@ -6,13 +6,13 @@ import { config } from '../config.js';
 import { sql } from '../db/index.js';
 import { sha256 } from '../lib/crypto.js';
 import { AppError } from '../lib/errors.js';
-import { proxyAccountingAnomalies, usageCost } from '../observability/metrics.js';
-import { selectCredentialWithCapacity } from '../services/capacity.js';
-import { activePeakMultiplier, calculateUsageCost, retailMultiplier, retailUsageCost } from '../services/pricing.js';
-import { prepareInference } from './request.js';
-import { inferenceProtocols, type Protocol } from './protocols.js';
+import { proxyAccountingAnomalies, routeSelectionDuration, usageCost } from '../observability/metrics.js';
+import { RouteScope, selectRoute, unavailable } from './routing.js';
+import { calculateUsageCost, retailMultiplier, retailUsageCost } from '../services/pricing.js';
+import type { PreparedInference } from './request.js';
+import type { Protocol } from './protocols.js';
 import type { Usage } from './usage.js';
-import { validateMediaRate, type MediaOptions } from './media.js';
+import type { MediaOptions } from './media.js';
 
 export interface KeyContext {
   id: string;
@@ -35,12 +35,8 @@ export interface KeyContext {
 export interface CredentialContext {
   id: string;
   encryptedKey: string;
-  maxConcurrency: number;
   providerSlug: string;
   baseUrl: string;
-  spendLimit: string | null;
-  spendUsed: string;
-  availableModels: string[];
 }
 
 export interface ModelRate {
@@ -65,11 +61,10 @@ export interface LeaseContext {
   rate: ModelRate;
 }
 
-type Inference = ReturnType<typeof prepareInference>;
+export { unavailable };
 type Outcome = 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
 
 export const emptyUsage: Usage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, imageCount: 0, estimated: false };
-export const unavailable = () => new AppError(503, 'UPSTREAM_UNAVAILABLE', 'No verified upstream account is available for this key');
 
 export function keyHash(request: FastifyRequest): string {
   const token = request.headers.authorization?.match(/^Bearer\s+(\S{1,300})$/i)?.[1]
@@ -109,136 +104,50 @@ export async function resolveKey(db: postgres.Sql | postgres.TransactionSql, has
   return key;
 }
 
-const busy = () => new AppError(429, 'UPSTREAM_BUSY', 'The model is busy. Retry shortly');
-
-async function activeCredential(transaction: postgres.TransactionSql, key: KeyContext, rate: ModelRate, model: string, minimumBudget: string): Promise<CredentialContext> {
-  const [assignment] = await transaction<{ upstreamCredentialId: string }[]>`
-    SELECT upstream_credential_id FROM api_key_channel_assignments
-    WHERE api_key_id = ${key.id} AND pool_id = ${rate.poolId}
-  `;
-  const assignedId = rate.poolId === key.primaryPoolId ? key.upstreamCredentialId : assignment?.upstreamCredentialId;
-
-  async function find(id: string) {
-    const [credential] = await transaction<CredentialContext[]>`
-      SELECT uc.id, uc.encrypted_key, uc.max_concurrency, uc.spend_limit::text, uc.spend_used::text, uc.available_models,
-        up.slug AS provider_slug, up.base_url
-      FROM upstream_credentials uc JOIN upstream_pools up ON up.id = uc.pool_id
-      JOIN sellable_upstream_slots s ON s.id = uc.id
-      WHERE uc.id = ${id} AND uc.pool_id = ${rate.poolId} AND ${model} = ANY(uc.available_models)
-        AND (NOT s.test_only OR ${key.paymentProvider === 'mock'})
-        AND (uc.spend_limit IS NULL OR uc.spend_limit - uc.spend_used - COALESCE((
-          SELECT sum(lease.reserved_cost) FROM request_leases lease
-          WHERE lease.upstream_credential_id = uc.id AND lease.expires_at > now()
-        ), 0) >= ${minimumBudget}::numeric)
-      FOR UPDATE OF uc
-    `;
-    return credential;
-  }
-
-  const assigned = assignedId ? await find(assignedId) : undefined;
-  if (assigned) return assigned;
-  const replacement = await selectCredentialWithCapacity(transaction, rate.poolId, {
-    model, minimumBudget, apiKeyId: key.id, allowTest: key.paymentProvider === 'mock',
-  }).catch(async error => {
-    if (assignedId && error instanceof AppError && error.code === 'NO_UPSTREAM_CAPACITY') {
-      const [previousModel] = await transaction`SELECT 1 FROM upstream_credentials
-        WHERE id = ${assignedId} AND ${model} = ANY(available_models)`;
-      if (previousModel) throw unavailable();
-    }
-    throw error;
-  });
-  const credential = await find(replacement.id);
-  if (!credential) throw unavailable();
-  if (rate.poolId === key.primaryPoolId) {
-    await transaction`UPDATE api_keys SET upstream_credential_id = ${credential.id}, updated_at = now() WHERE id = ${key.id}`;
-  } else {
-    await transaction`
-      INSERT INTO api_key_channel_assignments (api_key_id, pool_id, upstream_credential_id)
-      VALUES (${key.id}, ${rate.poolId}, ${credential.id})
-      ON CONFLICT (api_key_id, pool_id) DO UPDATE SET upstream_credential_id = EXCLUDED.upstream_credential_id
-    `;
-  }
-  return credential;
-}
-
-export async function acquireLease(hash: string, endpoint: string, requestBody: Inference, db: postgres.Sql | postgres.TransactionSql = sql): Promise<LeaseContext> {
-  const { model, buffer, outputBudget, images } = requestBody;
+export async function acquireLease(hash: string, endpoint: string, requestBody: PreparedInference,
+  db: postgres.Sql | postgres.TransactionSql = sql, scope = new RouteScope(), previous?: LeaseContext): Promise<LeaseContext> {
+  const { model } = requestBody;
   assertVideoGenerationAllowed(endpoint, Boolean(requestBody.videoSeconds));
   const acquire = async (transaction: postgres.TransactionSql) => {
     const key = await resolveKey(transaction, hash, true);
-    const rates = await transaction<ModelRate[]>`
-      SELECT pool_id, protocol, input_per_million::text, output_per_million::text, cached_input_per_million::text,
-        per_request::text, per_second::text, media_options, long_context_threshold, long_context_multiplier::text, peak_multiplier::text
-      FROM routable_pool_models WHERE root_pool_id = ${key.poolId} AND model = ${model}
-        AND protocol = ANY(${transaction.array(inferenceProtocols[endpoint] ?? [])}::text[])
-        AND (${config.VIDEO_GENERATION_ENABLED} OR protocol <> 'VIDEOS')
-      ORDER BY routing_priority DESC, pool_id
-    `;
-    if (rates.length === 0) throw new AppError(404, 'MODEL_NOT_PRICED', 'This model is not enabled for this API endpoint');
-    const multiplier = retailMultiplier(key.amount, key.wholesaleCredits);
-    let selection: { credential: CredentialContext; rate: ModelRate; estimate: Decimal; customerEstimate: Decimal } | undefined;
-    let lastError: AppError | undefined;
-    for (const row of rates) {
-      if (images && new Decimal(row.perRequest).lte(0)) continue;
-      if (requestBody.videoSeconds && new Decimal(row.perSecond).lte(0)) continue;
-      try {
-        // A failed candidate rolls back provisional assignment and row locks.
-        selection = await transaction.savepoint(async (attempt) => {
-          const rate = { ...row, peakMultiplier: activePeakMultiplier(row.peakMultiplier) };
-          validateMediaRate(requestBody, rate.mediaOptions);
-          const estimatedCost = requestBody.countOnly ? new Decimal(0) : calculateUsageCost({
-            ...rate, inputTokens: images || requestBody.videoSeconds ? 0 : Math.ceil(buffer.length / 3), outputTokens: outputBudget,
-            videoSeconds: requestBody.videoSeconds ?? 0,
-            cachedInputTokens: 0, imageCount: images, cacheWrite1hTokens: requestBody.cacheWrite ? Math.ceil(buffer.length / 3) : 0,
-          });
-          const estimate = estimatedCost.toDecimalPlaces(8);
-          const customerEstimate = retailUsageCost(estimatedCost, multiplier);
-          const credential = await activeCredential(attempt, key, rate, model, estimate.toFixed(8));
-          const [leases] = await attempt<{ keyCount: number; credentialCount: number; keyReserved: string; credentialReserved: string }[]>`
-            SELECT count(*) FILTER (WHERE api_key_id = ${key.id} AND in_flight)::int AS key_count,
-              count(*) FILTER (WHERE upstream_credential_id = ${credential.id} AND in_flight)::int AS credential_count,
-              COALESCE(sum(retail_reserved_cost) FILTER (WHERE api_key_id = ${key.id}), 0)::text AS key_reserved,
-              COALESCE(sum(reserved_cost) FILTER (WHERE upstream_credential_id = ${credential.id}), 0)::text AS credential_reserved
-            FROM request_leases WHERE expires_at > now() AND (api_key_id = ${key.id} OR upstream_credential_id = ${credential.id})
-          `;
-          if ((leases?.keyCount ?? 0) >= key.concurrencyLimit) throw new AppError(429, 'KEY_CONCURRENCY_LIMIT', 'API key concurrency limit reached');
-          if ((leases?.credentialCount ?? 0) >= credential.maxConcurrency) throw busy();
-          if (customerEstimate.gt(new Decimal(key.creditsTotal).sub(key.creditsUsed).sub(leases?.keyReserved ?? '0'))) {
-            throw new AppError(402, 'INSUFFICIENT_CREDITS', 'Not enough balance for this request. Reduce the output limit or add balance');
-          }
-          if (credential.spendLimit !== null
-            && estimate.gt(new Decimal(credential.spendLimit).sub(credential.spendUsed).sub(leases?.credentialReserved ?? '0'))) {
-            throw new AppError(503, 'UPSTREAM_BUDGET_UNAVAILABLE', 'The model is temporarily unavailable');
-          }
-          return { credential, rate, estimate, customerEstimate };
-        });
-        break;
-      } catch (error) {
-        if (!(error instanceof AppError) || error.code === 'KEY_CONCURRENCY_LIMIT') throw error;
-        if (error.code !== 'NO_UPSTREAM_CAPACITY') lastError ??= error;
-      }
+    if (previous && (previous.key.id !== key.id || previous.key.poolId !== key.poolId)) throw unavailable();
+    const { credential, rate, estimate, customerEstimate, providerAccount } =
+      await selectRoute(transaction, key, endpoint, requestBody, scope, previous?.id);
+    // Never open a second client slot. Either the lease, the single ledger row
+    // and (for async jobs) its snapshot move together, or the old hold survives.
+    if (previous) {
+      const [moved] = await transaction`
+        UPDATE request_leases SET upstream_credential_id = ${credential.id}, provider_account = ${providerAccount},
+          reserved_cost = ${estimate.toFixed(8)}, retail_reserved_cost = ${customerEstimate.toFixed(8)}
+        WHERE id = ${previous.id} AND api_key_id = ${key.id} AND upstream_credential_id = ${previous.credential.id}
+          AND in_flight AND expires_at > clock_timestamp() RETURNING id
+      `;
+      const [record] = await transaction`
+        UPDATE usage_records SET upstream_credential_id = ${credential.id}
+        WHERE request_id = ${previous.requestId} AND api_key_id = ${key.id} AND status = 'STARTED'
+          AND upstream_credential_id = ${previous.credential.id} AND endpoint = ${endpoint} AND model = ${model} RETURNING id
+      `;
+      if (!moved || !record) throw unavailable();
+      return { id: previous.id, requestId: previous.requestId, key, credential, rate };
     }
-    if (!selection) {
-      if (lastError) throw lastError;
-      const [channel] = await transaction`SELECT 1 FROM sellable_upstream_slots s WHERE s.pool_id = ANY(${transaction.array(rates.map(({ poolId }) => poolId))}::uuid[]) LIMIT 1`;
-      if (channel) throw new AppError(404, 'MODEL_NOT_AVAILABLE', 'This model is not currently available for your key');
-      throw unavailable();
-    }
-    const { credential, rate, estimate, customerEstimate } = selection;
+    const requestId = randomUUID();
     const [lease] = await transaction<{ id: string }[]>`
-      INSERT INTO request_leases (api_key_id, upstream_credential_id, expires_at, reserved_cost, retail_reserved_cost)
-      VALUES (${key.id}, ${credential.id}, ${new Date(Date.now() + config.UPSTREAM_REQUEST_TIMEOUT_MS + 60_000)},
-        ${estimate.toFixed(8)}, ${customerEstimate.toFixed(8)}) RETURNING id
+      WITH reservation AS (
+        INSERT INTO request_leases (api_key_id, upstream_credential_id, expires_at, reserved_cost, retail_reserved_cost, provider_account)
+        VALUES (${key.id}, ${credential.id}, now() + ${config.UPSTREAM_REQUEST_TIMEOUT_MS + 60_000} * interval '1 millisecond',
+          ${estimate.toFixed(8)}, ${customerEstimate.toFixed(8)}, ${providerAccount}) RETURNING id
+      ), ledger AS (
+        INSERT INTO usage_records (api_key_id, upstream_credential_id, request_id, endpoint, model, status)
+        VALUES (${key.id}, ${credential.id}, ${requestId}, ${endpoint}, ${model}, 'STARTED')
+      )
+      SELECT id FROM reservation
     `;
     if (!lease) throw new Error('Request lease was not created');
-    const requestId = randomUUID();
-    await transaction`
-      INSERT INTO usage_records (api_key_id, upstream_credential_id, request_id, endpoint, model, status)
-      VALUES (${key.id}, ${credential.id}, ${requestId}, ${endpoint}, ${model}, 'STARTED')
-    `;
     return { id: lease.id, requestId, key, credential, rate };
   };
-  return 'savepoint' in db ? acquire(db) : db.begin(acquire);
+  const end = routeSelectionDuration.startTimer();
+  try { return await ('savepoint' in db ? acquire(db) : db.begin(acquire)); }
+  finally { end(); }
 }
 
 export function assertVideoGenerationAllowed(endpoint: string, video = false): void {
@@ -267,7 +176,9 @@ export async function finalizeUsage(lease: LeaseContext, model: string, result: 
         cache_write_5m_tokens = ${accounting.cacheWrite5mTokens ?? 0}, cache_write_1h_tokens = ${accounting.cacheWrite1hTokens ?? 0},
         cost = ${cost.toFixed(8)}, retail_cost = ${charge.toFixed(8)}, status = ${status}, http_status = ${httpStatus ?? null},
         error_code = ${errorCode ?? (accounting.estimated ? 'ESTIMATED_USAGE' : null)}, completed_at = now()
-      WHERE request_id = ${lease.requestId} AND status = 'STARTED' RETURNING id
+      WHERE request_id = ${lease.requestId} AND api_key_id = ${lease.key.id}
+        AND upstream_credential_id = ${lease.credential.id} AND status = 'STARTED'
+      RETURNING id, (SELECT provider_account FROM request_leases WHERE id = ${lease.id}) AS provider_account
     `;
     // A replay must neither charge twice nor release/extend an existing hold.
     if (!updated.length) return false;
@@ -283,6 +194,10 @@ export async function finalizeUsage(lease: LeaseContext, model: string, result: 
             AND spend_used + ${cost.toFixed(8)} >= spend_limit THEN 'EXHAUSTED' ELSE status END,
           last_used_at = now(), updated_at = now() WHERE id = ${lease.credential.id}
       `;
+      if (updated[0]!.providerAccount) {
+        await transaction`UPDATE provider_balances SET debited_since_check = debited_since_check + ${cost.toFixed(8)}
+          WHERE provider = ${updated[0]!.providerAccount}`;
+      }
     }
     if (errorCode?.includes('UNCONFIRMED')) {
       // The HTTP request has ended, but its final bill is unknown. Release its

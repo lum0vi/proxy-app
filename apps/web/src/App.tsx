@@ -1064,6 +1064,9 @@ interface ProviderCredential {
   status: 'ACTIVE' | 'DEGRADED' | 'DISABLED' | 'EXHAUSTED';
   priority: number;
   assignedUsers: number;
+  inFlight: number;
+  routingRetryAt: string | null;
+  recentSpeed: { model: string; endpoint: string; firstByteMs: number; bytesPerSecond: number; measuredAt: string } | null;
   maxConcurrency: number;
   spendLimit: string | null;
   testOnly: boolean;
@@ -1112,7 +1115,7 @@ function AdminProviders() {
   const { t, locale } = usePreferences();
   const ru = locale === 'ru';
   const pools = useRemote(() => api<{ pools: AnyRecord[] }>('/api/admin/pools'), []);
-  const creds = useRemote(() => api<{ credentials: ProviderCredential[] }>('/api/admin/credentials'), []);
+  const creds = useRemote(() => api<{ credentials: ProviderCredential[]; priceTolerancePercent: number; maxAttempts: number }>('/api/admin/credentials'), []);
   const rates = useRemote(() => api<{ rates: ModelRate[] }>('/api/admin/rates'), []);
   const [error, setError] = useState('');
   const [credentialError, setCredentialError] = useState('');
@@ -1128,7 +1131,8 @@ function AdminProviders() {
   const credentials = creds.data?.credentials ?? [];
   const sortedCredentials = [...credentials].sort((a, b) => {
     const active = (credential: ProviderCredential) => credential.status === 'ACTIVE'
-      && !!credential.catalogValidUntil && Date.parse(credential.catalogValidUntil) > Date.now();
+      && !!credential.catalogValidUntil && Date.parse(credential.catalogValidUntil) > Date.now()
+      && (!credential.routingRetryAt || Date.parse(credential.routingRetryAt) <= Date.now());
     return Number(active(b)) - Number(active(a))
       || b.priority - a.priority
       || a.assignedUsers - b.assignedUsers
@@ -1201,7 +1205,11 @@ function AdminProviders() {
       await api(`/api/admin/credentials/${credential.id}`, { method: 'PATCH', body: JSON.stringify(change) });
       if (closeEditor) setEditingCredential(null);
       await Promise.all([creds.reload(), pools.reload()]);
-    } catch (cause) { setCredentialError(cause instanceof Error ? cause.message : String(cause)); }
+    } catch (cause) {
+      setCredentialError(ru && cause instanceof ApiError && cause.code === 'CREDENTIAL_IN_USE'
+        ? 'Секрет нельзя заменить, пока он нужен для запросов, доступных видео или выпуска ключа.'
+        : cause instanceof Error ? cause.message : String(cause));
+    }
     finally { setCredentialBusy(false); }
   }
 
@@ -1276,11 +1284,22 @@ function AdminProviders() {
     <section className="panel"><h2>{t('providers')}</h2><DataTable headers={[t('provider'), ru ? 'Протокол' : 'Protocol', ru ? 'Родительский пул' : 'Parent pool', t('baseUrl'), t('usersPerKey'), 'Credentials', 'Assigned']} rows={poolList.map((pool) => [String(pool.name), protocols.find(([id]) => id === pool.protocol)?.[1] ?? '—', String(poolList.find(({ id }) => id === pool.parentPoolId)?.name ?? '—'), <code>{String(pool.baseUrl)}</code>, pool.slotLimit === null ? (ru ? 'Без лимита' : 'Unlimited') : String(pool.slotLimit ?? pool.credentialCapacity), String(pool.credentialCount), String(pool.assignedKeys)])}/></section>
     <section className="panel"><div className="panel-head"><h2>{t('upstreamCredentials')}</h2><button className="button ghost small" onClick={() => void creds.reload()}><RefreshCw size={15}/>{t('status')}</button></div>
       {(credentialError && !selectedCredential || creds.error) && <p className="form-error" role="alert">{creds.error || credentialError}</p>}
-      <DataTable headers={[t('provider'), t('label'), t('apiKey'), ru ? 'Приоритет' : 'Priority', ru ? 'Загрузка, пользователей' : 'Load, users', t('status'), t('catalogModels'), t('lastHealthCheck'), t('providerIssue'), ru ? 'Действия' : 'Actions']}
+      {creds.data && <p className="form-hint">{ru
+        ? `Среди доступных вариантов в пределах +${creds.data.priceTolerancePercent}% от минимальной цены учитываем скорость и текущую нагрузку. Попыток на запрос — до ${creds.data.maxAttempts}. Показаны время до первого байта и скорость для последней измеренной модели.`
+        : `Within ${creds.data.priceTolerancePercent}% of the lowest eligible price, routing considers speed and current load. Up to ${creds.data.maxAttempts} attempts per request. First byte and transfer speed refer to the most recently measured model.`}</p>}
+      <DataTable headers={[t('provider'), t('label'), t('apiKey'), ru ? 'Приоритет' : 'Priority', ru ? 'Привязано пользователей' : 'Assigned users',
+        ru ? 'Запросы / лимит' : 'In flight / limit', ru ? 'Первый байт · скорость' : 'First byte · speed', t('status'), t('catalogModels'), t('lastHealthCheck'), t('providerIssue'), ru ? 'Действия' : 'Actions']}
         rows={sortedCredentials.map(credential => {
-          const { availableModels: models, status, catalogValidUntil } = credential;
+          const { availableModels: models, status, catalogValidUntil, recentSpeed, routingRetryAt } = credential;
           const stale = status === 'ACTIVE' && (!catalogValidUntil || Date.parse(catalogValidUntil) <= Date.now());
-          return [credential.poolName, <span>{credential.label}{credential.testOnly && <small className="catalog-status"> · {ru ? 'Тестовый' : 'Test only'}</small>}</span>, <code>{credential.keyHint}</code>, credential.priority, credential.assignedUsers, <StatusPill status={stale ? 'DEGRADED' : status}/>,
+          return [credential.poolName, <span>{credential.label}{credential.testOnly && <small className="catalog-status"> · {ru ? 'Тестовый' : 'Test only'}</small>}</span>, <code>{credential.keyHint}</code>, credential.priority, credential.assignedUsers,
+            `${credential.inFlight} / ${credential.maxConcurrency}`,
+            recentSpeed ? <span title={`${recentSpeed.endpoint} · ${formatDate(recentSpeed.measuredAt, locale)}`}>
+              {Math.round(recentSpeed.firstByteMs)} {ru ? 'мс' : 'ms'} · {(recentSpeed.bytesPerSecond / 1024).toLocaleString(locale, { maximumFractionDigits: 1 })} {ru ? 'КиБ/с' : 'KiB/s'}
+              <br/><small>{recentSpeed.model}</small></span> : '—',
+            routingRetryAt && Date.parse(routingRetryAt) > Date.now() && status === 'ACTIVE'
+              ? <span className="status-pill pending"><i/>{ru ? 'Пауза до' : 'Retry at'} {new Date(routingRetryAt).toLocaleTimeString(locale)}</span>
+              : <StatusPill status={stale ? 'DEGRADED' : status}/>,
             <span title={models.join(', ')}>{models.length || '—'}</span>, formatDate(credential.lastHealthAt, locale),
             <span className="credential-issue">{credential.lastError ?? '—'}</span>,
             <div className="admin-table-actions">

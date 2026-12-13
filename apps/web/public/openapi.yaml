@@ -603,11 +603,15 @@ paths:
   /api/admin/credentials:
     get:
       tags: [Admin]
-      summary: List encrypted upstream credentials and their health
+      summary: List upstream credential health, live concurrency and recent routing measurements
       operationId: listUpstreamCredentials
       security: [{ sessionCookie: [] }]
       responses:
-        '200': { description: Credential metadata; plaintext is never returned }
+        '200':
+          description: >-
+            Returns priceTolerancePercent, maxAttempts and credentials. Each credential includes inFlight,
+            maxConcurrency, routingRetryAt and recentSpeed (model, endpoint, firstByteMs, bytesPerSecond,
+            measuredAt) or null without fresh samples. No secret or ciphertext is returned.
   /api/admin/pools/{poolId}/credentials:
     parameters:
       - name: poolId
@@ -645,6 +649,7 @@ paths:
       security: [{ sessionCookie: [] }]
       responses:
         '200': { description: Credential updated }
+        '409': { description: Credential in use or duplicate secret }
   /api/admin/products:
     get:
       tags: [Admin]

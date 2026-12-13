@@ -66,6 +66,10 @@ integration('admin provider credentials', () => {
     const updated = (await list()).json().credentials.find((key: { id: string }) => key.id === credentialId);
     expect(updated).toMatchObject({ label: 'Updated key', maxConcurrency: 4, priority: 120, spendLimit: null, keyHint: 'masked' });
     expect(updated).not.toHaveProperty('encryptedKey');
+    expect(updated.inFlight).toBe(1);
+    const rotation = await app.inject({ method: 'PATCH', url, headers, payload: { apiKey: 'replacement-while-busy' } });
+    expect(rotation.statusCode).toBe(409);
+    expect(rotation.json().error.code).toBe('CREDENTIAL_IN_USE');
     const current = await sql`SELECT encrypted_key FROM upstream_credentials WHERE id = ${credentialId}`;
     expect(current).toEqual(original);
 

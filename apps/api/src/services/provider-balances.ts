@@ -15,7 +15,8 @@ export async function recordProviderBalance(provider: string, balance: number | 
       INSERT INTO provider_balances (provider, balance_usd, low_threshold_usd, checked_at)
       VALUES (${provider}, ${amount.toFixed(8)}, ${config.PROVIDER_BALANCE_LOW_USD}, now())
       ON CONFLICT (provider) DO UPDATE SET balance_usd = EXCLUDED.balance_usd,
-        low_threshold_usd = EXCLUDED.low_threshold_usd, checked_at = now(), last_attempt_at = now(), last_error = NULL
+        low_threshold_usd = EXCLUDED.low_threshold_usd, checked_at = now(), last_attempt_at = now(), last_error = NULL,
+        debited_since_check = 0
     `;
     if (!low) {
       await db`UPDATE provider_balances SET low_since = NULL, next_notification_at = NULL WHERE provider = ${provider}`;
@@ -65,7 +66,8 @@ export async function providerBalanceStatus() {
 }
 
 export async function processProviderBalanceAlerts(deliver: typeof sendMail = sendMail, smtpConfigured = Boolean(config.SMTP_HOST)): Promise<void> {
-  // A transaction lock prevents duplicate concurrent deliveries. Failed sends stay pending.
+  // Only lock the alert during SMTP. The balance row is also needed by model
+  // admission and settlement, which must not wait on a remote mail server.
   await sql.begin(async db => {
     const alerts = await db<{ id: string; provider: string; balanceUsd: string; thresholdUsd: string; attempts: number }[]>`
       SELECT a.id, a.provider, b.balance_usd::text, b.low_threshold_usd::text AS threshold_usd, a.attempts
@@ -73,7 +75,7 @@ export async function processProviderBalanceAlerts(deliver: typeof sendMail = se
       WHERE a.status = 'PENDING' AND a.retry_at <= now() AND b.low_since IS NOT NULL
         AND b.last_error IS NULL AND b.checked_at > now() - make_interval(secs => ${config.PROVIDER_BALANCE_CHECK_INTERVAL_MS * 2 / 1000})
         AND a.provider = ${ceBalanceProvider} AND ${config.ceBalanceMonitorEnabled}
-      ORDER BY a.created_at LIMIT 20 FOR UPDATE OF b SKIP LOCKED
+      ORDER BY a.created_at LIMIT 20 FOR UPDATE OF a SKIP LOCKED
     `;
     for (const alert of alerts) {
       try {
@@ -86,8 +88,11 @@ export async function processProviderBalanceAlerts(deliver: typeof sendMail = se
             + `Баланс проверен через API провайдера. Панель администратора: ${config.PUBLIC_APP_URL}/admin/providers`,
         });
         await db`UPDATE provider_balance_alerts SET status = 'SENT', sent_at = now(), last_error = NULL WHERE id = ${alert.id}`;
+        // The initial alert already scheduled the next check. Extend that
+        // interval after retries only when no balance update is in progress.
         await db`UPDATE provider_balances SET next_notification_at = now() + make_interval(hours => ${config.PROVIDER_BALANCE_ALERT_REPEAT_HOURS})
-          WHERE provider = ${alert.provider}`;
+          WHERE provider IN (SELECT provider FROM provider_balances WHERE provider = ${alert.provider}
+            AND low_since IS NOT NULL FOR NO KEY UPDATE SKIP LOCKED)`;
       } catch {
         const code = smtpConfigured ? 'SMTP_DELIVERY_FAILED' : 'SMTP_NOT_CONFIGURED';
         await db`UPDATE provider_balance_alerts SET attempts = attempts + 1, last_error = ${code},

@@ -35,8 +35,14 @@ export async function recordProviderKeys(accountId: number, keys: CeInventoryKey
           key_hint = EXCLUDED.key_hint, key_fingerprint = EXCLUDED.key_fingerprint, status = EXCLUDED.status,
           quota_usd = EXCLUDED.quota_usd, quota_used_usd = EXCLUDED.quota_used_usd,
           expires_at = EXCLUDED.expires_at, last_used_at = EXCLUDED.last_used_at,
-          present = true, checked_at = EXCLUDED.checked_at`;
+          present = true, checked_at = EXCLUDED.checked_at, local_spend_at_sync = NULL`;
     }
+    // Compare future spend with this baseline, not the credential's lifetime
+    // total, which is already reflected in the provider's quota reading.
+    await tx`UPDATE provider_key_inventory k SET local_spend_at_sync = uc.spend_used
+      FROM upstream_credentials uc JOIN upstream_pools p ON p.id = uc.pool_id
+      WHERE k.provider = ${ceKeyProvider} AND k.account_id = ${accountId} AND k.present
+        AND k.key_fingerprint = uc.key_fingerprint AND p.base_url = 'https://codex-everywhere.com'`;
     await tx`UPDATE provider_key_sync SET account_id = ${accountId}, checked_at = ${startedAt}, last_error = NULL,
       refresh_requested_at = CASE WHEN refresh_requested_at <= ${startedAt} THEN NULL ELSE refresh_requested_at END
       WHERE provider = ${ceKeyProvider}`;

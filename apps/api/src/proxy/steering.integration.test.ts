@@ -196,7 +196,8 @@ integration('Codex steering and request admission', () => {
     await settled(first.headers.get('x-proxy-request-id')!);
   });
 
-  it('preserves actual provider throttling and its Retry-After without replaying a paid inference', async () => {
+  it('honors Retry-After without replay when there is no alternate route', async ({ onTestFinished }) => {
+    onTestFinished(async () => { await sql`UPDATE upstream_credentials SET routing_retry_at = NULL WHERE id = ${credentialId}`; });
     const response = await request('reject-429');
     expect((await response.json() as { error: { code: string } }).error.code).toBe('MODEL_BUSY');
     expect(response.status).toBe(429); expect(response.headers.get('retry-after')).toBe('3');
@@ -204,6 +205,9 @@ integration('Codex steering and request admission', () => {
     const [record] = await sql`SELECT status, retail_cost::text FROM usage_records WHERE request_id = ${response.headers.get('x-proxy-request-id')}`;
     expect(record).toMatchObject({ status: 'FAILED', retailCost: '0.00000000' });
     expect(await queued()).toBe(0);
+    const duringCooldown = await request('cooldown');
+    expect(duringCooldown.status).toBe(429);
+    expect(seen).not.toContain('cooldown');
   });
 
   it('does not forward an unacceptable upstream media type to the client', async () => {

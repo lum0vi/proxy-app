@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Decimal } from 'decimal.js';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
 import { sessionCookieName } from '../auth/session.js';
 import { config } from '../config.js';
@@ -45,9 +45,16 @@ integration('administrator-issued free trial keys', () => {
         usage: { input_tokens: 1000, output_tokens: 500, total_tokens: 1500, input_tokens_details: { cached_tokens: 200 } } };
     });
     const base = await upstream.listen({ host: '127.0.0.1', port: 0 });
+    // The production router only admits HTTPS. Forward this single synthetic
+    // target to the local HTTP fixture after admission, never to the internet.
+    const fetchLocal = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input) !== 'https://trial.invalid/v1/responses') throw new Error('Unexpected upstream');
+      return fetchLocal(`${base}/v1/responses`, init);
+    });
     const suffix = randomUUID();
     const [pool] = await sql<{ id: string }[]>`INSERT INTO upstream_pools (name, slug, base_url, credential_capacity)
-      VALUES ('Trial QA', ${`trial-${suffix}`}, ${base}, 5) RETURNING id`;
+      VALUES ('Trial QA', ${`trial-${suffix}`}, 'https://trial.invalid', 5) RETURNING id`;
     poolId = pool!.id;
     const [credential] = await sql<{ id: string }[]>`INSERT INTO upstream_credentials
       (pool_id, label, encrypted_key, key_hint, key_fingerprint, status, available_models, catalog_valid_until)
@@ -73,6 +80,7 @@ integration('administrator-issued free trial keys', () => {
     baseline = (await app.inject({ url: '/api/admin/stats', headers: adminHeaders })).json().stats;
   });
   afterAll(async () => {
+    vi.unstubAllGlobals();
     Object.assign(config, original);
     await app?.close(); await upstream?.close();
     if (userId) {
