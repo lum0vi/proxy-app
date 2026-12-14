@@ -1,7 +1,7 @@
 :root {
-  --motion-ease: cubic-bezier(.2, .75, .25, 1);
-  --motion-control: 150ms;
-  --motion-panel: 220ms;
+  --motion-ease: cubic-bezier(.22, .78, .22, 1);
+  --motion-control: 185ms;
+  --motion-panel: 320ms;
 }
 
 .sidebar-backdrop { display: none; }
@@ -19,38 +19,106 @@
 }
 
 @keyframes content-enter {
-  from { opacity: .35; translate: 0 4px; }
+  from { opacity: .25; translate: 0 8px; }
   to { opacity: 1; translate: 0 0; }
 }
-
+@keyframes fade-in { from { opacity: 0; } }
 @keyframes menu-enter {
-  from { opacity: 0; scale: .98; }
-  to { opacity: 1; scale: 1; }
+  from { opacity: 0; scale: .965; translate: 0 -3px; }
+  to { opacity: 1; scale: 1; translate: 0 0; }
+}
+@keyframes surface-enter {
+  from { opacity: 0; translate: 0 12px; scale: .985; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :is(button, .button, a[href], summary, .field input, .field select, textarea) {
-    transition-property: background-color, color, border-color, box-shadow, opacity, filter, transform, scale;
+  :is(button, .button, a[href], summary, .field input, .field select, textarea,
+    .model-chat-history li, .payment-options i, .preference-controls svg, .public-nav a::after) {
+    transition-property: background-color, color, border-color, box-shadow, opacity, filter, transform, scale, translate;
     transition-duration: var(--motion-control);
     transition-timing-function: var(--motion-ease);
   }
 
   :is(button:enabled, .button[href]):active:not(.sidebar-backdrop, .model-chat-history-backdrop) {
-    scale: .985;
-    transition-duration: 65ms;
+    scale: .975;
+    transition-duration: 80ms;
   }
 
-  .marketing-page > main, .docs-page > main, .auth-card, .app-content, .client-body,
-  .model-chat-dialog[open] {
+  :is(.button, a) > .lucide-arrow-right, .support-contact > svg:last-child,
+  .provider-model-logo, .capability-icon {
+    transition: translate var(--motion-panel) var(--motion-ease);
+  }
+  .preference-controls [aria-expanded="true"] svg { transform: rotate(90deg); }
+  .usage-bar i { transition: width 420ms var(--motion-ease); }
+  .balance-range::-webkit-slider-thumb { transition: scale var(--motion-control) var(--motion-ease); }
+  .balance-range::-moz-range-thumb { transition: scale var(--motion-control) var(--motion-ease); }
+  .balance-range:active::-webkit-slider-thumb { scale: 1.14; }
+  .balance-range:active::-moz-range-thumb { scale: 1.14; }
+
+  @media (hover: hover) and (pointer: fine) {
+    .button:not(:disabled, .disabled):hover { translate: 0 -1px; }
+    .button:not(:disabled):active { translate: 0 0; }
+    :is(.button, a):hover > .lucide-arrow-right { translate: 3px 0; }
+    .support-contact:hover > svg:last-child { translate: 2px -2px; }
+    .provider-benefit:hover .provider-model-logo, .capability:hover .capability-icon { translate: 0 -4px; }
+    .capability-chat:hover, .purchase-guide-card:hover {
+      translate: 0 -3px;
+      box-shadow: var(--shadow);
+    }
+    .table-scroll tbody tr { transition: background-color var(--motion-control) ease; }
+  }
+
+  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 230ms; }
+
+  /* Keep the header stationary and let the hero settle in reading order. */
+  .store-hero-copy > * { animation: content-enter 460ms var(--motion-ease) backwards; }
+  .store-hero h1 { animation-delay: 40ms; }
+  .store-hero-copy > p { animation-delay: 80ms; }
+  .store-actions { animation-delay: 120ms; }
+  .store-hero-benefits { animation-delay: 160ms; }
+  .api-gateway { animation: surface-enter 550ms var(--motion-ease) 75ms backwards; }
+  .gateway-targets > div { animation: content-enter 400ms var(--motion-ease) 160ms backwards; }
+  .gateway-targets > div:nth-child(2) { animation-delay: 215ms; }
+  .gateway-targets > div:nth-child(3) { animation-delay: 270ms; }
+
+  /* Use the first few pixels of scroll. Content stays visible without timeline support. */
+  @supports (animation-timeline: view()) and (animation-range: entry 0% entry 80px) {
+    @keyframes reveal-section {
+      from { opacity: .55; translate: 0 12px; }
+      to { opacity: 1; translate: 0 0; }
+    }
+    :is(.store-section-heading, .provider-benefit, .capability, .store-support,
+      .purchase-guide-card, .docs-feature-grid article, .docs-steps li, .setup-step):not(:focus-within) {
+      animation: reveal-section ease-out backwards;
+      animation-timeline: view();
+      animation-range: entry 0% entry 90px;
+    }
+  }
+
+  .marketing-page > main:not(.storefront), .docs-page > main, .auth-card, .setup-guide-layout,
+  .model-chat-welcome, .model-chat-message:last-child, .form-error, .secret-banner, .admin-table-editor {
     animation: content-enter var(--motion-panel) var(--motion-ease);
   }
+  /* A transform on app-content would temporarily contain fixed dialogs. */
+  .app-content, .model-chat, .modal-backdrop, .model-chat-dialog::backdrop, .model-chat-history-backdrop {
+    animation: fade-in var(--motion-panel) var(--motion-ease);
+  }
+  .stat-card, .modal, .model-chat-dialog[open] {
+    animation: surface-enter var(--motion-panel) var(--motion-ease) backwards;
+  }
+  .stat-card:nth-child(2) { animation-delay: 45ms; }
+  .stat-card:nth-child(n+3) { animation-delay: 90ms; }
 
-  .model-chat-select-menu {
-    transform-origin: var(--radix-select-content-transform-origin);
-    animation: menu-enter var(--motion-control) var(--motion-ease);
+  .preference-panel { transform-origin: top right; }
+  .model-chat-select-menu { transform-origin: var(--radix-select-content-transform-origin); }
+  .preference-panel:not([hidden]), .model-chat-select-menu {
+    animation: menu-enter 220ms var(--motion-ease);
   }
 
-  .store-faq summary svg { transition: transform var(--motion-panel) var(--motion-ease); }
+  :is(.store-faq, .guide-faq, .setup-details) summary svg {
+    transition: transform var(--motion-panel) var(--motion-ease), rotate var(--motion-panel) var(--motion-ease);
+  }
 
   @supports (interpolate-size: allow-keywords) and selector(details::details-content) {
     details::details-content {
@@ -103,5 +171,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .sidebar, .button { transition: none; }
+  .spin { animation: none; }
   .button:hover:not(:disabled) { transform: none; }
 }

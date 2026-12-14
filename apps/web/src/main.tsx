@@ -7,8 +7,9 @@ import { PreferencesProvider } from './lib/preferences';
 import './styles.css';
 import './storefront.css';
 import './components/api-gateway.css';
-import './motion.css';
 import './purchase-guides.css';
+import './components/key-list.css';
+import './motion.css';
 
 const app = (
   <StrictMode>

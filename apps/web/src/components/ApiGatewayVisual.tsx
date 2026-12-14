@@ -1,17 +1,20 @@
-import { ArrowRight, Code2, Film, Image, KeyRound, Layers3, Sparkles, Terminal } from 'lucide-react';
+import { visibleMotion } from '../lib/visibleMotion';
+import type { ReactNode } from 'react';
+import { ArrowRight, Code2, Film, Image, KeyRound, Layers3, Terminal } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { usePreferences } from '../lib/preferences';
-import { ChatGptIcon, ClaudeIcon } from './ModelIcons';
+import { ChatGptIcon, ClaudeIcon, GeminiIcon } from './ModelIcons';
 
-/** A diagram of supported formats, not a live traffic or availability indicator. */
-export function ApiGatewayVisual() {
+/** The moving paths illustrate compatibility. Inventory is supplied separately. */
+export function ApiGatewayVisual({ children }: { children: ReactNode }) {
   const { locale } = usePreferences();
   const ru = locale === 'ru';
-  return <div className="api-gateway">
+  return <div className="api-gateway" ref={visibleMotion}>
     <div className="gateway-heading"><span><Code2 size={14}/>{ru ? 'СОВМЕСТИМОСТЬ API' : 'API COMPATIBILITY'}</span>
+      {children}
     </div>
     <div className="gateway-map" aria-hidden="true">
-      <svg className="gateway-wires" viewBox="0 0 500 280" fill="none">
+      <svg className="gateway-wires" viewBox="0 0 500 280" preserveAspectRatio="none" fill="none">
         <path className="gateway-wire" d="M70 140H194M238 140H265C300 140 287 48 330 48H353M238 140H353M238 140H265C300 140 287 232 330 232H353"/>
         <path className="gateway-packet" pathLength="100" d="M70 140H194"/>
         <path className="gateway-packet" pathLength="100" d="M238 140H265C300 140 287 48 330 48H353"/>
@@ -19,14 +22,16 @@ export function ApiGatewayVisual() {
         <path className="gateway-packet packet-three" pathLength="100" d="M238 140H265C300 140 287 232 330 232H353"/>
       </svg>
       <div className="gateway-client"><Terminal size={22}/><small>{ru ? 'Ваш код' : 'Your code'}</small></div>
-      <div className="gateway-core"><span className="gateway-orbit"/><KeyRound size={23}/><strong>Ksapi</strong><small>{ru ? 'один ключ' : 'one key'}</small></div>
+      <div className="gateway-core"><span className="gateway-orbit"/><KeyRound size={28}/><strong>Ksapi</strong><small>{ru ? 'один ключ' : 'one key'}</small></div>
       <div className="gateway-targets">
-        <div><ChatGptIcon size={18}/><span><strong>OpenAI</strong><small>Responses · Chat</small></span></div>
-        <div><ClaudeIcon size={18}/><span><strong>Anthropic</strong><small>Messages API</small></span></div>
-        <div><Sparkles size={18}/><span><strong>Gemini</strong><small>Generate Content</small></span></div>
+        <div><ChatGptIcon size={24}/><span><strong>OpenAI</strong><small>Responses · Chat</small></span></div>
+        <div><ClaudeIcon size={24}/><span><strong>Anthropic</strong><small>Messages API</small></span></div>
+        <div><GeminiIcon size={24}/><span><strong>Gemini</strong><small>Generate Content</small></span></div>
       </div>
     </div>
     <div className="gateway-formats"><span><Image size={14}/>{ru ? 'Изображения' : 'Images'}</span><span><Film size={14}/>{ru ? 'Видео' : 'Video'}</span><span><Layers3 size={14}/>SSE · tools</span></div>
-    <Link className="gateway-explore" to="/docs#api">{ru ? 'Посмотреть все маршруты API' : 'Explore API endpoints'}<ArrowRight size={15}/></Link>
+    <div className="gateway-footer"><code>POST /v1/responses</code>
+      <Link className="gateway-explore" to="/docs#api">{ru ? 'Посмотреть все маршруты API' : 'Explore API endpoints'}<ArrowRight size={15}/></Link>
+    </div>
   </div>;
 }

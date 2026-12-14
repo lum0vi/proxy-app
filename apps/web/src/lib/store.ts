@@ -81,9 +81,18 @@ export interface CustomerKey extends CustomerKeySummary {
   modelOptions: ModelOption[];
 }
 
+// A single catalog can display hundreds of prices with the same formatter.
+const priceFormats = new Map<string, Intl.NumberFormat>();
 export function money(value: string | number, locale: Locale, currency = 'USD', maximumFractionDigits = 2) {
-  if (currency === 'USD') return `${new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits }).format(Number(value))} USD`;
-  return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits }).format(Number(value));
+  const key = `${locale}/${currency}/${maximumFractionDigits}`;
+  let format = priceFormats.get(key);
+  if (!format) {
+    format = new Intl.NumberFormat(locale, currency === 'USD'
+      ? { minimumFractionDigits: 2, maximumFractionDigits }
+      : { style: 'currency', currency, maximumFractionDigits });
+    priceFormats.set(key, format);
+  }
+  return currency === 'USD' ? `${format.format(Number(value))} USD` : format.format(Number(value));
 }
 
 export function paymentMethodLabel(method: string, locale: Locale) {

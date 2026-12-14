@@ -5,10 +5,21 @@ export function selectedUsd(value: string | null, limits: BalanceLimits) {
     ? Number(value).toFixed(2) : limits.default;
 }
 
-// The API publishes eight decimal places. Round the invoice once, to kopecks.
-export function rubPrice(usd: string, rate: string) {
+// The API publishes eight decimal places.
+function scaledRate(rate: string) {
   const [whole, fraction = ''] = rate.split('.');
-  const fixedRate = BigInt(whole + fraction.padEnd(8, '0'));
+  return BigInt(whole + fraction.padEnd(8, '0'));
+}
+
+// Orders are denominated in whole USD cents. Round once, without float drift.
+export function usdFromRub(rubles: string, rate: string) {
+  const kopecks = BigInt(Math.round(Number(rubles) * 100));
+  const divisor = scaledRate(rate);
+  return Number((kopecks * 100_000_000n + divisor / 2n) / divisor) / 100;
+}
+
+export function rubPrice(usd: string, rate: string) {
+  const fixedRate = scaledRate(rate);
   const cents = BigInt(Math.round(Number(usd) * 100));
   return Number((cents * fixedRate + 50_000_000n) / 100_000_000n) / 100;
 }

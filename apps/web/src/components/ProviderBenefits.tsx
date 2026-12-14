@@ -1,4 +1,5 @@
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { visibleMotion } from '../lib/visibleMotion';
+import type { CSSProperties } from 'react';
 import { usePreferences } from '../lib/preferences';
 import { ChatGptIcon, ClaudeIcon, GeminiIcon } from './ModelIcons';
 import './provider-benefits.css';
@@ -20,7 +21,7 @@ function BenefitRate({ rate }: { rate: string }) {
     } as CSSProperties;
   };
 
-  return <strong>
+  return <strong ref={visibleMotion}>
     <span className="benefit-rate-text">{rate}</span>
     <span className="benefit-rate-figure" aria-hidden="true">
       {characters.map((character, index) => <span key={index}
@@ -37,25 +38,8 @@ function BenefitRate({ rate }: { rate: string }) {
 
 export function ProviderBenefits() {
   const { locale } = usePreferences();
-  const cards = useRef<HTMLDivElement>(null);
   const ru = locale === 'ru';
   const formatPercent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 2 });
-
-  useEffect(() => {
-    if (!cards.current || typeof IntersectionObserver === 'undefined') return;
-
-    const visibleRatio = 0.6;
-    const observer = new IntersectionObserver(entries => {
-      for (const { target, intersectionRatio } of entries) {
-        if (intersectionRatio < visibleRatio) continue;
-        target.setAttribute('data-sweep-started', '');
-        observer.unobserve(target);
-      }
-    }, { threshold: visibleRatio });
-
-    cards.current.querySelectorAll('.provider-benefit-rate strong').forEach(number => observer.observe(number));
-    return () => observer.disconnect();
-  }, []);
 
   return <section className="store-section provider-benefits" id="benefits" aria-labelledby="provider-benefits-title">
     <div className="store-section-heading centered">
@@ -67,7 +51,7 @@ export function ProviderBenefits() {
         <p>{ru ? 'Используйте передовые ИИ-модели по ценам значительно ниже официальных.' : 'Use leading AI models at prices well below official rates.'}</p>
       </div>
     </div>
-    <div className="provider-benefits-grid" ref={cards}>
+    <div className="provider-benefits-grid">
       {providers.map(({ id, name, model, benefit, Icon }) => (
         <article className={`provider-benefit provider-benefit-${id}`} key={id}>
           <h3>{name}</h3>

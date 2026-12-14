@@ -1,3 +1,4 @@
+import { visibleMotion } from './lib/visibleMotion';
 import { BalanceSliders } from './components/BalanceSliders';
 import { rubPrice, selectedUsd } from './lib/balance';
 import {
@@ -20,12 +21,10 @@ import { connectionSnippets, exampleKey } from './lib/setup';
 import { CodeBlock, CopyButton } from './components/CodeBlock';
 import { ChatIcon } from './components/ChatIcon';
 import { PreferenceControls } from './components/PreferenceControls';
-import { AdminVideos } from './components/AdminVideos';
 import { MediaDocs } from './components/MediaDocs';
+import { FlowLines } from './components/FlowLines';
 import { Storefront } from './components/Storefront';
 import { PriceCurrencies } from './components/PriceCurrencies';
-import { ProviderBalances } from './components/ProviderBalances';
-import { AdminUserKeys, ProviderKeys } from './components/ProviderKeys';
 import { supportTelegram } from './components/Support';
 import { SeoMetadata } from './components/SeoMetadata';
 import { useAppOrigin } from './lib/useAppOrigin';
@@ -33,6 +32,10 @@ import consentDocument from './content/consent-version.json';
 import agreementDocument from './content/terms-version.json';
 import offerDocument from './content/offer-version.json';
 
+const AdminVideos = lazy(() => import('./components/AdminVideos').then(module => ({ default: module.AdminVideos })));
+const ProviderBalances = lazy(() => import('./components/ProviderBalances').then(module => ({ default: module.ProviderBalances })));
+const AdminUserKeys = lazy(() => import('./components/ProviderKeys').then(module => ({ default: module.AdminUserKeys })));
+const ProviderKeys = lazy(() => import('./components/ProviderKeys').then(module => ({ default: module.ProviderKeys })));
 const PurchaseGuide = lazy(() => import('./components/PurchaseGuides').then(module => ({ default: module.PurchaseGuide })));
 const ModelChat = lazy(() => import('./components/ModelChat'));
 const ClientSetup = lazy(() => import('./components/ClientSetup').then(module => ({ default: module.ClientSetup })));
@@ -80,11 +83,11 @@ function PublicHeader() {
   return <header className="public-header shell-width">
     <Brand />
     <nav className="public-nav" aria-label={ru ? 'Разделы сайта' : 'Site sections'}>
-      {links.map(([to, label]) => <Link key={to} to={to}>{label}</Link>)}
+      {links.map(([to, label]) => <Link key={to} to={to} aria-current={pathname === to ? 'page' : undefined}>{label}</Link>)}
     </nav>
     <div className="header-actions">
       <PreferenceControls />
-      <Link className="button small public-chat-link" to={{ pathname: '/dashboard/chat', search: `?${new URLSearchParams({ from: pathname })}` }} aria-label={t('modelChat')}>
+      <Link ref={visibleMotion} className="button small public-chat-link" to={{ pathname: '/dashboard/chat', search: `?${new URLSearchParams({ from: pathname })}` }} aria-label={t('modelChat')}>
         <ChatIcon size={18}/>{t('modelChat')}
       </Link>
       <Link className="button small" to={user ? '/dashboard' : '/login'}>{user || loading ? t('dashboard') : t('login')} <ArrowRight size={15}/></Link>
@@ -95,11 +98,10 @@ function PublicHeader() {
 function PublicFooter() {
   const { t, locale } = usePreferences();
   return <footer className="public-footer shell-width">
-    <Brand />
-    <p suppressHydrationWarning>© {new Date().getFullYear()} Ksapi</p>
-    <div><Link to="/api-keys">{locale === 'ru' ? 'Купить API-ключ' : 'Buy an API key'}</Link><Link to="/tokens">{locale === 'ru' ? 'Токены и цены' : 'Tokens and pricing'}</Link><Link to="/codex-api">{locale === 'ru' ? 'API для Codex' : 'Codex API'}</Link></div>
-    <div><Link to="/docs">{t('docs')}</Link><a href="/openapi.yaml" target="_blank" rel="noreferrer">OpenAPI</a><a href="/health/serving" target="_blank" rel="noreferrer">{locale === 'ru' ? 'Статус API' : 'API status'}</a><Link to="/#faq">FAQ</Link><a href={supportTelegram.href} target="_blank" rel="noopener noreferrer">{locale === 'ru' ? 'Поддержка' : 'Support'} · {supportTelegram.handle}</a></div>
-    <div><Link to="/offer">{locale === 'ru' ? 'Публичная оферта' : 'Public offer'}</Link><Link to="/terms">{locale === 'ru' ? 'Пользовательское соглашение' : 'User agreement'}</Link><Link to="/consent">{locale === 'ru' ? 'Согласие на обработку данных' : 'Personal data consent'}</Link><Link to="/privacy">{locale === 'ru' ? 'Конфиденциальность' : 'Privacy'}</Link></div>
+    <div><Brand/><p suppressHydrationWarning>© {new Date().getFullYear()} Ksapi</p></div>
+    <div><strong>{locale === 'ru' ? 'Покупка' : 'Purchase'}</strong><Link to="/api-keys">{locale === 'ru' ? 'Купить API-ключ' : 'Buy an API key'}</Link><Link to="/tokens">{locale === 'ru' ? 'Токены и цены' : 'Tokens and pricing'}</Link><Link to="/codex-api">{locale === 'ru' ? 'API для Codex' : 'Codex API'}</Link></div>
+    <div><strong>{locale === 'ru' ? 'Ресурсы' : 'Resources'}</strong><Link to="/docs">{t('docs')}</Link><a href="/openapi.yaml" target="_blank" rel="noreferrer">OpenAPI</a><a href="/health/serving" target="_blank" rel="noreferrer">{locale === 'ru' ? 'Статус API' : 'API status'}</a><Link to="/#faq">FAQ</Link><a href={supportTelegram.href} target="_blank" rel="noopener noreferrer">{locale === 'ru' ? 'Поддержка' : 'Support'} · {supportTelegram.handle}</a></div>
+    <div className="footer-legal"><strong>{locale === 'ru' ? 'Документы' : 'Legal'}</strong><Link to="/offer">{locale === 'ru' ? 'Публичная оферта' : 'Public offer'}</Link><Link to="/terms">{locale === 'ru' ? 'Пользовательское соглашение' : 'User agreement'}</Link><Link to="/consent">{locale === 'ru' ? 'Согласие на обработку данных' : 'Personal data consent'}</Link><Link to="/privacy">{locale === 'ru' ? 'Конфиденциальность' : 'Privacy'}</Link></div>
     <small className="public-footer-owner" lang="ru">самозанятый Колесников Иван Дмитриевич ИНН: 772609381173</small>
   </footer>;
 }
@@ -293,9 +295,14 @@ function DocsPage() {
 }
 
 function AuthLayout({ children }: { children: ReactNode }) {
+  const { locale } = usePreferences();
   return <div className="auth-page">
     <div className="auth-panel"><div className="auth-top"><Brand/><PreferenceControls/></div>{children}</div>
-    <div className="auth-art"><div className="orb one"/><div className="orb two"/><blockquote>“OpenAI-compatible routing with billing you can actually audit.”</blockquote></div>
+    <div className="auth-art">
+      <FlowLines/>
+      <div className="auth-orb" aria-hidden="true"><KeyRound/></div>
+      <blockquote>{locale === 'ru' ? '«API, совместимый с OpenAI. Расходы можно проверить по каждому запросу.»' : '“OpenAI-compatible routing with billing you can actually audit.”'}</blockquote>
+    </div>
   </div>;
 }
 
@@ -510,7 +517,7 @@ function AppShell({ admin = false }: { admin?: boolean }) {
     <button className="sidebar-backdrop" data-open={mobile} tabIndex={-1} aria-hidden="true" onClick={() => setMobile(false)}/>
     <div className="app-main">
       <header className="app-header"><button className="mobile-menu" aria-label={t('openMenu')} aria-controls="app-sidebar" aria-expanded={mobile} onClick={() => setMobile(true)}><Menu/></button><div className="app-header-spacer"/><PreferenceControls/></header>
-      <main key={pathname} className="app-content"><Outlet/></main>
+      <main key={pathname} className="app-content"><Suspense fallback={<Loading/>}><Outlet/></Suspense></main>
     </div>
   </div>;
 }
@@ -530,8 +537,8 @@ function formatDate(value: string | null, locale: Locale) {
 function StatusPill({ status, topUp = false }: { status: string; topUp?: boolean }) {
   const { t, locale } = usePreferences();
   const labels: Record<string, string> = locale === 'ru'
-    ? { PENDING: 'Ожидает оплаты', REVIEW: 'Проверка платежа', REJECTED: 'Перевод не зачислен', FULFILLED: 'Выполнен', EXPIRED: 'Срок истёк', FAILED: 'Не завершён', REFUNDED: 'Возвращён', ACTIVE: 'Активен', PAUSED: 'Приостановлен', EXHAUSTED: 'Баланс исчерпан' }
-    : { PENDING: 'Awaiting payment', REVIEW: 'Payment review', REJECTED: 'Transfer not credited', FULFILLED: 'Completed', EXPIRED: 'Expired', FAILED: 'Incomplete', REFUNDED: 'Refunded', ACTIVE: 'Active', PAUSED: 'Paused', EXHAUSTED: 'Balance exhausted' };
+    ? { PENDING: 'Ожидает оплаты', REVIEW: 'Проверка платежа', REVOKED: 'Отозван', REJECTED: 'Перевод не зачислен', FULFILLED: 'Выполнен', EXPIRED: 'Срок истёк', FAILED: 'Не завершён', REFUNDED: 'Возвращён', ACTIVE: 'Активен', PAUSED: 'Приостановлен', EXHAUSTED: 'Баланс исчерпан' }
+    : { PENDING: 'Awaiting payment', REVIEW: 'Payment review', REVOKED: 'Revoked', REJECTED: 'Transfer not credited', FULFILLED: 'Completed', EXPIRED: 'Expired', FAILED: 'Incomplete', REFUNDED: 'Refunded', ACTIVE: 'Active', PAUSED: 'Paused', EXHAUSTED: 'Balance exhausted' };
   return <span className={`status-pill ${status.toLowerCase()}`}><i/>{status === 'PAID' ? t(topUp ? 'paidAwaitingTopUp' : 'paidAwaitingKey') : labels[status] ?? status}</span>;
 }
 
@@ -581,10 +588,10 @@ function DataTable({ headers, rows, detail }: { headers: string[]; rows: ReactNo
   </Fragment>) : <tr><td colSpan={headers.length}>—</td></tr>}</tbody></table></div>;
 }
 
-function TopUpLink({ apiKey }: { apiKey: CustomerKeySummary }) {
+function TopUpLink({ apiKey, compact = false }: { apiKey: CustomerKeySummary; compact?: boolean }) {
   const { t } = usePreferences();
   if (!apiKey.topUpProductIds?.length) return null;
-  return <Link className="button small ghost" to={`/dashboard/buy?${new URLSearchParams({ key: apiKey.id })}`}><Plus size={15}/>{t('topUp')}</Link>;
+  return <Link className={compact ? 'icon-button' : 'button small ghost'} aria-label={t('topUp')} title={t('topUp')} to={`/dashboard/buy?${new URLSearchParams({ key: apiKey.id })}`}><Plus size={15}/>{!compact && t('topUp')}</Link>;
 }
 
 function KeysPage() {
@@ -615,21 +622,33 @@ function KeysPage() {
     <PageTitle eyebrow="API / Keys" title={t('keys')} action={<Link className="button" to="/dashboard/buy"><Plus size={17}/>{t('buyKey')}</Link>}/>
     {keyError && <div className="form-error" role="alert">{keyError}</div>}
     {secret && <div className="secret-banner"><div><ShieldCheck/><span><b>API key</b><code>{secret}</code></span></div><CopyButton value={secret}/><button className="icon-button" onClick={() => setSecret('')}><X/></button></div>}
-    {remote.loading ? <Loading/> : remote.error ? <ErrorState message={remote.error} retry={remote.reload}/> : <div className="key-grid">{remote.data?.keys.map((key) => {
+    {remote.loading ? <Loading/> : remote.error ? <ErrorState message={remote.error} retry={remote.reload}/> : <div className="key-list">{remote.data?.keys.map((key) => {
       const total = Number(key.creditsTotal), used = Number(key.creditsUsed);
-      return <article className="api-key-card" key={key.id}><div className="api-key-top"><span className="key-logo"><KeyRound/></span><div><h3>{key.label}</h3></div><StatusPill status={key.status}/></div>
-        {key.trialKey && <p className="form-hint">{locale === 'ru' ? 'Бесплатный пробный ключ · без пополнения' : 'Free trial key · no top-ups'}</p>}
-        <code className="key-hint">{key.keyHint}</code><UsageBar used={used} total={total}/><div className="usage-label"><span>{t('used')} {money(used, locale, 'USD', 4)}</span><b>{money(Math.max(0,total-used), locale, 'USD', 4)}</b></div>
-        <PriceCurrencies usd={Math.max(0, total-used)} rates={exchange.data?.rates ?? null} loading={exchange.loading}/>
-        {Number(key.reservedCredits) > 0 && <p className="form-hint">{locale === 'ru' ? 'В работе: ' : 'Reserved: '}{money(key.reservedCredits, locale, 'USD', 4)} · {locale === 'ru' ? 'Доступно: ' : 'Available: '}{money(Math.max(0, total - used - Number(key.reservedCredits)), locale, 'USD', 4)}</p>}
-        <dl><div><dt>{locale === 'ru' ? 'Срок действия' : 'Validity'}</dt><dd>{key.expiresAt ? formatDate(key.expiresAt, locale) : t('noExpiry')}</dd></div><div><dt>{t('concurrentModelRequests')}</dt><dd>{key.concurrencyLimit}</dd></div></dl>
-        <div className="card-actions">
+      const remaining = Math.max(0, total - used);
+      const reserved = Number(key.reservedCredits);
+      return <article className="key-row" key={key.id}>
+        <div className="key-identity">
+          <div><h3>{key.label}</h3><StatusPill status={key.status}/></div>
+          <code>{key.keyHint}</code>
+          {key.trialKey && <small>{locale === 'ru' ? 'Бесплатный пробный ключ · без пополнения' : 'Free trial key · no top-ups'}</small>}
+        </div>
+        <div className="key-balance">
+          <div><strong>{money(remaining, locale, 'USD', 4)}</strong><span>{t('used')} {money(used, locale, 'USD', 4)}</span></div>
+          <UsageBar used={used} total={total}/>
+          <PriceCurrencies usd={remaining} rates={exchange.data?.rates ?? null} loading={exchange.loading}/>
+          {reserved > 0 && <small>{locale === 'ru' ? 'В работе: ' : 'Reserved: '}{money(reserved, locale, 'USD', 4)} · {locale === 'ru' ? 'Доступно: ' : 'Available: '}{money(Math.max(0, remaining - reserved), locale, 'USD', 4)}</small>}
+        </div>
+        <dl className="key-limits">
+          <div><dt>{locale === 'ru' ? 'Срок действия' : 'Validity'}</dt><dd>{key.expiresAt ? formatDate(key.expiresAt, locale) : t('noExpiry')}</dd></div>
+          <div><dt>{locale === 'ru' ? 'Запросов одновременно' : 'Concurrent requests'}</dt><dd>{key.concurrencyLimit}</dd></div>
+        </dl>
+        <div className="key-actions">
           <Link className="button small" to={`/dashboard/keys/${key.id}/setup`}><TerminalSquare size={15}/>{t('connectKey')}</Link>
-          <TopUpLink apiKey={key}/>
-          <Link className="button small ghost" to={`/dashboard/usage?key=${key.id}`}><BarChart3 size={15}/>{t('usageHistory')}</Link>
-          <button className="button small ghost" onClick={() => setAction({ key, type: 'reveal' })}><Eye size={15}/>{t('reveal')}</button>
-          <button className="button small ghost" onClick={() => setAction({ key, type: 'rotate' })}><RefreshCw size={15}/>{t('rotate')}</button>
-          {key.status !== 'REVOKED' && <button className="icon-button danger" title={t('revoke')} onClick={() => void revokeKey(key)}><X size={16}/></button>}
+          <TopUpLink apiKey={key} compact/>
+          <Link className="icon-button" title={t('usageHistory')} aria-label={t('usageHistory')} to={`/dashboard/usage?key=${key.id}`}><BarChart3 size={16}/></Link>
+          <button className="icon-button" title={t('reveal')} aria-label={t('reveal')} onClick={() => setAction({ key, type: 'reveal' })}><Eye size={16}/></button>
+          <button className="icon-button" title={t('rotate')} aria-label={t('rotate')} onClick={() => setAction({ key, type: 'rotate' })}><RefreshCw size={16}/></button>
+          {key.status !== 'REVOKED' && <button className="icon-button danger" title={t('revoke')} aria-label={t('revoke')} onClick={() => void revokeKey(key)}><X size={16}/></button>}
         </div>
       </article>;
     })}</div>}
@@ -866,9 +885,8 @@ function BuyPage() {
         <div className="summary-credit"><span>{ru ? 'На баланс ключа' : 'Key balance credit'}</span><b>{money(usd, locale)}</b></div>
         {currency === 'RUB' && (needsRate ? <div className="checkout-rate-error" role="status">
           <p>{exchange.loading ? (ru ? 'Загружаем курс USD / ₽…' : 'Loading the USD / RUB rate…')
-            : (ru ? 'Курс USD / ₽ недоступен. Обновите курс.' : 'The USD / RUB rate is unavailable. Refresh the rate.')}</p>
+            : (ru ? 'Курс USD / ₽ временно недоступен. Попробуйте позже.' : 'The USD / RUB rate is unavailable. Try again later.')}</p>
         </div> : <p>1 USD = {money(rateText!, locale, 'RUB', 8)} · {ru ? 'Курс фиксируется при создании счёта.' : 'The exchange rate is locked at checkout.'}</p>)}
-        {currency === 'RUB' && <button className="button small ghost checkout-rate-refresh" type="button" disabled={busy || exchange.loading} onClick={() => { setError(''); void exchange.reload(); }}><RefreshCw size={15}/>{ru ? 'Обновить курс' : 'Refresh rate'}</button>}
         {method === 'mock' && <div className="info-box"><p>{ru ? 'Тестовый заказ: деньги не списываются. Ключ или пополнение выдаются после тестового подтверждения.' : 'Test order: no money is charged. The key or balance credit is issued after test confirmation.'}</p></div>}
         {method === 'prodamus' && <p>{testMethods.includes(method)
           ? (ru ? 'При тестовой оплате реальные деньги не списываются. Тестовый ключ не работает в продакшене.' : 'No real money is charged for test payments. Test keys do not work in production.')

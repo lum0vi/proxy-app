@@ -13,6 +13,7 @@ import { chatErrorRequestId, chatKeyStorage, loadChatModels, prepareChatRequest,
 import { usePreferences } from '../lib/preferences';
 import type { CustomerKeySummary } from '../lib/store';
 import { useRemote } from '../lib/useRemote';
+import { ChatIcon } from './ChatIcon';
 import { CopyButton } from './CodeBlock';
 import { ChatGptIcon, ClaudeIcon, GeminiIcon } from './ModelIcons';
 import { PreferenceControls } from './PreferenceControls';
@@ -589,6 +590,7 @@ function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
           setScrolled(element.scrollTop > 2);
         }}>
           {!hasMessages ? <div className="model-chat-welcome">
+            <span className="model-chat-family-icon" aria-hidden="true">{active ? <FamilyIcon size={28}/> : <ChatIcon size={28}/>}</span>
             <h2>{ru ? 'Чем могу помочь?' : 'How can I help?'}</h2>
             {!active && <button type="button" className="button" onClick={() => setCreating(true)}>{newTitle}<ArrowRight size={16}/></button>}
           </div> : active && <div className="model-chat-messages" ref={messageList}>

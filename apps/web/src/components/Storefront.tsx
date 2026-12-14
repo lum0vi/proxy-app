@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { BalanceSliders } from './BalanceSliders';
 import { rubPrice } from '../lib/balance';
 import { ArrowRight, BarChart3, ChevronDown, Clock3, Code2, SquareTerminal, KeyRound, Terminal, Zap } from 'lucide-react';
@@ -11,10 +11,13 @@ import { useRemote } from '../lib/useRemote';
 import { ModelCatalog, UsageEstimator } from './UsageEstimator';
 import { Capabilities } from './Capabilities';
 import { SupportSection } from './Support';
+import { FlowLines } from './FlowLines';
 import { ApiGatewayVisual } from './ApiGatewayVisual';
 import { ChatIcon } from './ChatIcon';
 import { ProviderBenefits } from './ProviderBenefits';
 import { PurchaseGuideLinks } from './PurchaseGuideLinks';
+
+const RatesTable = memo(ModelCatalog);
 
 const faq = [
   ['Что я получу после оплаты?', 'Персональный API-ключ с балансом на сумму покупки. Один баланс используется для всех доступных моделей.', 'What do I get after payment?', 'A personal API key with a balance equal to the purchase price. All available models use that balance.'],
@@ -33,6 +36,7 @@ export function Storefront() {
   const products = catalog.data?.products ?? [];
   const rates = exchange.data?.rates ?? null;
   const product = products.find(item => item.id === catalog.data?.purchaseProductId);
+  const rateProducts = useMemo(() => product ? [product] : products, [product, products]);
   const available = Boolean(product && product.inventory > 0);
   const [chosen, setChosen] = useState<string>();
   const limits = catalog.data?.balancePurchase;
@@ -59,6 +63,7 @@ export function Storefront() {
 
   return <main className="storefront" id="main">
     <section className="store-hero">
+      <FlowLines/>
       <div className="shell-width store-hero-layout">
         <div className="store-hero-copy">
           <div className="store-protocol"><Terminal size={17}/> OPENAI · ANTHROPIC · GEMINI API</div>
@@ -70,10 +75,9 @@ export function Storefront() {
           </div>
           <div className="store-hero-benefits"><span><KeyRound size={16}/>{ru ? 'Разовая оплата' : 'One-time purchase'}</span><span><BarChart3 size={16}/>{ru ? 'Учёт по запросам' : 'Per-request usage'}</span></div>
         </div>
-        <div className="store-hero-visual">
-          <ApiGatewayVisual/>
-          <div className="store-api-panel"><span><i className={available ? 'ready' : ''}/>{catalog.loading ? (ru ? 'Проверяем доступ' : 'Checking access') : available ? (ru ? 'Ключи доступны' : 'Keys available') : (ru ? 'Покупка пока недоступна' : 'Purchases unavailable')}</span><code>POST /v1/responses</code></div>
-        </div>
+        <ApiGatewayVisual>
+          <span className="store-api-panel"><i className={available ? 'ready' : ''}/>{catalog.loading ? (ru ? 'Проверяем доступ' : 'Checking access') : available ? (ru ? 'Ключи доступны' : 'Keys available') : (ru ? 'Покупка пока недоступна' : 'Purchases unavailable')}</span>
+        </ApiGatewayVisual>
       </div>
     </section>
 
@@ -109,7 +113,7 @@ export function Storefront() {
               <strong aria-live="polite">{rates ? money(rubPrice(usd, rates.usdToRub), locale, 'RUB') : '—'}</strong>
               <div><span>{ru ? 'На баланс ключа' : 'Key credit'}</span><b>{money(usd, locale)}</b></div>
               {rates ? <small>1 USD = {money(rates.usdToRub, locale, 'RUB', 8)}</small>
-                : <button type="button" className="text-button" disabled={exchange.loading} onClick={() => void exchange.reload()}>{exchange.loading ? (ru ? 'Загрузка…' : 'Loading…') : (ru ? 'Обновить курс' : 'Refresh rate')}</button>}
+                : <small role="status">{exchange.loading ? (ru ? 'Загрузка…' : 'Loading…') : (ru ? 'Курс временно недоступен' : 'Exchange rate unavailable')}</small>}
               {available ? <Link className="button wide" to={"/dashboard/buy?balanceUsd=" + usd}>{copy.choose}<ArrowRight size={18}/></Link>
                 : <button type="button" className="button wide" disabled>{ru ? 'Нет свободных ключей' : 'Sold out'}</button>}
             </aside>
@@ -124,7 +128,7 @@ export function Storefront() {
 
       <section className="store-section" id="models">
         <div className="store-section-heading centered"><div><h2>{copy.models}</h2><p>{copy.rates}</p></div><Link to="/docs#api">{ru ? 'Описание API' : 'API reference'} <ArrowRight size={15}/></Link></div>
-        {catalog.data && <ModelCatalog products={product ? [product] : products} exchange={rates}/>}
+        {catalog.data && <RatesTable products={rateProducts} exchange={rates}/>}
       </section>
 
       <PurchaseGuideLinks/>

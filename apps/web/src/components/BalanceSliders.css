@@ -30,6 +30,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  cursor: text;
+  max-width: 100%;
   background: var(--bg-soft);
   border-radius: 11px;
   padding: 7px 12px;
@@ -42,7 +44,9 @@
   background: transparent;
   text-align: right;
   width: 7ch;
+  min-width: 0;
 }
+.balance-entry.rubles input { width: 9ch; }
 .balance-entry:focus-within, .balance-range:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
 .balance-entry input:focus { outline: none; }
 .balance-bounds { color: var(--text-soft); font-size: 13px; }
@@ -94,7 +98,6 @@
 .balance-receipt > div { border-top: 1px solid #ffffff36; padding: 18px 0 10px; }
 .balance-receipt > div b { font-size: 19px; }
 .balance-receipt > .button { margin-top: 26px; background: #cee3ff; color: #102a50; }
-.balance-receipt > .text-button { color: white; }
 @media (max-width: 800px) {
   .balance-panel { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .balance-receipt { grid-column: 1; grid-row: 3; }

@@ -1,10 +1,12 @@
-
-.provider-benefits .store-section-heading h2 { font-size: clamp(34px, 4.925vw, 58px); }
+.provider-benefits .store-section-heading h2 {
+  font-size: min(8.15vw, clamp(34px, 4.8vw, 56px));
+  text-align: center;
+}
 .provider-benefits h2 span {
   display: block;
   margin-top: .08em;
   color: var(--primary-strong);
-  font-size: .84em;
+  font-size: calc(1em - 1pt);
 }
 .provider-benefits .store-section-heading p { font-size: 1rem; }
 
@@ -12,7 +14,7 @@
 .provider-benefits-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: 20px;
 }
 
 .provider-benefit {
@@ -31,7 +33,7 @@
 }
 
 .provider-benefit-openai {
-  --model-accent: #000;
+  --model-accent: var(--text);
   --glow-color: #76ceff;
   --glow-strength: 67%;
   --benefit-float-delay: -2.2s;
@@ -145,7 +147,7 @@
       mask-image: radial-gradient(circle at .69em .68em, transparent .061em, #000 .071em .125em, transparent .135em);
     }
 
-    [data-sweep-started] :is(.benefit-rate-glyph, .benefit-rate-percent > span) {
+    :is(.benefit-rate-glyph, .benefit-rate-percent > span) {
       /* Offset each piece so the highlight crosses the whole value as one band. */
       background-image: linear-gradient(105deg,
         transparent 47%, color-mix(in srgb, var(--primary-strong) 65%, white) 50%, transparent 53%);
@@ -154,9 +156,10 @@
       animation:
         provider-benefit-float 5.4s ease-in-out calc(var(--benefit-float-delay) + var(--glyph-delay) + var(--percent-delay, 0s)) infinite,
         provider-benefit-sweep 4s ease-in-out infinite;
+      animation-play-state: var(--motion-state, running);
     }
 
-    [data-sweep-started] .benefit-rate-glyph {
+    .benefit-rate-glyph {
       background-color: var(--primary-strong);
       background-clip: text;
       color: transparent;

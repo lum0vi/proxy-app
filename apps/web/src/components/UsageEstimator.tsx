@@ -1,5 +1,5 @@
 import { ArrowRight, Calculator } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { usePreferences } from '../lib/preferences';
@@ -32,6 +32,22 @@ const examples = [
 export function UsageEstimator({ product, balanceUsd, exchange }: { product: Product; balanceUsd: string; exchange: PriceRates | null }) {
   const { locale } = usePreferences();
   const ru = locale === 'ru';
+  const panel = useRef<HTMLDivElement>(null);
+  const [nearby, setNearby] = useState(false);
+  useEffect(() => {
+    if (!panel.current || typeof IntersectionObserver === 'undefined') {
+      setNearby(true);
+      return;
+    }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        setNearby(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: '800px 0px' });
+    observer.observe(panel.current);
+    return () => observer.disconnect();
+  }, []);
   const [selectedModel, setSelectedModel] = useState('');
   const [tokens, setTokens] = useState({ input: '12000', cached: '4000', output: '1500', write5m: '0', write1h: '0' });
   const [imageCount, setImageCount] = useState('1');
@@ -56,7 +72,7 @@ export function UsageEstimator({ product, balanceUsd, exchange }: { product: Pro
   const url = valid && model && product ? `/api/products/${product.id}/estimate?${query}` : '';
 
   useEffect(() => {
-    if (!url) return;
+    if (!nearby || !url) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       void api<Estimate>(url, { signal: controller.signal })
@@ -64,7 +80,7 @@ export function UsageEstimator({ product, balanceUsd, exchange }: { product: Pro
         .catch(() => { if (!controller.signal.aborted) setQuote({ url }); });
     }, 180);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [url, attempt]);
+  }, [nearby, url, attempt]);
 
   const result = quote.url === url ? quote.value : undefined;
   const inputs: [keyof typeof tokens, string, number, number][] = [
@@ -75,7 +91,7 @@ export function UsageEstimator({ product, balanceUsd, exchange }: { product: Pro
   if (anthropic) inputs.push(['write5m', ru ? 'Запись в кэш, 5 мин' : 'Cache writes, 5 min', 0, input],
     ['write1h', ru ? 'Запись в кэш, 1 ч' : 'Cache writes, 1 h', 0, input]);
   const families = [...new Set(models.map((item) => family(item.model, item.protocol)))];
-  return <div className="estimate-panel">
+  return <div ref={panel} className="estimate-panel">
     <div className="estimate-form">
       <div className="estimate-selects">
         <label className="field"><span>{ru ? 'Баланс ключа' : 'Key balance'}</span><Link className="button ghost" to="/#pricing">{money(balanceUsd, locale)}</Link></label>

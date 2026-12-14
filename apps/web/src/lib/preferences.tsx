@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 export type Locale = 'ru' | 'en';
@@ -95,23 +96,27 @@ function applyTheme(theme: Theme) {
     ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
     : theme.toLowerCase();
   document.documentElement.dataset.theme = resolved;
-  document.documentElement.style.colorScheme = resolved;
+  const browserColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (browserColor) browserColor.content = resolved === 'dark' ? '#090f1d' : '#f8faff';
 }
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>('ru');
-  const [theme, setThemeState] = useState<Theme>('SYSTEM');
+  const [theme, setThemeState] = useState<Theme>();
 
   useEffect(() => {
+    let initialTheme: Theme = 'SYSTEM';
     try {
       const savedLocale = localStorage.getItem('locale');
       const savedTheme = localStorage.getItem('theme');
       if (savedLocale === 'ru' || savedLocale === 'en') setLocaleState(savedLocale);
-      if (savedTheme === 'SYSTEM' || savedTheme === 'LIGHT' || savedTheme === 'DARK') setThemeState(savedTheme);
+      if (savedTheme === 'SYSTEM' || savedTheme === 'LIGHT' || savedTheme === 'DARK') initialTheme = savedTheme;
     } catch { /* Preferences still work when browser storage is unavailable. */ }
+    setThemeState(initialTheme);
   }, []);
 
   useEffect(() => {
+    if (!theme) return;
     applyTheme(theme);
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const listener = () => theme === 'SYSTEM' && applyTheme(theme);
@@ -123,8 +128,16 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const value = useMemo<PreferencesValue>(() => ({
     locale,
     setLocale: (next) => { try { localStorage.setItem('locale', next); } catch { /* Private browsing. */ } setLocaleState(next); },
-    theme,
-    setTheme: (next) => { try { localStorage.setItem('theme', next); } catch { /* Private browsing. */ } setThemeState(next); },
+    theme: theme ?? 'SYSTEM',
+    setTheme: (next) => {
+      if (theme === next) return;
+      try { localStorage.setItem('theme', next); } catch { /* Private browsing. */ }
+      if (document.startViewTransition && window.matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+        document.startViewTransition(() => flushSync(() => setThemeState(next)));
+      } else {
+        setThemeState(next);
+      }
+    },
     t: (key) => dictionaries[locale][key] ?? key,
   }), [locale, theme]);
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;
