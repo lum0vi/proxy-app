@@ -100,7 +100,7 @@ export async function resolveKey(db: postgres.Sql | postgres.TransactionSql, has
     throw new AppError(403, 'API_KEY_EXPIRED', 'API key has expired');
   }
   if (key.status !== 'ACTIVE' && !(allowSpent && key.status === 'EXHAUSTED')) throw new AppError(403, 'API_KEY_INACTIVE', 'API key is inactive');
-  if (!allowSpent && !key.poolActive) throw unavailable();
+  if (!allowSpent && !key.poolActive && key.paymentProvider !== 'admin_grant') throw unavailable();
   return key;
 }
 

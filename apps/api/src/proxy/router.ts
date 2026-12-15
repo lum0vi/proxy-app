@@ -30,7 +30,7 @@ async function listModels(sql: Database, hash: string, gemini: boolean, anthropi
   if (anthropic) return { data: rows.map(({ model }) => ({ id: model, type: 'model', display_name: model, created_at: '1970-01-01T00:00:00Z' })),
     has_more: false, first_id: rows[0]?.model ?? null, last_id: rows.at(-1)?.model ?? null };
   if (!rows.length && !(await sql`SELECT 1 FROM pool_channels JOIN sellable_upstream_slots USING (pool_id)
-    WHERE root_pool_id = ${key.poolId} LIMIT 1`).length) throw unavailable();
+    WHERE root_pool_id = ANY(ARRAY(SELECT model_pool_scope(${key.poolId}, ${key.paymentProvider === 'admin_grant'}))) LIMIT 1`).length) throw unavailable();
   const models = new Map<string, Protocol[]>();
   for (const row of rows) {
     const protocols = models.get(row.model) ?? [];

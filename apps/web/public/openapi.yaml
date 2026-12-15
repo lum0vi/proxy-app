@@ -1043,8 +1043,8 @@ paths:
         key and audit entry are created atomically. Requires an active product and
         a verified provider key with capacity and sufficient balance; test-only
         provider keys cannot be used. Works in production even when sales are closed.
-        The user pays zero; the key's USD allowance is spent at the product's retail
-        model rates fixed at issuance, while provider usage is a cost to the service.
+        The user pays zero. The key covers all available KSAPI models and uses
+        the retail multiplier set at issuance. The service pays for provider usage.
         Trial keys cannot be topped up. Retry with the same requestId, admin, user and
         parameters to retrieve the existing key without issuing a second grant.
         Reusing requestId with different terms returns IDEMPOTENCY_CONFLICT.

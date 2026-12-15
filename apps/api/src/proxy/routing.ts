@@ -54,15 +54,17 @@ type Bid = Candidate & Quote;
 async function quoteRoutes(tx: Tx, key: KeyContext, endpoint: string, body: PreparedInference, scope: RouteScope, previousId?: string) {
   // A new statement after locking the customer key sees all committed holds,
   // including ones left by interrupted streams. Exclude only the lease being moved.
+  // Several product catalogs can expose the same channel and tariff.
   const rows = await tx<(ModelRate & { inFlight: number; held: string; tariff: string })[]>`
-    SELECT r.pool_id, r.protocol, r.input_per_million::text, r.output_per_million::text, r.cached_input_per_million::text,
+    SELECT DISTINCT r.pool_id, r.protocol, r.input_per_million::text, r.output_per_million::text, r.cached_input_per_million::text,
       r.per_request::text, r.per_second::text, r.media_options, r.long_context_threshold,
-      r.long_context_multiplier::text, r.peak_multiplier::text, to_jsonb(r)::text AS tariff, holds.*
+      r.long_context_multiplier::text, r.peak_multiplier::text, (to_jsonb(r) - 'root_pool_id')::text AS tariff, holds.*
     FROM routable_pool_models r CROSS JOIN (
       SELECT count(*) FILTER (WHERE in_flight)::int AS in_flight, COALESCE(sum(retail_reserved_cost), 0)::text AS held
       FROM request_leases WHERE api_key_id = ${key.id} AND expires_at > now() AND id IS DISTINCT FROM ${previousId ?? null}::uuid
     ) holds
-    WHERE r.root_pool_id = ${key.poolId} AND r.model = ${body.model}
+    WHERE r.root_pool_id = ANY(ARRAY(SELECT model_pool_scope(${key.poolId}, ${key.paymentProvider === 'admin_grant'})))
+      AND r.model = ${body.model}
       AND r.protocol = ANY(${tx.array(inferenceProtocols[endpoint] ?? [])}::text[])
       AND (${config.VIDEO_GENERATION_ENABLED} OR r.protocol <> 'VIDEOS')
   `;
@@ -115,8 +117,9 @@ async function candidates(tx: Tx, key: KeyContext, endpoint: string, model: stri
         AND (NOT uc.test_only OR ${key.paymentProvider === 'mock'})
         ${winner ? tx`AND uc.id = ${winner.id} AND uc.pool_id = ${winner.poolId}
           AND uc.catalog_valid_until > clock_timestamp()
-          AND EXISTS (SELECT 1 FROM routable_pool_models r WHERE r.root_pool_id = ${key.poolId}
-            AND r.model = ${model} AND r.pool_id = uc.pool_id AND to_jsonb(r)::text = ${winner.tariff})` : tx``}
+          AND EXISTS (SELECT 1 FROM routable_pool_models r
+            WHERE r.root_pool_id = ANY(ARRAY(SELECT model_pool_scope(${key.poolId}, ${key.paymentProvider === 'admin_grant'})))
+              AND r.model = ${model} AND r.pool_id = uc.pool_id AND (to_jsonb(r) - 'root_pool_id')::text = ${winner.tariff})` : tx``}
     ), seats AS MATERIALIZED (
       SELECT c.upstream_credential_id, count(*) AS occupied, bool_or(c.assigned AND c.api_key_id = ${key.id}) AS own_seat
       FROM upstream_slot_claims c

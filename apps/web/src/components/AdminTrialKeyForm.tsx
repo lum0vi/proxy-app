@@ -47,7 +47,7 @@ export function AdminTrialKeyForm({ userId, onCreated }: { userId: string; onCre
 
   return <section className="panel trial-key-panel">
     <div className="panel-head"><h2><Gift size={20}/> {ru ? 'Бесплатный пробный ключ' : 'Free trial key'}</h2></div>
-    <p className="form-hint">{ru ? 'Пользователь не платит. Ключ работает с реальными моделями; их расход оплачивается с вашего счёта у провайдера. После исчерпания лимита или окончания срока доступ прекратится. Пополнение пробного ключа недоступно.' : 'The user pays nothing. The key accesses real models, billed to your provider account. Access stops when the allowance runs out or the key expires. Trial keys cannot be topped up.'}</p>
+    <p className="form-hint">{ru ? 'Один ключ открывает все доступные модели KSAPI, включая Claude. Расход оплачивается с вашего счёта у провайдера. После исчерпания лимита или окончания срока доступ прекратится. Пополнение пробного ключа недоступно.' : 'One key covers all available KSAPI models, including Claude. Usage is billed to your provider account. Access stops when the allowance runs out or the key expires. Trial keys cannot be topped up.'}</p>
     {grant ? <div role="status">
       <p>{ru ? 'Ключ создан и добавлен в кабинет пользователя.' : 'The key was created and added to the user’s dashboard.'} <b>{grant.key.label}</b></p>
       <p>{money(grant.key.creditsTotal, locale)} · {ru ? 'до' : 'until'} {new Date(grant.key.expiresAt).toLocaleString(locale)}</p>
@@ -60,7 +60,7 @@ export function AdminTrialKeyForm({ userId, onCreated }: { userId: string; onCre
       : <form onSubmit={event => void submit(event)} onChange={() => { setRequestId(crypto.randomUUID()); setError(''); }}>
         <fieldset className="trial-key-fields" disabled={busy}>
           <label className="field"><span>{ru ? 'Название ключа' : 'Key label'}</span><input name="label" required minLength={2} maxLength={100} defaultValue={ru ? 'Пробный ключ' : 'Trial key'}/></label>
-          <label className="field"><span>{ru ? 'Товар / набор моделей' : 'Product / model set'}</span><select name="productId" required defaultValue={active[0]?.id}>
+          <label className="field"><span>{ru ? 'Товар для выдачи' : 'Product for issuance'}</span><select name="productId" required defaultValue={active[0]?.id}>
             {active.map(product => <option key={product.id} value={product.id}>{product.name} · {product.providerName}</option>)}
           </select></label>
           <label className="field"><span>{ru ? 'Лимит расхода, USD' : 'Usage allowance, USD'}</span><input name="credits" type="number" min="0.01" max="1000" step="0.01" defaultValue="1" required/></label>

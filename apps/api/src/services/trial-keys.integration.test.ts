@@ -16,6 +16,7 @@ const integration = process.env.RUN_INTEGRATION_TESTS === 'true' ? describe : de
 integration('administrator-issued free trial keys', () => {
   let app: FastifyInstance, upstream: FastifyInstance;
   let adminId = '', userId = '', otherId = '', poolId = '', productId = '', credentialId = '';
+  let claudePoolId = '', claudeProductId = '';
   let adminHeaders: { cookie: string; origin: string }, userHeaders: { cookie: string; origin: string };
   let keyId = '', secret = '', calls = 0;
   let gate: Promise<void> | null = null, entered: (() => void) | null = null;
@@ -45,13 +46,19 @@ integration('administrator-issued free trial keys', () => {
       return { id: 'resp_trial', object: 'response', status: 'completed', output: [],
         usage: { input_tokens: 1000, output_tokens: 500, total_tokens: 1500, input_tokens_details: { cached_tokens: 200 } } };
     });
+    upstream.post('/v1/messages', async () => ({ id: 'msg_trial', type: 'message', role: 'assistant',
+      model: 'claude-trial', content: [{ type: 'text', text: 'Trial reply' }], stop_reason: 'end_turn',
+      usage: { input_tokens: 1000, output_tokens: 500 } }));
     const base = await upstream.listen({ host: '127.0.0.1', port: 0 });
     // The production router only admits HTTPS. Forward this single synthetic
     // target to the local HTTP fixture after admission, never to the internet.
     const fetchLocal = globalThis.fetch;
     vi.stubGlobal('fetch', (input: string | URL | Request, init?: RequestInit) => {
-      if (String(input) !== 'https://trial.invalid/v1/responses') throw new Error('Unexpected upstream');
-      return fetchLocal(`${base}/v1/responses`, init);
+      const url = new URL(String(input));
+      if (url.origin !== 'https://trial.invalid' || !['/v1/responses', '/v1/messages'].includes(url.pathname)) {
+        throw new Error('Unexpected upstream');
+      }
+      return fetchLocal(`${base}${url.pathname}`, init);
     });
     const suffix = randomUUID();
     const [pool] = await sql<{ id: string }[]>`INSERT INTO upstream_pools (name, slug, base_url, credential_capacity)
@@ -96,7 +103,11 @@ integration('administrator-issued free trial keys', () => {
       await sql`DELETE FROM users WHERE id = ${id}`;
     }
     if (productId) await sql`DELETE FROM products WHERE id = ${productId}`;
-    if (poolId) { await sql`DELETE FROM upstream_credentials WHERE pool_id = ${poolId}`; await sql`DELETE FROM upstream_pools WHERE id = ${poolId}`; }
+    if (claudeProductId) await sql`DELETE FROM products WHERE id = ${claudeProductId}`;
+    for (const id of [poolId, claudePoolId].filter(Boolean)) {
+      await sql`DELETE FROM upstream_credentials WHERE pool_id = ${id}`;
+      await sql`DELETE FROM upstream_pools WHERE id = ${id}`;
+    }
   });
 
   it('requires an administrator session and a permitted browser origin', async () => {
@@ -171,6 +182,50 @@ integration('administrator-issued free trial keys', () => {
     expect((await inference()).json().error.code).toBe('API_KEY_EXPIRED');
     await sql`UPDATE api_keys SET expires_at = now() + interval '1 day' WHERE id = ${keyId}`;
     expect(calls).toBe(before);
+  });
+  it('adds newly offered Claude models to an existing trial key issued for a different product', async () => {
+    const slug = `claude-trial-${randomUUID()}`;
+    const [pool] = await sql<{ id: string }[]>`INSERT INTO upstream_pools (name, slug, base_url, protocol)
+      VALUES ('Claude Trial QA', ${slug}, 'https://trial.invalid', 'ANTHROPIC') RETURNING id`;
+    claudePoolId = pool!.id;
+    await sql`INSERT INTO upstream_credentials
+      (pool_id, label, encrypted_key, key_hint, key_fingerprint, status, available_models, catalog_valid_until)
+      VALUES (${claudePoolId}, 'Claude Trial QA', ${encryptSecret(slug)}, 'synthetic-only', ${upstreamKeyFingerprint(slug)},
+        'ACTIVE', ARRAY['claude-trial'], now() + interval '1 day')`;
+    await sql`INSERT INTO model_rates (pool_id, model, input_per_million, output_per_million)
+      VALUES (${claudePoolId}, 'claude-trial', 1, 2)`;
+    const headers = { authorization: `Bearer ${secret}` };
+    const catalog = () => app.inject({ url: '/v1/models', headers });
+    const messages = () => app.inject({ method: 'POST', url: '/v1/messages',
+      headers: { 'x-api-key': secret, 'anthropic-version': '2023-06-01' },
+      payload: { model: 'claude-trial', max_tokens: 64, messages: [{ role: 'user', content: 'Test request' }] } });
+    expect((await catalog()).json().data.map((model: { id: string }) => model.id)).toEqual(['trial-model']);
+    expect((await messages()).statusCode).toBe(404);
+
+    const [product] = await sql<{ id: string }[]>`INSERT INTO products (pool_id, name, slug, wholesale_credits, currency)
+      VALUES (${claudePoolId}, 'Claude Trial QA', ${slug}, 10, 'USD') RETURNING id`;
+    claudeProductId = product!.id;
+    expect((await catalog()).json().data).toEqual([
+      expect.objectContaining({ id: 'claude-trial', protocols: ['ANTHROPIC'] }),
+      expect.objectContaining({ id: 'trial-model', protocols: ['OPENAI'] }),
+    ]);
+    const anthropic = await app.inject({ url: '/v1/models', headers: { 'x-api-key': secret, 'anthropic-version': '2023-06-01' } });
+    expect(anthropic.json().data).toEqual([expect.objectContaining({ id: 'claude-trial' })]);
+    const { keys } = (await app.inject({ url: '/api/keys', headers: userHeaders })).json();
+    expect(keys[0].models).toEqual(['claude-trial', 'trial-model']);
+    expect(await sql`SELECT model FROM usable_key_models WHERE api_key_id = ${keyId} ORDER BY model`)
+      .toEqual([{ model: 'claude-trial' }, { model: 'trial-model' }]);
+
+    await sql`UPDATE upstream_pools SET active = false WHERE id = ${poolId}`;
+    try {
+      const response = await messages();
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({ model: 'claude-trial', content: [{ text: 'Trial reply' }] });
+      await settled();
+      expect(await sql`SELECT credits_used::text FROM api_keys WHERE id = ${keyId}`).toEqual([{ creditsUsed: '0.01128000' }]);
+    } finally {
+      await sql`UPDATE upstream_pools SET active = true WHERE id = ${poolId}`;
+    }
   });
   it('cannot be purchased through checkout or topped up and can be revoked only by an administrator', async () => {
     Object.assign(config, { salesEnabled: true, paymentMethods: ['prodamus'], USD_RUB_RATE: '87' });
