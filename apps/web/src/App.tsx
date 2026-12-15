@@ -1,8 +1,10 @@
 import { visibleMotion } from './lib/visibleMotion';
 import { BalanceSliders } from './components/BalanceSliders';
+import { CredentialModels } from './components/CredentialModels';
+import type { ModelPool, ModelSelection } from './lib/credential-models';
 import { rubPrice, selectedUsd } from './lib/balance';
 import {
-  Activity, ArrowRight, BarChart3, CircleDollarSign,
+  Activity, ArrowRight, BarChart3, CircleDollarSign, Clock3,
   CreditCard, Eye, Gauge, KeyRound, LayoutDashboard,
   LockKeyhole, LogOut, Menu, MessageCircle, Package, Plus, RefreshCw, Server,
   ShieldCheck, ShoppingBag, TerminalSquare, UserRound, Users, Wallet,
@@ -762,6 +764,19 @@ function UsagePage() {
   </>;
 }
 
+function PaymentTiming({ pending = false }: { pending?: boolean }) {
+  const { locale } = usePreferences();
+  return <div className="info-box payment-timing">
+    <Clock3 size={18} aria-hidden="true"/>
+    <p>{locale === 'ru'
+      ? 'При большом числе одновременных платежей подтверждение оплаты может занять около часа.'
+      : 'When many people pay at once, payment confirmation can take about an hour.'}
+      {pending && (locale === 'ru'
+        ? ' Если вы уже оплатили счёт, не платите повторно. Статус обновится автоматически.'
+        : ' If you have already paid, please do not pay again. The status will update automatically.')}</p>
+  </div>;
+}
+
 function BuyPage() {
   const { t, locale } = usePreferences();
   const ru = locale === 'ru';
@@ -891,6 +906,7 @@ function BuyPage() {
         {method === 'prodamus' && <p>{testMethods.includes(method)
           ? (ru ? 'При тестовой оплате реальные деньги не списываются. Тестовый ключ не работает в продакшене.' : 'No real money is charged for test payments. Test keys do not work in production.')
           : (ru ? 'Проверьте сумму в счёте, затем перейдите к оплате через СБП.' : 'Review your invoice total, then continue to SBP payment.')}</p>}
+        {method === 'prodamus' && !testMethods.includes(method) && <PaymentTiming/>}
         <div className="registration-consent checkout-offer">
           <input id="checkout-offer" type="checkbox" required checked={offerAccepted} disabled={busy}
             onChange={event => setOfferAccepted(event.target.checked)} aria-labelledby="checkout-offer-label"/>
@@ -958,7 +974,7 @@ function OrderPage() {
         {order.paymentProvider === 'mock' ? <div className="info-box"><p>{ru ? 'Локальный тестовый счёт. Реальные деньги не списываются.' : 'Local test invoice. No real money is charged.'}</p></div>
           : meta.testPayment === true && <div className="info-box"><p>{ru ? 'Тестовый платёж — реальные деньги не списываются.' : 'Test payment — no real money is charged.'}</p></div>}
         {order.paymentProvider === 'admin_grant' && <div className="info-box"><p>{ru ? 'Бесплатный пробный ключ выдан администратором. Оплата не требуется. Лимит и срок действия указаны в разделе «API-ключи».' : 'An administrator issued this free trial key. No payment is required. See API keys for its allowance and expiration.'}</p></div>}
-        {order.paymentProvider === 'prodamus' && order.status === 'PENDING' && <div className="info-box"><p>{ru ? 'Ожидаем подтверждение платежа. Если вы уже оплатили счёт, повторная оплата не требуется. Статус обновится автоматически.' : 'Waiting for payment confirmation. If you have already paid, there is no need to pay again. The status will update automatically.'}</p></div>}
+        {order.paymentProvider === 'prodamus' && order.status === 'PENDING' && meta.testPayment !== true && <PaymentTiming pending/>}
         {order.status === 'PAID' && <div className="info-box"><Activity/><p>{t(toppingUp ? 'paidAwaitingTopUpHint' : 'paidAwaitingKeyHint')}</p></div>}
         {pending && order.paymentProvider === 'prodamus' && order.checkoutUrl && <p>{ru ? 'Оплачивая счёт, вы принимаете ' : 'By paying this invoice, you accept the '}<Link to="/offer">{ru ? 'публичную оферту' : 'public offer'}</Link>.</p>}
         {actionError && <div className="form-error">{actionError}</div>}
@@ -1051,7 +1067,7 @@ function AdminOverview() {
   </>;
 }
 
-interface ProviderCredential {
+interface ProviderCredential extends ModelSelection {
   id: string;
   poolName: string;
   label: string;
@@ -1066,6 +1082,7 @@ interface ProviderCredential {
   spendLimit: string | null;
   testOnly: boolean;
   availableModels: string[];
+  providerModels: string[] | null;
   catalogValidUntil: string | null;
   lastUsedAt: string | null;
   lastHealthAt: string | null;
@@ -1109,14 +1126,18 @@ function ModelRateFields({ rate }: { rate?: ModelRate }) {
 function AdminProviders() {
   const { t, locale } = usePreferences();
   const ru = locale === 'ru';
-  const pools = useRemote(() => api<{ pools: AnyRecord[] }>('/api/admin/pools'), []);
+  const pools = useRemote(() => api<{ pools: (ModelPool & AnyRecord)[] }>('/api/admin/pools'), []);
   const creds = useRemote(() => api<{ credentials: ProviderCredential[]; priceTolerancePercent: number; maxAttempts: number }>('/api/admin/credentials'), []);
   const rates = useRemote(() => api<{ rates: ModelRate[] }>('/api/admin/rates'), []);
   const [error, setError] = useState('');
   const [credentialError, setCredentialError] = useState('');
   const [rateError, setRateError] = useState('');
   const [addRateError, setAddRateError] = useState('');
-  const [editingCredential, setEditingCredential] = useState<string | null>(null);
+  const [selection, setSelection] = useState<ModelSelection>({ poolId: '', allowedModels: null });
+  const [lastAddedId, setLastAddedId] = useState<string | null>(null);
+  const [addingCredential, setAddingCredential] = useState(false);
+  const [addCredentialError, setAddCredentialError] = useState('');
+  const [editingCredential, setEditingCredential] = useState<(ModelSelection & { id: string; changed?: boolean }) | null>(null);
   const [editingRate, setEditingRate] = useState<string | null>(null);
   const [credentialBusy, setCredentialBusy] = useState(false);
   const [rateBusy, setRateBusy] = useState(false);
@@ -1124,6 +1145,7 @@ function AdminProviders() {
     ['ANTHROPIC', 'Anthropic Messages'], ['GEMINI', 'Gemini'], ['IMAGES', 'Images'], ['VIDEOS', 'Videos'] ];
   const poolList = pools.data?.pools ?? [];
   const credentials = creds.data?.credentials ?? [];
+  const lastAdded = credentials.find(item => item.id === lastAddedId);
   const sortedCredentials = [...credentials].sort((a, b) => {
     const active = (credential: ProviderCredential) => credential.status === 'ACTIVE'
       && !!credential.catalogValidUntil && Date.parse(credential.catalogValidUntil) > Date.now()
@@ -1136,10 +1158,12 @@ function AdminProviders() {
       || a.label.localeCompare(b.label);
   });
   const modelRates = rates.data?.rates ?? [];
-  const credentialIndex = credentials.findIndex(({ id }) => id === editingCredential);
+  const modelOptions = { pools: poolList, rates: modelRates, loading: pools.loading || rates.loading, error: pools.error || rates.error };
+  const targetPool = selection.poolId || (selection.allowedModels === null ? poolList[0]?.id : undefined);
+  const credentialIndex = credentials.findIndex(({ id }) => id === editingCredential?.id);
   const rateIndex = modelRates.findIndex(({ id }) => id === editingRate);
   const selectedCredential = credentials[credentialIndex];
-  const sortedCredentialIndex = sortedCredentials.findIndex(({ id }) => id === editingCredential);
+  const sortedCredentialIndex = sortedCredentials.findIndex(({ id }) => id === editingCredential?.id);
   const selectedRate = modelRates[rateIndex];
   const editLabel = ru ? 'Редактировать' : 'Edit';
   const cancelLabel = ru ? 'Отмена' : 'Cancel';
@@ -1157,16 +1181,35 @@ function AdminProviders() {
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   }
 
+  function credentialMessage(cause: unknown) {
+    if (ru && cause instanceof ApiError) {
+      if (cause.code === 'INVALID_MODEL_SELECTION') return 'Проверьте, что у выбранных моделей есть активные тарифы в этом канале.';
+      if (cause.code === 'UPSTREAM_KEY_DUPLICATE') return 'Этот токен уже добавлен. Измените список моделей у существующего ключа.';
+      if (cause.code === 'CREDENTIAL_IN_USE') return 'Секрет нельзя заменить, пока он нужен для запросов, доступных видео или выпуска ключа.';
+    }
+    return cause instanceof Error ? cause.message : String(cause);
+  }
+
   async function addCredential(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const element = event.currentTarget; const form = new FormData(element); setError('');
+    event.preventDefault();
+    if (!targetPool || addingCredential || selection.allowedModels?.length === 0) return;
+    const element = event.currentTarget;
+    const form = new FormData(element);
+    setAddCredentialError('');
+    setLastAddedId(null);
+    setAddingCredential(true);
     try {
-      await api(`/api/admin/pools/${form.get('poolId')}/credentials`, { method: 'POST', body: JSON.stringify({
-        label: form.get('label'), apiKey: form.get('apiKey'),
+      const created = await api<{ id: string }>(`/api/admin/pools/${targetPool}/credentials`, { method: 'POST', body: JSON.stringify({
+        label: form.get('label'), apiKey: form.get('apiKey'), allowedModels: selection.allowedModels,
         maxConcurrency: Number(form.get('maxConcurrency')), priority: 100, spendLimit: String(form.get('spendLimit') || '') || null,
         testOnly: form.has('testOnly'),
       }) });
-      element.reset(); await Promise.all([creds.reload(), pools.reload()]);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+      element.reset();
+      setSelection({ poolId: '', allowedModels: null });
+      setLastAddedId(created.id);
+      await Promise.all([creds.reload(), pools.reload()]);
+    } catch (cause) { setAddCredentialError(credentialMessage(cause)); }
+    finally { setAddingCredential(false); }
   }
 
   async function saveRate(event: FormEvent<HTMLFormElement>, rate?: ModelRate) {
@@ -1193,7 +1236,7 @@ function AdminProviders() {
     finally { setRateBusy(false); }
   }
 
-  async function updateCredential(credential: ProviderCredential, change: Partial<Pick<ProviderCredential, 'label' | 'status' | 'priority' | 'maxConcurrency' | 'spendLimit' | 'testOnly'>> & { apiKey?: string }, closeEditor = false) {
+  async function updateCredential(credential: ProviderCredential, change: Partial<Pick<ProviderCredential, 'label' | 'status' | 'priority' | 'maxConcurrency' | 'spendLimit' | 'testOnly' | 'allowedModels'>> & { apiKey?: string }, closeEditor = false) {
     setCredentialBusy(true);
     setCredentialError('');
     try {
@@ -1201,21 +1244,21 @@ function AdminProviders() {
       if (closeEditor) setEditingCredential(null);
       await Promise.all([creds.reload(), pools.reload()]);
     } catch (cause) {
-      setCredentialError(ru && cause instanceof ApiError && cause.code === 'CREDENTIAL_IN_USE'
-        ? 'Секрет нельзя заменить, пока он нужен для запросов, доступных видео или выпуска ключа.'
-        : cause instanceof Error ? cause.message : String(cause));
+      setCredentialError(credentialMessage(cause));
     }
     finally { setCredentialBusy(false); }
   }
 
   function saveCredential(event: FormEvent<HTMLFormElement>, credential: ProviderCredential) {
     event.preventDefault();
+    if (!editingCredential || credentialBusy || editingCredential.allowedModels?.length === 0) return;
     const form = new FormData(event.currentTarget);
     const apiKey = String(form.get('apiKey') ?? '').trim();
     const testOnly = form.has('testOnly');
     void updateCredential(credential, {
       label: String(form.get('label')), priority: Number(form.get('priority')),
       maxConcurrency: Number(form.get('maxConcurrency')), spendLimit: String(form.get('spendLimit') ?? '') || null,
+      ...(editingCredential.changed && { allowedModels: editingCredential.allowedModels }),
       ...(apiKey && { apiKey }), ...(testOnly !== credential.testOnly && { testOnly }),
     }, true);
   }
@@ -1257,14 +1300,30 @@ function AdminProviders() {
       </form>
       <form className="panel compact-form" onSubmit={addCredential}>
         <h2>{t('addCredential')}</h2>
-        <label className="field"><span>{t('provider')}</span><select name="poolId" required>{pools.data?.pools.map((pool) => <option key={String(pool.id)} value={String(pool.id)}>{String(pool.name)}</option>)}</select></label>
-        <Field label={t('label')} name="label" autoComplete="off" required/>
-        <Field label={t('apiKey')} name="apiKey" type="password" autoComplete="new-password" required/>
-        <Field label={t('maxConcurrency')} name="maxConcurrency" type="number" min={1} defaultValue={8} required/>
+        {lastAdded && <div className="model-scope-receipt" role="status">
+          <strong>{ru ? 'Ключ добавлен' : 'Key added'} · {lastAdded.label}</strong>
+          {lastAdded.allowedModels && <span>{ru ? 'Подтверждено моделей' : 'Models confirmed'} · {lastAdded.availableModels.length}/{lastAdded.allowedModels.length}</span>}
+          {lastAdded.allowedModels && lastAdded.status === 'ACTIVE' && lastAdded.availableModels.length < lastAdded.allowedModels.length &&
+            <span>{ru ? 'Нет в каталоге' : 'Missing from catalog'} · {lastAdded.allowedModels.filter(id => !lastAdded.availableModels.includes(id)).join(', ')}</span>}
+          {lastAdded.status !== 'ACTIVE' && <span>{ru ? 'Проверьте статус ключа в таблице ниже.' : 'Check the key status in the table below.'}</span>}
+          {lastAdded.allowedModels && <button className="button ghost small" type="button" disabled={addingCredential}
+            onClick={() => {
+              setSelection({ poolId: lastAdded.poolId, allowedModels: lastAdded.allowedModels });
+              setLastAddedId(null);
+            }}><Plus size={15}/>{ru ? 'Ещё ключ для этих моделей' : 'Add another key for these models'}</button>}
+        </div>}
+        <CredentialModels key={lastAddedId ?? 'new'} {...modelOptions} value={selection} disabled={addingCredential}
+          onChange={value => { setLastAddedId(null); setAddCredentialError(''); setSelection(value); }}/>
+        <Field label={t('label')} name="label" autoComplete="off" minLength={2} maxLength={100} required/>
+        <Field key={targetPool} label={t('apiKey')} name="apiKey" type="password" minLength={8} maxLength={2000}
+          autoComplete="new-password" disabled={!targetPool || addingCredential} required/>
+        <Field label={t('maxConcurrency')} name="maxConcurrency" type="number" min={1} max={1000} defaultValue={8} required/>
         <Field label={t('spendLimit')} name="spendLimit" type="number" min="0.00000001" step="0.00000001"/>
+        {addCredentialError && <p className="form-error" role="alert">{addCredentialError}</p>}
         <div className="admin-form-actions">
           <label className="admin-checkbox"><input type="checkbox" name="testOnly"/>{ru ? 'Только для тестовой оплаты' : 'Use for mock payments only'}</label>
-          <button className="button"><Plus size={18}/>{t('add')}</button>
+          <button className="button" disabled={addingCredential || !targetPool || selection.allowedModels?.length === 0}>
+            <Plus size={18}/>{addingCredential ? t('loading') : t('add')}</button>
         </div>
       </form>
       <form className="panel compact-form" onSubmit={event => void saveRate(event)}>
@@ -1295,15 +1354,26 @@ function AdminProviders() {
             routingRetryAt && Date.parse(routingRetryAt) > Date.now() && status === 'ACTIVE'
               ? <span className="status-pill pending"><i/>{ru ? 'Пауза до' : 'Retry at'} {new Date(routingRetryAt).toLocaleTimeString(locale)}</span>
               : <StatusPill status={stale ? 'DEGRADED' : status}/>,
-            <span title={models.join(', ')}>{models.length || '—'}</span>, formatDate(credential.lastHealthAt, locale),
+            credential.allowedModels ? <span className="model-scope-summary" title={credential.allowedModels.join(', ')}>
+              <b>{ru ? 'Выборочно' : 'Selected'} · {models.length}/{credential.allowedModels.length}</b>
+              <small>{credential.allowedModels.slice(0, 2).join(', ')}{credential.allowedModels.length > 2 ? '…' : ''}</small>
+              {status === 'ACTIVE' && !stale && models.length < credential.allowedModels.length &&
+                <small className="model-scope-warning">{ru ? 'Провайдер подтвердил не все модели' : 'Some models are unconfirmed'}</small>}
+            </span> : <span title={models.join(', ')}>{ru ? 'Все' : 'All'} · {models.length}</span>, formatDate(credential.lastHealthAt, locale),
             <span className="credential-issue">{credential.lastError ?? '—'}</span>,
             <div className="admin-table-actions">
-              <button type="button" className="button small ghost" disabled={credentialBusy} aria-expanded={editingCredential === credential.id} onClick={() => { setCredentialError(''); setEditingCredential(editingCredential === credential.id ? null : credential.id); }}>{editLabel}</button>
+              <button type="button" className="button small ghost" disabled={credentialBusy} aria-expanded={editingCredential?.id === credential.id}
+                onClick={() => { setCredentialError(''); setEditingCredential(editingCredential?.id === credential.id ? null
+                  : { id: credential.id, poolId: credential.poolId, allowedModels: credential.allowedModels }); }}>{editLabel}</button>
               <button type="button" className="button small ghost admin-delete" disabled={credentialBusy} onClick={() => void removeCredential(credential)}>{ru ? 'Удалить' : 'Delete'}</button>
             </div>];
         })}
-        detail={selectedCredential && { index: sortedCredentialIndex, content: <form key={selectedCredential.id} className="admin-table-editor" onSubmit={event => saveCredential(event, selectedCredential)}>
+        detail={selectedCredential && editingCredential ? { index: sortedCredentialIndex, content: <form key={selectedCredential.id} className="admin-table-editor" onSubmit={event => saveCredential(event, selectedCredential)}>
           <strong className="admin-wide-field">{selectedCredential.poolName} · {selectedCredential.keyHint}</strong>
+          <CredentialModels {...modelOptions} editing disabled={credentialBusy} value={editingCredential}
+            confirmed={selectedCredential.catalogValidUntil && Date.parse(selectedCredential.catalogValidUntil) > Date.now()
+              ? selectedCredential.providerModels ?? selectedCredential.availableModels : undefined}
+            onChange={value => { setCredentialError(''); setEditingCredential({ id: selectedCredential.id, ...value, changed: true }); }}/>
           <Field label={t('label')} name="label" defaultValue={selectedCredential.label} minLength={2} maxLength={100} autoComplete="off" autoFocus required/>
           <Field label={ru ? 'Новый API-ключ' : 'New API key'} name="apiKey" type="password" minLength={8} maxLength={2000} autoComplete="new-password" placeholder={ru ? 'Оставьте пустым, чтобы сохранить текущий' : 'Leave blank to keep the current key'}/>
           <Field label={ru ? 'Приоритет ключа' : 'Key priority'} name="priority" type="number" min={0} max={10000} defaultValue={selectedCredential.priority} required/>
@@ -1318,10 +1388,10 @@ function AdminProviders() {
             </div>
             <div className="admin-table-actions">
               <button type="button" className="button small ghost" disabled={credentialBusy} onClick={() => setEditingCredential(null)}>{cancelLabel}</button>
-              <button className="button small" disabled={credentialBusy}>{t('save')}</button>
+              <button className="button small" disabled={credentialBusy || editingCredential.allowedModels?.length === 0}>{t('save')}</button>
             </div>
           </div>
-        </form> }}/>
+        </form> } : undefined}/>
     </section>
     <section className="panel"><div className="panel-head"><h2>{t('modelRates')}</h2></div>
       {rates.error && <p className="form-error" role="alert">{rates.error}</p>}

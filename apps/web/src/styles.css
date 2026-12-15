@@ -333,6 +333,68 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .admin-table-editor .field, .admin-table-editor .form-error, .admin-table-editor .form-hint { margin: 0; }
 .admin-wide-field { grid-column: 1 / -1; }
+.payment-timing { border: 1px solid color-mix(in srgb, var(--primary) 36%, var(--line)); align-items: flex-start; }
+.payment-timing svg { margin-top: 1px; }
+.info-box.payment-timing p { margin: 0; color: var(--text); font-size: 13px; line-height: 1.55; }
+
+.credential-models { display: grid; min-width: 0; gap: 14px; padding: 0; border: 0; margin: 0; }
+.compact-form .credential-models { margin-bottom: 18px; }
+.credential-models .field { min-width: 0; margin: 0; }
+.credential-models select { min-width: 0; }
+.credential-models input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--primary-strong); }
+.model-scope-toggle { cursor: pointer; color: var(--text); font-weight: 600; }
+.model-scope-panel {
+  display: grid; gap: 10px; min-width: 0; padding: 14px; border: 1px solid var(--line-strong);
+  border-radius: 14px; background: color-mix(in srgb, var(--primary) 5%, var(--bg-elevated));
+}
+.model-scope-panel .model-scope-help, .model-scope-list p {
+  margin: 0; line-height: 1.5; font-size: 12px; color: var(--text-soft);
+}
+.model-scope-host { font-size: 12px; color: var(--primary-strong); overflow-wrap: anywhere; }
+.model-scope-search {
+  display: flex; align-items: center; gap: 8px; padding-inline: 11px; border: 1px solid var(--line-strong);
+  background: var(--bg-elevated); color: var(--text-soft); border-radius: 10px;
+}
+.model-scope-search:focus-within { border-color: var(--primary-strong); }
+.model-scope-search input { flex: 1; min-width: 0; height: 40px; outline: none; border: 0; background: transparent; color: var(--text); font-size: 14px; }
+.model-scope-filters, .model-scope-tags, .model-scope-count { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.model-scope-panel button {
+  display: inline-flex; gap: 5px; align-items: center; font-weight: 600; font-size: 12px; color: var(--text-soft);
+  padding: 6px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg-elevated);
+  cursor: pointer; max-width: 100%; overflow-wrap: anywhere;
+}
+.model-scope-panel button:hover { border-color: var(--primary-strong); }
+.model-scope-panel button[aria-pressed="true"], .model-scope-tags button {
+  background: color-mix(in srgb, var(--primary) 13%, var(--bg-elevated));
+  color: var(--primary-strong); border-color: color-mix(in srgb, var(--primary) 52%, var(--line));
+}
+.model-scope-tags { max-height: 108px; overflow-y: auto; }
+.model-scope-list {
+  overflow: auto; max-height: 220px; scrollbar-width: thin; overscroll-behavior: contain;
+  background: var(--bg-elevated); border: 1px solid var(--line); border-radius: 10px;
+}
+.model-scope-list p { padding: 14px; }
+.model-scope-list label {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center;
+  padding: 10px; cursor: pointer; min-height: 42px; font-size: 13px; overflow-wrap: anywhere;
+}
+.model-scope-list label + label { border-top: 1px solid var(--line); }
+.model-scope-list label:hover, .model-scope-list label:focus-within { background: var(--bg-soft); }
+.model-scope-list label:has(:checked) { color: var(--primary-strong); background: color-mix(in srgb, var(--primary) 10%, transparent); }
+.model-scope-list b { font-weight: 600; }
+.model-scope-list small, .model-scope-summary small { display: block; font-size: 11px; color: var(--text-soft); }
+.model-scope-list span small { margin-top: 3px; }
+.model-scope-count { justify-content: space-between; font-size: 12px; font-weight: 650; }
+.model-scope-count button { padding: 2px; border: 0; background: none; color: var(--primary-strong); }
+.model-scope-summary { display: grid; gap: 4px; white-space: normal; width: 180px; overflow-wrap: anywhere; }
+.model-scope-summary b { color: var(--primary-strong); font-weight: 600; }
+.model-scope-summary .model-scope-warning { color: var(--danger); }
+.model-scope-receipt {
+  display: grid; gap: 6px; margin-bottom: 16px; padding: 14px; border-radius: 12px;
+  background: var(--bg-soft); overflow-wrap: anywhere; color: var(--text-soft); font-size: 13px;
+}
+.model-scope-receipt strong { color: var(--text); }
+.model-scope-receipt .button { justify-self: start; white-space: normal; margin-top: 4px; }
 @media (max-width: 1050px) { .admin-form-grid { grid-template-columns: minmax(0, 1fr); } }
 
 .trial-key-panel{margin-bottom:24px}.trial-key-panel h2{display:flex;align-items:center;gap:8px}.trial-key-panel .form-hint{max-width:900px;line-height:1.6}.trial-key-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;border:0;padding:0;margin:20px 0}.trial-key-fields .field{margin:0;min-width:0}.trial-key-fields select{width:100%}.trial-key-panel .secret-banner code{overflow-wrap:anywhere;white-space:normal}@media(max-width:640px){.trial-key-fields{grid-template-columns:1fr}.trial-key-panel .secret-banner{flex-wrap:wrap}}

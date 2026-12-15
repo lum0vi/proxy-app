@@ -5,22 +5,13 @@ import { api } from '../lib/api';
 import { usePreferences } from '../lib/preferences';
 import { money, type PriceRates, type Product } from '../lib/store';
 import { defaultModel } from '../lib/setup';
+import { modelFamily as family } from '../lib/credential-models';
 
 interface Estimate {
   cost: string;
   requestsPerKey: string | null;
   longContextApplied: boolean;
   peakApplied: boolean;
-}
-
-function family(model: string, protocol: string) {
-  if (protocol === 'IMAGES') return 'Images';
-  if (protocol === 'VIDEOS') return 'Videos';
-  if (protocol === 'GEMINI') return 'Gemini';
-  if (model.startsWith('claude-')) return 'Claude';
-  if (model.startsWith('grok-')) return 'Grok';
-  if (model.startsWith('deepseek-')) return 'DeepSeek';
-  return model.startsWith('gpt-') || model.startsWith('codex-') ? 'GPT' : 'API';
 }
 
 const examples = [

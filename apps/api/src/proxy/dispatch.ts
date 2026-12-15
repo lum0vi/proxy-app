@@ -201,7 +201,7 @@ export class UpstreamDispatch {
     try {
       await withModelDatabase(async db => {
         if (failure === 'catalog') {
-          await db`UPDATE upstream_credentials SET available_models = array_remove(available_models, ${this.body.model}),
+          await db`UPDATE upstream_credentials SET provider_models = array_remove(COALESCE(provider_models, available_models), ${this.body.model}),
             last_error = 'Model unavailable until the next catalog check', updated_at = now()
             WHERE id = ${credential.id} AND status = 'ACTIVE' AND encrypted_key = ${credential.encryptedKey}`;
         } else if (failure === 'credential') {

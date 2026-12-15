@@ -30,6 +30,10 @@ const poolSchema = z.object({
   active: z.boolean().default(true),
 });
 
+const allowedModels = z.array(z.string().trim().min(1).max(200).regex(/^[^\x00-\x1f*]+$/))
+  .min(1).max(1000).refine(ids => new Set(ids).size === ids.length, 'Choose each model only once')
+  .nullable().optional();
+
 const credentialSchema = z.object({
   label: z.string().trim().min(2).max(100),
   apiKey: z.string().trim().min(8).max(2000),
@@ -37,7 +41,24 @@ const credentialSchema = z.object({
   maxConcurrency: z.number().int().min(1).max(1000).default(8),
   spendLimit: z.string().regex(/^\d+(?:\.\d+)?$/).nullable().optional(),
   testOnly: z.boolean().default(false),
+  allowedModels,
 });
+
+async function validateSelection(tx: TransactionSql, poolId: string, models: string[], previous: string[] | null = null) {
+  // An old selection may contain a retired model. Keeping or removing it is
+  // safe, but new choices must be priced on this exact provider channel.
+  const existing = new Set(previous);
+  const added = models.filter(id => !existing.has(id));
+  if (!added.length) return;
+  const priced = await tx`
+    SELECT model FROM model_rates WHERE pool_id = ${poolId} AND model = ANY(${tx.array(added)}::text[])
+      AND active AND GREATEST(input_per_million, output_per_million, cached_input_per_million, per_request, per_second) > 0
+    FOR SHARE
+  `;
+  if (priced.length !== added.length) {
+    throw new AppError(400, 'INVALID_MODEL_SELECTION', 'Choose models with active rates for this provider');
+  }
+}
 // Call while holding the credential row lock. Pending generations and video
 // downloads must keep using the exact secret on which they were accepted.
 async function assertCredentialIdle(tx: TransactionSql, id: string) {
@@ -219,7 +240,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const credentials = await sql<Record<string, unknown>[]>`
       SELECT uc.id, uc.pool_id, up.name AS pool_name, uc.label, uc.key_hint, uc.status, uc.priority, uc.test_only,
         uc.max_concurrency, uc.spend_limit::text, uc.spend_used::text, uc.last_health_at,
-        uc.available_models, uc.catalog_valid_until,
+        uc.available_models, uc.allowed_models, uc.provider_models, uc.catalog_valid_until,
         uc.last_used_at, uc.last_error, uc.created_at, uc.routing_retry_at,
         (SELECT count(*)::int FROM request_leases l WHERE l.upstream_credential_id = uc.id
           AND l.in_flight AND l.expires_at > now()) AS in_flight,
@@ -252,21 +273,25 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/admin/pools/:poolId/credentials', async (request, reply) => {
     const params = z.object({ poolId: z.string().uuid() }).parse(request.params);
     const body = credentialSchema.parse(request.body);
-    const [credential] = await sql<{ id: string }[]>`
-      INSERT INTO upstream_credentials (
-        pool_id, label, encrypted_key, key_hint, key_fingerprint, priority, max_concurrency, spend_limit, test_only
-      ) SELECT id, ${body.label}, ${encryptSecret(body.apiKey)}, ${keyHint(body.apiKey)}, ${upstreamKeyFingerprint(body.apiKey)},
-        ${body.priority}, ${body.maxConcurrency}, ${body.spendLimit ?? null}, ${body.testOnly}
-      FROM upstream_pools WHERE id = ${params.poolId}
-      ON CONFLICT (key_fingerprint) WHERE key_fingerprint IS NOT NULL DO NOTHING
-      RETURNING id
-    `;
-    if (!credential) {
-      const [pool] = await sql`SELECT id FROM upstream_pools WHERE id = ${params.poolId}`;
-      if (pool) throw new AppError(409, 'UPSTREAM_KEY_DUPLICATE', 'This provider key is already registered');
-    }
-    const created = assertFound(credential, 'POOL_NOT_FOUND', 'Provider pool not found');
-    await audit(request, 'CREATE', 'UPSTREAM_CREDENTIAL', created.id, { poolId: params.poolId, label: body.label, testOnly: body.testOnly });
+    const created = await sql.begin(async tx => {
+      const [pool] = await tx`SELECT id FROM upstream_pools WHERE id = ${params.poolId} FOR SHARE`;
+      assertFound(pool, 'POOL_NOT_FOUND', 'Provider pool not found');
+      if (body.allowedModels) await validateSelection(tx, params.poolId, body.allowedModels);
+      const [credential] = await tx<{ id: string }[]>`
+        INSERT INTO upstream_credentials (
+          pool_id, label, encrypted_key, key_hint, key_fingerprint, priority, max_concurrency, spend_limit, test_only, allowed_models
+        ) VALUES (${params.poolId}, ${body.label}, ${encryptSecret(body.apiKey)}, ${keyHint(body.apiKey)}, ${upstreamKeyFingerprint(body.apiKey)},
+          ${body.priority}, ${body.maxConcurrency}, ${body.spendLimit ?? null}, ${body.testOnly},
+          ${body.allowedModels ? tx.array(body.allowedModels) : null}::text[])
+        ON CONFLICT (key_fingerprint) WHERE key_fingerprint IS NOT NULL DO NOTHING
+        RETURNING id
+      `;
+      if (!credential) throw new AppError(409, 'UPSTREAM_KEY_DUPLICATE', 'This provider key is already registered');
+      await audit(request, 'CREATE', 'UPSTREAM_CREDENTIAL', credential.id, {
+        poolId: params.poolId, label: body.label, testOnly: body.testOnly, allowedModels: body.allowedModels ?? null,
+      }, tx);
+      return credential;
+    });
     await checkCatalogForAdmin(request, created.id);
     return reply.code(201).send({ id: created.id });
   });
@@ -281,12 +306,17 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       spendLimit: z.string().regex(/^\d+(?:\.\d+)?$/).nullable().optional(),
       testOnly: z.boolean().optional(),
       apiKey: z.string().trim().min(8).max(2000).optional(),
+      allowedModels,
     }).parse(request.body);
     const recheck = Boolean(body.apiKey) || body.status === 'ACTIVE' || body.testOnly !== undefined;
     await sql.begin(async tx => {
+      if (body.apiKey || body.allowedModels) {
+        const [current] = await tx<{ poolId: string; allowedModels: string[] | null }[]>`
+          SELECT pool_id, allowed_models FROM upstream_credentials WHERE id = ${params.id} AND deleted_at IS NULL FOR UPDATE`;
+        const credential = assertFound(current, 'CREDENTIAL_NOT_FOUND', 'Upstream key not found');
+        if (body.allowedModels) await validateSelection(tx, credential.poolId, body.allowedModels, credential.allowedModels);
+      }
       if (body.apiKey) {
-        const [current] = await tx`SELECT id FROM upstream_credentials WHERE id = ${params.id} AND deleted_at IS NULL FOR UPDATE`;
-        assertFound(current, 'CREDENTIAL_NOT_FOUND', 'Upstream key not found');
         await assertCredentialIdle(tx, params.id);
         await tx`DELETE FROM upstream_route_stats WHERE upstream_credential_id = ${params.id}`;
       }
@@ -304,7 +334,8 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
           key_fingerprint = COALESCE(${body.apiKey ? upstreamKeyFingerprint(body.apiKey) : null}, key_fingerprint),
           key_hint = CASE WHEN ${Boolean(body.apiKey)} THEN ${body.apiKey ? keyHint(body.apiKey) : ''} ELSE key_hint END,
           routing_retry_at = CASE WHEN ${Boolean(body.apiKey)} THEN NULL ELSE routing_retry_at END,
-          available_models = CASE WHEN ${recheck} THEN ARRAY[]::text[] ELSE available_models END,
+          ${body.allowedModels === undefined ? tx`` : tx`allowed_models = ${body.allowedModels ? tx.array(body.allowedModels) : null}::text[],`}
+          ${recheck ? tx`provider_models = ARRAY[]::text[],` : tx``}
           catalog_valid_until = CASE WHEN ${recheck} THEN NULL ELSE catalog_valid_until END,
           updated_at = now()
         WHERE id = ${params.id} AND deleted_at IS NULL RETURNING id

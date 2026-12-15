@@ -98,7 +98,7 @@ export async function refreshUpstreamCatalog(id: string, request: typeof fetch =
   try {
     await sql`
       UPDATE upstream_credentials uc SET status = ${failure ? 'DEGRADED' : 'ACTIVE'},
-        available_models = ${sql.array(models)}::text[], catalog_valid_until = ${failure ? null : validUntil},
+        provider_models = ${sql.array(models)}::text[], catalog_valid_until = ${failure ? null : validUntil},
         key_fingerprint = COALESCE(key_fingerprint, ${fingerprint}),
         last_health_at = now(), last_error = ${failure}, updated_at = now()
       FROM upstream_pools up
@@ -110,7 +110,7 @@ export async function refreshUpstreamCatalog(id: string, request: typeof fetch =
   } catch (error) {
     if (!isDuplicateUpstreamKey(error)) throw error;
     await sql`
-      UPDATE upstream_credentials SET status = 'DEGRADED', available_models = '{}', catalog_valid_until = NULL,
+      UPDATE upstream_credentials SET status = 'DEGRADED', provider_models = '{}', catalog_valid_until = NULL,
         last_health_at = now(), last_error = 'Duplicate upstream key; the existing entry owns the capacity', updated_at = now()
       WHERE id = ${credential.id} AND encrypted_key = ${credential.encryptedKey} AND status IN ('ACTIVE', 'DEGRADED')
     `;

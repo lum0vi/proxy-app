@@ -133,6 +133,30 @@ integration('per-request upstream routing with independent HTTP providers', () =
     expect(await sql`SELECT 1 FROM api_key_channel_assignments WHERE api_key_id = ${clients[0]!}`).toHaveLength(0);
   });
 
+  it('uses only keys selected for the exact model, including fallback, with one charge per request', async ({ onTestFinished }) => {
+    onTestFinished(async () => { await sql`UPDATE upstream_credentials SET allowed_models = NULL WHERE id IN ${sql(creds)}`; });
+    await sql`UPDATE upstream_credentials SET allowed_models = ARRAY['beta'] WHERE id IN (${primary}, ${second})`;
+    await sql`UPDATE upstream_credentials SET allowed_models = ARRAY['alpha'], status = 'ACTIVE' WHERE id IN (${first}, ${spare})`;
+    responseCodes.set(1, 429);
+    expect((await call()).statusCode).toBe(200);
+    expect((await call({ model: 'beta' })).statusCode).toBe(200);
+    expect(calls.map(c => c.key)).toEqual([1, 4, 2]);
+    responseCodes.set(4, 429);
+    expect((await call()).statusCode).toBe(429);
+    expect(calls.map(c => c.key)).toEqual([1, 4, 2, 4]);
+    expect(await sql`SELECT credits_used::text FROM api_keys WHERE id = ${clients[0]!}`).toEqual([{ creditsUsed: '0.04000000' }]);
+    expect(await sql`SELECT id FROM request_leases WHERE api_key_id = ${clients[0]!}`).toHaveLength(0);
+  });
+
+  it('does not reintroduce a provider-rejected model when the admin removes a filter', async ({ onTestFinished }) => {
+    onTestFinished(async () => { await sql`UPDATE upstream_credentials SET allowed_models = NULL WHERE id = ${first}`; });
+    await sql`UPDATE upstream_credentials SET allowed_models = ARRAY['alpha'] WHERE id = ${first}`;
+    expect((await call({ input: 'removed' })).statusCode).toBe(200);
+    expect(calls.map(c => c.key)).toEqual([1, 2]);
+    await sql`UPDATE upstream_credentials SET allowed_models = NULL WHERE id = ${first}`;
+    expect(await sql`SELECT available_models FROM upstream_credentials WHERE id = ${first}`).toEqual([{ availableModels: ['beta'] }]);
+  });
+
   it('compares the full predicted request price, including the output budget', async () => {
     await sql`UPDATE model_rates SET output_per_million = CASE WHEN pool_id = ${peer} THEN 1 ELSE 100 END
       WHERE model = 'alpha' AND pool_id IN (${root}, ${cheap}, ${peer})`;

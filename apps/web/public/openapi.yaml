@@ -611,7 +611,9 @@ paths:
           description: >-
             Returns priceTolerancePercent, maxAttempts and credentials. Each credential includes inFlight,
             maxConcurrency, routingRetryAt and recentSpeed (model, endpoint, firstByteMs, bytesPerSecond,
-            measuredAt) or null without fresh samples. No secret or ciphertext is returned.
+            measuredAt) or null without fresh samples. allowedModels is the configured list or null for all.
+            availableModels is the intersection with the verified catalog. providerModels holds the full
+            provider list for restricted keys and is null otherwise. No secret or ciphertext is returned.
   /api/admin/pools/{poolId}/credentials:
     parameters:
       - name: poolId
@@ -637,8 +639,11 @@ paths:
                 maxConcurrency: { type: integer, minimum: 1, default: 8 }
                 spendLimit: { type: [string, 'null'], pattern: '^\d+(\.\d+)?$' }
                 testOnly: { type: boolean, default: false, description: Credential may only serve mock orders in the local mock-only environment. }
+                allowedModels: { $ref: '#/components/schemas/AllowedCredentialModels' }
       responses:
         '201': { description: Credential encrypted and stored }
+        '400': { description: Invalid selection or missing active model rate for this provider }
+        '409': { description: The same provider token is already stored }
   /api/admin/credentials/{id}:
     parameters:
       - $ref: '#/components/parameters/UuidId'
@@ -647,8 +652,24 @@ paths:
       summary: Rotate, enable, disable, or limit an upstream credential
       operationId: updateUpstreamCredential
       security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                allowedModels: { $ref: '#/components/schemas/AllowedCredentialModels' }
+                label: { type: string, minLength: 2, maxLength: 100 }
+                status: { type: string, enum: [ACTIVE, DEGRADED, DISABLED, EXHAUSTED] }
+                apiKey: { type: string, minLength: 8, maxLength: 2000, writeOnly: true }
+                priority: { type: integer, minimum: 0, maximum: 10000 }
+                maxConcurrency: { type: integer, minimum: 1, maximum: 1000 }
+                spendLimit: { type: [string, 'null'], pattern: '^\d+(\.\d+)?$' }
+                testOnly: { type: boolean }
       responses:
         '200': { description: Credential updated }
+        '400': { description: Invalid selection or missing active model rate for this provider }
         '409': { description: Credential in use or duplicate secret }
   /api/admin/products:
     get:
@@ -1390,6 +1411,16 @@ components:
         text/event-stream:
           schema: { type: string }
   schemas:
+    AllowedCredentialModels:
+      type: [array, 'null']
+      description: >-
+        Exact model IDs with active positive rates on this channel. Null allows all confirmed models.
+        Omitting this field retains the current selection on update and allows all on creation.
+        Selecting a model cannot override provider support, pricing or customer access rules.
+      minItems: 1
+      maxItems: 1000
+      uniqueItems: true
+      items: { type: string, minLength: 1, maxLength: 200 }
     VideoCreate:
       type: object
       required: [model, prompt, seconds]
