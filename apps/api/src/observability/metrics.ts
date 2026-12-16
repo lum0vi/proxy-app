@@ -82,14 +82,15 @@ export const proxyAdmissionSlots = new Gauge({
   registers: [metricsRegistry],
 });
 
-new Gauge({ name: 'proxiapp_proxy_admission_slot_limit', help: 'Configured active model request limit per API process', registers: [metricsRegistry] })
-  .set(config.PROXY_MAX_ACTIVE_REQUESTS);
-new Gauge({ name: 'proxiapp_proxy_queue_limit', help: 'Configured waiting model request limit per API process', registers: [metricsRegistry] })
-  .set(config.PROXY_MAX_QUEUED_REQUESTS);
-const bodyLimit = new Gauge({ name: 'proxiapp_proxy_body_limit_bytes', help: 'Configured model body memory budget per API process',
-  labelNames: ['state'] as const, registers: [metricsRegistry] });
-bodyLimit.set({ state: 'active' }, config.PROXY_ACTIVE_BODY_BYTES);
-bodyLimit.set({ state: 'queued' }, config.PROXY_QUEUED_BODY_BYTES);
+new Gauge({ name: 'proxiapp_proxy_admission_slot_limit', help: 'Configured active model request limit per API process',
+  registers: [metricsRegistry], collect() { this.set(config.PROXY_MAX_ACTIVE_REQUESTS); } });
+new Gauge({ name: 'proxiapp_proxy_queue_limit', help: 'Configured waiting model request limit per API process',
+  registers: [metricsRegistry], collect() { this.set(config.PROXY_MAX_QUEUED_REQUESTS); } });
+new Gauge({ name: 'proxiapp_proxy_body_limit_bytes', help: 'Configured model body memory budget per API process',
+  labelNames: ['state'] as const, registers: [metricsRegistry], collect() {
+    this.set({ state: 'active' }, config.PROXY_ACTIVE_BODY_BYTES);
+    this.set({ state: 'queued' }, config.PROXY_QUEUED_BODY_BYTES);
+  } });
 
 export const proxyAdmissionBodyBytes = new Gauge({
   name: 'proxiapp_proxy_admission_body_reserved_bytes',

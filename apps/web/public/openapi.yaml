@@ -948,6 +948,71 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/OpenAIProxyResponse' }
         default: { description: Gemini error envelope with error.code and error.status }
+  /api/admin/settings:
+    get:
+      tags: [Admin]
+      operationId: getAdminSettings
+      summary: Read editable parameters and server-only configuration status
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200':
+          description: Versioned settings for the administrator. Sensitive environment values are hidden.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminSettings' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Admin]
+      operationId: updateAdminSettings
+      summary: Commit edits, create a custom parameter or delete one
+      description: >-
+        Submit the revision from GET. Values are strings, including true and false.
+        Leave USD_RUB_RATE empty for CBR or UPSTREAM_KEY_SLOT_LIMIT empty for pool limits.
+        Only custom parameters can be removed. Explicit environment values override stored
+        values on API startup. Custom names use the KSAPI_PARAM_ environment prefix.
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision]
+              properties:
+                revision: { type: integer, minimum: 0 }
+                changes:
+                  type: array
+                  maxItems: 150
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [name, value]
+                    properties:
+                      name: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+                      value: { type: string, maxLength: 2048 }
+                create:
+                  type: object
+                  additionalProperties: false
+                  required: [name, value, kind]
+                  properties:
+                    name: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+                    kind: { enum: [boolean, text, number] }
+                    value: { type: string, maxLength: 2048 }
+                    description: { type: string, maxLength: 240 }
+                remove: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+            example: { revision: 1, changes: [{ name: USD_RUB_RATE, value: '90.25' }] }
+      responses:
+        '200':
+          description: Committed settings and new revision
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminSettings' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { description: Stale revision or duplicate parameter name. Reload the current version before retrying. }
   /api/admin/provider-keys:
     get:
       tags: [Admin]
@@ -1476,6 +1541,33 @@ components:
               userId: { type: string, format: uuid }
               email: { type: string }
               remainingUsd: { type: string }
+    AdminSettings:
+      type: object
+      required: [revision, items, environment]
+      properties:
+        revision: { type: integer }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              value: { type: string }
+              description: { type: string }
+              kind: { enum: [boolean, text, number] }
+              group: { enum: [pricing, routing, providers, notifications, proxy, app, custom] }
+              source: { enum: [default, env, admin] }
+              updatedAt: { type: string, format: date-time }
+              envName: { type: string }
+              envDefined: { type: boolean }
+        environment:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              configured: { type: boolean }
+              value: { type: [string, 'null'] }
     AdminCustomerKey:
       type: object
       properties:

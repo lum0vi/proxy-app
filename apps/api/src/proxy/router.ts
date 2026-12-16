@@ -1,6 +1,6 @@
 import { once } from 'node:events';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { config } from '../config.js';
+import { config, MAX_PROXY_BODY_BYTES } from '../config.js';
 import type { Database } from '../db/index.js';
 import { AppError } from '../lib/errors.js';
 import { proxyAccountingAnomalies } from '../observability/metrics.js';
@@ -48,7 +48,7 @@ function updateClientHeaders(response: Response, reply: FastifyReply) {
 
 export async function proxyRoutes(app: FastifyInstance): Promise<void> {
   await videoRoutes(app);
-  for (const prefix of ['/v1/*', '/v1beta/*']) app.all(prefix, { bodyLimit: config.PROXY_MAX_BODY_BYTES }, async (request, reply) => {
+  for (const prefix of ['/v1/*', '/v1beta/*']) app.all(prefix, { bodyLimit: MAX_PROXY_BODY_BYTES }, async (request, reply) => {
     const endpoint = enabledEndpoint(request);
     const hash = keyHash(request);
     if (endpoint === '/v1/models' || endpoint === '/v1beta/models' || endpoint.endsWith('/models/:model')) {
@@ -103,7 +103,7 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
     let tracker: StreamUsageTracker | undefined;
     let finalized = false;
     let streamOpened = false;
-    const timeout = AbortSignal.timeout(config.UPSTREAM_REQUEST_TIMEOUT_MS);
+    const timeout = AbortSignal.timeout(scope.timeoutMs);
     const signal = AbortSignal.any([timeout, disconnect.signal]);
     let settlement: Parameters<typeof finalizeUsage>[2] | undefined;
     const finalize = async (result: Parameters<typeof finalizeUsage>[2]) => {

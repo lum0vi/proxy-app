@@ -260,7 +260,7 @@ test('real Compose merge uses pinned images, existing volumes and release monito
   const release = join(root, 'release'); mkdirSync(join(release, 'deploy'), { recursive: true });
   copyFileSync(join(repo, 'docker-compose.yml'), join(release, 'docker-compose.yml'));
   copyFileSync(join(repo, 'deploy/compose.production.yml'), join(release, 'deploy/compose.production.yml'));
-  writeFileSync(join(root, '.env'), 'NODE_ENV=production\nPUBLIC_APP_URL=https://api.example.test\nPAYMENT_METHODS=prodamus\nALLOW_MOCK_PAYMENTS=false\nPRODAMUS_SECRET_KEY=test-only-placeholder\n');
+  writeFileSync(join(root, '.env'), 'NODE_ENV=production\nPUBLIC_APP_URL=https://api.example.test\nPAYMENT_METHODS=prodamus\nALLOW_MOCK_PAYMENTS=false\nPRODAMUS_SECRET_KEY=test-only-placeholder\nUPSTREAM_KEY_SLOT_LIMIT=\nPRICE_MARKUP=2.75\n');
   writeFileSync(join(root, '.env.ce'), 'CE_PROVISION_EMAIL=fixture@example.test\n');
   symlinkSync(join(root, '.env'), join(release, '.env'));
   symlinkSync(join(root, '.env.ce'), join(release, '.env.ce'));
@@ -277,6 +277,10 @@ test('real Compose merge uses pinned images, existing volumes and release monito
     assert.equal(config.services[service].build, undefined);
     assert.equal(config.services[service].environment.NODE_ENV, 'production');
     assert.equal(config.services[service].environment.PRODAMUS_SECRET_KEY, 'test-only-placeholder');
+    assert.equal(config.services[service].environment.PRICE_MARKUP, '2.75');
+    assert.equal(config.services[service].environment.UPSTREAM_KEY_SLOT_LIMIT, '');
+    // Compose versions either omit unresolved names or render them as null.
+    assert.ok(config.services[service].environment.USERS_PER_UPSTREAM_KEY == null);
   }
   assert.equal(config.services.nginx.image, gatewayImage);
   assert.equal(config.services.nginx.build, undefined);

@@ -102,6 +102,7 @@ export async function createOrder(input: {
 } & CheckoutOfferAcceptance): Promise<Record<string, unknown>> {
   // Validate before reserving provider capacity, writing an order or requesting payment.
   checkoutOfferSchema.parse(input);
+  const settings = config;
   if (input.balanceUsd !== undefined || input.paymentProvider === 'prodamus') balanceUsdSchema.parse(input.balanceUsd);
   if (!config.salesEnabled) throw new AppError(503, 'SALES_DISABLED', 'New key sales are disabled');
   if (!availablePaymentMethods().includes(input.paymentProvider)) {
@@ -131,10 +132,10 @@ export async function createOrder(input: {
     if (!product.active) throw new AppError(409, 'PRODUCT_DISABLED', 'Product is not available');
 
     if (input.balanceUsd !== undefined && (product.durationDays !== null
-      || (!input.topUpKeyId && config.CUSTOM_BALANCE_PRODUCT_ID && config.CUSTOM_BALANCE_PRODUCT_ID !== product.id))) {
+      || (!input.topUpKeyId && settings.CUSTOM_BALANCE_PRODUCT_ID && settings.CUSTOM_BALANCE_PRODUCT_ID !== product.id))) {
       throw new AppError(409, 'PRODUCT_DISABLED', 'This product does not support custom balances');
     }
-    const referencePrice = retailPrice(product.wholesaleCredits);
+    const referencePrice = retailPrice(product.wholesaleCredits, settings.PRICE_MARKUP);
     const creditAmount = input.balanceUsd === undefined ? referencePrice : new Decimal(input.balanceUsd);
     const multiplier = retailMultiplier(referencePrice, product.wholesaleCredits);
     const wholesaleCredits = input.balanceUsd === undefined ? product.wholesaleCredits : creditAmount.div(multiplier).toFixed(8, Decimal.ROUND_UP);
@@ -175,7 +176,7 @@ export async function createOrder(input: {
         ${orderId}, ${input.userId}, ${product.id}, ${credential.id}, ${input.paymentProvider},
         ${currency}, ${input.paymentProvider === 'prodamus' ? orderId : null},
         ${transaction.json(metadata)},
-        ${amount.toFixed(2)}, ${config.PRICE_MARKUP},
+        ${amount.toFixed(2)}, ${settings.PRICE_MARKUP},
         ${wholesaleCredits}, date_trunc('second', now()) + ${reservationMinutes}::int * interval '1 minute', ${product.poolId},
         ${input.balanceUsd === undefined ? product.name : productName}, ${product.durationDays}, ${product.concurrencyLimit}, ${key?.id ?? null},
         ${creditAmount.toFixed(8)}, ${rubRate?.usdToRub ?? null}, ${rubRate ? new Date(rubRate.checkedAt) : null},

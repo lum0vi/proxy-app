@@ -1,5 +1,4 @@
 import type { FastifyRequest } from 'fastify';
-import { config } from '../config.js';
 import { decryptSecret } from '../lib/crypto.js';
 import { AppError } from '../lib/errors.js';
 import { activeProxyRequests, proxyDuration, proxyRequests, routeFailovers, upstreamTimeToFirstByte } from '../observability/metrics.js';
@@ -155,7 +154,7 @@ export class UpstreamDispatch {
       this.scope.failedPools.add(this.lease.rate.poolId);
       this.scope.failedOrigins.add(new URL(credential.baseUrl).origin);
       await this.penalize(failure, response);
-      const next = this.scope.tried.size < config.ROUTING_MAX_ATTEMPTS && !signal.aborted
+      const next = this.scope.tried.size < this.scope.maxAttempts && !signal.aborted
         ? await this.move(signal) : undefined;
       if (!next) {
         if (response) return response;

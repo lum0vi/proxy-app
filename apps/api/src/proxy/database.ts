@@ -5,7 +5,7 @@ import { AppError } from '../lib/errors.js';
 const databaseTimeout = () => new AppError(503, 'MODEL_DATABASE_TIMEOUT', 'Model database is temporarily unavailable');
 const deadlineErrors = new Set(['55P03', '57014', '25P03', 'CONNECT_TIMEOUT']);
 
-type Lane = { database: Database | undefined };
+type Lane = { database: Database | undefined; timeoutMs?: number };
 
 // Keep model work out of the control-plane pool. Each lane can be closed on
 // its own deadline without interrupting unrelated requests or settlements.
@@ -41,6 +41,9 @@ export class ModelDatabasePool {
     };
     try {
       if (deadline.aborted) throw databaseTimeout();
+      // The server-side timeouts are fixed when the connection is opened.
+      if (lane.database && lane.timeoutMs !== timeoutMs) close();
+      lane.timeoutMs = timeoutMs;
       lane.database ??= this.connect(timeoutMs);
       deadline.addEventListener('abort', close, { once: true });
       return await work(lane.database);

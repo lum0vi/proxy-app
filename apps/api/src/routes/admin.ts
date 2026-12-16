@@ -17,13 +17,15 @@ import { providerBalanceStatus } from '../services/provider-balances.js';
 import { listProviderKeys, listUserKeys, requestProviderKeyRefresh } from '../services/provider-keys.js';
 import type { AuthenticatedRequest } from '../types.js';
 import { createTrialKey, revokeTrialKey, trialKeySchema } from '../services/trial-keys.js';
+import { changesSchema } from '../services/setting-definitions.js';
+import { adminSettings } from '../services/settings.js';
 
 const poolSchema = z.object({
   name: z.string().trim().min(2).max(100),
   slug: z.string().regex(/^[a-z0-9-]+$/).max(80),
   baseUrl: z.string().url().refine(value => !!upstreamOrigin(value), 'Use a plain HTTPS API base URL (HTTP is allowed in development)')
     .transform((value) => value.replace(/\/+$/, '').replace(/\/v1(?:beta)?$/, '')),
-  credentialCapacity: z.number().int().min(1).max(1000).default(config.USERS_PER_UPSTREAM_KEY),
+  credentialCapacity: z.number().int().min(1).max(1000).default(() => config.USERS_PER_UPSTREAM_KEY),
   protocol: z.enum(protocols).default('OPENAI'),
   parentPoolId: z.string().uuid().nullable().default(null),
   routingPriority: z.number().int().min(0).max(10_000).default(0),
@@ -123,6 +125,16 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', requireAdmin);
   await adminVideoRoutes(app);
 
+  app.get('/api/admin/settings', async (_request, reply) => {
+    reply.header('cache-control', 'private, no-store');
+    return adminSettings();
+  });
+
+  app.patch('/api/admin/settings', { bodyLimit: 512 * 1024 }, async (request, reply) => {
+    reply.header('cache-control', 'private, no-store');
+    return adminSettings({ actorId: (request as AuthenticatedRequest).authUser.id, ip: request.ip,
+      input: changesSchema.parse(request.body) });
+  });
 
   app.get('/api/admin/provider-keys', request => listProviderKeys(keyListQuery.parse(request.query)));
 
@@ -193,7 +205,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       FROM upstream_pools up
       ORDER BY up.created_at ASC
     `;
-    return { pools };
+    return { pools, defaultCapacity: config.USERS_PER_UPSTREAM_KEY };
   });
 
   app.post('/api/admin/pools', async (request, reply) => {

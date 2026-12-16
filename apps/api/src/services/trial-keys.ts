@@ -62,7 +62,8 @@ export async function createTrialKey(actor: Actor, input: TrialInput) {
     const selected = assertFound(product, 'PRODUCT_NOT_FOUND', 'Product not found');
     if (!selected.active || !selected.poolActive) throw new AppError(409, 'PRODUCT_DISABLED', 'Choose an active product and provider pool');
     // Keep the product's retail usage rates while recording a zero-price grant.
-    const multiplier = retailPrice(selected.wholesaleCredits).div(selected.wholesaleCredits);
+    const markup = config.PRICE_MARKUP;
+    const multiplier = retailPrice(selected.wholesaleCredits, markup).div(selected.wholesaleCredits);
     const wholesale = new Decimal(credits).div(multiplier).toDecimalPlaces(8, Decimal.ROUND_DOWN);
     if (!wholesale.isFinite() || wholesale.lte(0)) throw new AppError(409, 'PRODUCT_PRICE_INVALID', 'The product cannot support this trial allowance');
     const credential = await selectCredentialWithCapacity(tx, selected.poolId, { linkedPools: true, minimumBudget: wholesale.toFixed(8) });
@@ -71,7 +72,7 @@ export async function createTrialKey(actor: Actor, input: TrialInput) {
         amount, credit_amount, price_markup, wholesale_credits, external_id, metadata, reserved_until,
         grant_label, grant_duration_days, grant_concurrency_limit, fulfilled_at)
       VALUES (${actor.userId}, ${selected.id}, ${selected.poolId}, ${credential.id}, 'admin_grant', 'FULFILLED', 'USD',
-        0, ${credits}, ${config.PRICE_MARKUP}, ${wholesale.toFixed(8)}, ${input.requestId},
+        0, ${credits}, ${markup}, ${wholesale.toFixed(8)}, ${input.requestId},
         ${tx.json({ freeTrial: true, issuedBy: actor.actorId })}, now(), ${input.label}, ${input.durationDays}, ${input.concurrencyLimit}, now())
       RETURNING id`;
     const secret = generateApiKey();

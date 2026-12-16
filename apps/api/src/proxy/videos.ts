@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { config } from '../config.js';
+import { config, MAX_PROXY_BODY_BYTES } from '../config.js';
 import { sql, type Database } from '../db/index.js';
 import { decryptSecret, sha256 } from '../lib/crypto.js';
 import { AppError } from '../lib/errors.js';
@@ -176,7 +176,7 @@ async function ownedJob(request: FastifyRequest, db: Database) {
 }
 
 export async function videoRoutes(app: FastifyInstance) {
-  app.post('/v1/videos', { bodyLimit: config.PROXY_MAX_BODY_BYTES,
+  app.post('/v1/videos', { bodyLimit: MAX_PROXY_BODY_BYTES,
     onRequest: async (_request, reply) => {
       if (!config.VIDEO_GENERATION_ENABLED) reply.header('connection', 'close');
       assertVideoGenerationAllowed('/v1/videos');
@@ -211,7 +211,7 @@ export async function videoRoutes(app: FastifyInstance) {
     if (created.fresh) {
       const dispatch = new UpstreamDispatch(created.lease, scope, request, hash, '/v1/videos', body, created.id);
       try {
-        const response = await dispatch.send(AbortSignal.timeout(Math.min(60_000, config.UPSTREAM_REQUEST_TIMEOUT_MS)));
+        const response = await dispatch.send(AbortSignal.timeout(Math.min(60_000, scope.timeoutMs)));
         if (response.ok) {
           const value = await jsonResponse(response, dispatch.observe);
           await withModelDatabase(db => applyResult(created.id, value, false, undefined, db));

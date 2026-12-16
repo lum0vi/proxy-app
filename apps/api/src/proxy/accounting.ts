@@ -134,7 +134,7 @@ export async function acquireLease(hash: string, endpoint: string, requestBody: 
     const [lease] = await transaction<{ id: string }[]>`
       WITH reservation AS (
         INSERT INTO request_leases (api_key_id, upstream_credential_id, expires_at, reserved_cost, retail_reserved_cost, provider_account)
-        VALUES (${key.id}, ${credential.id}, now() + ${config.UPSTREAM_REQUEST_TIMEOUT_MS + 60_000} * interval '1 millisecond',
+        VALUES (${key.id}, ${credential.id}, now() + ${scope.timeoutMs + 60_000} * interval '1 millisecond',
           ${estimate.toFixed(8)}, ${customerEstimate.toFixed(8)}, ${providerAccount}) RETURNING id
       ), ledger AS (
         INSERT INTO usage_records (api_key_id, upstream_credential_id, request_id, endpoint, model, status)

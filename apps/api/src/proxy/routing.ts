@@ -16,6 +16,11 @@ const busy = () => new AppError(429, 'UPSTREAM_BUSY', 'The model is busy. Retry 
 // Request-local only. Retrying must not expand the original set of allowed
 // tariffs when a rejected credential disappears from the public quote.
 export class RouteScope {
+  // Keep the reservation deadline and the dispatch policy consistent across
+  // retries even if an administrator saves new limits during this request.
+  readonly timeoutMs = config.UPSTREAM_REQUEST_TIMEOUT_MS;
+  readonly maxAttempts = config.ROUTING_MAX_ATTEMPTS;
+  readonly priceTolerance = config.ROUTING_PRICE_TOLERANCE_PERCENT;
   readonly tried = new Set<string>();
   readonly offlineOrigins = new Set<string>();
   readonly failedOrigins = new Set<string>();
@@ -187,7 +192,7 @@ function eligible(rows: Candidate[], quotes: Map<string, Quote>, scope: RouteSco
   }
   // Do not burn the last allowed attempt on more keys of a failing pool
   // if another approved provider still has capacity.
-  if (scope.tried.size === config.ROUTING_MAX_ATTEMPTS - 1 && scope.failedPools.size) {
+  if (scope.tried.size === scope.maxAttempts - 1 && scope.failedPools.size) {
     const otherOrigins = bids.filter(bid => !scope.failedOrigins.has(targets.get(bid.poolId)!));
     if (otherOrigins.length) return otherOrigins;
     const alternatives = bids.filter(bid => !scope.failedPools.has(bid.poolId));
@@ -198,10 +203,10 @@ function eligible(rows: Candidate[], quotes: Map<string, Quote>, scope: RouteSco
 
 // Anchor the price band to the absolute minimum. Keep the hot path linear.
 // A new key gets a chance to establish its speed at equal price and load.
-function rank(bids: Bid[], body: PreparedInference) {
+function rank(bids: Bid[], body: PreparedInference, scope: RouteScope) {
   let cheapest = bids[0]!.estimate;
   for (const bid of bids) if (bid.estimate.lt(cheapest)) cheapest = bid.estimate;
-  const ceiling = cheapest.mul(new Decimal(100).add(config.ROUTING_PRICE_TOLERANCE_PERCENT)).div(100);
+  const ceiling = cheapest.mul(new Decimal(100).add(scope.priceTolerance)).div(100);
   const bytes = body.images ? 256 * 1024 : Math.min(64 * 1024, Math.max(1024, body.outputBudget * 4));
   const duration = (bid: Bid) => bid.firstByteMs && bid.bytesPerSecond
     ? bid.firstByteMs + bytes * 1000 / bid.bytesPerSecond : Infinity;
@@ -224,8 +229,8 @@ function rank(bids: Bid[], body: PreparedInference) {
   return { first, ordered: () => [...bids].sort(compare).map(bid => bid.id) };
 }
 
-async function lockBest(tx: Tx, bids: Bid[], body: PreparedInference) {
-  const { first, ordered } = rank(bids, body);
+async function lockBest(tx: Tx, bids: Bid[], body: PreparedInference, scope: RouteScope) {
+  const { first, ordered } = rank(bids, body, scope);
   const columns = tx`SELECT uc.id, uc.encrypted_key, p.slug AS provider_slug, p.base_url
     FROM upstream_credentials uc JOIN upstream_pools p ON p.id = uc.pool_id`;
   const [winner] = await tx<CredentialContext[]>`${columns}
@@ -280,7 +285,7 @@ export async function selectRoute(tx: Tx, key: KeyContext, endpoint: string, bod
     const bids = eligible(rows, quotes, scope);
     try {
       return await tx.savepoint(async inner => {
-        const credential = await lockBest(inner, bids, body);
+        const credential = await lockBest(inner, bids, body, scope);
         const bid = bids.find(item => item.id === credential.id)!;
         if (bid.providerAccount) {
           await inner`SELECT provider FROM provider_balances WHERE provider = ${bid.providerAccount} FOR NO KEY UPDATE`;

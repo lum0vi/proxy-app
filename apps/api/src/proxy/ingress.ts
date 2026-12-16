@@ -33,15 +33,21 @@ async function readChunk(payload: Readable, signal: AbortSignal): Promise<Buffer
   }
 }
 
-export function installModelIngress(app: FastifyInstance) {
-  const maxBody = Math.min(config.PROXY_MAX_BODY_BYTES, config.PROXY_ACTIVE_BODY_BYTES);
-  const uploadTimeoutMs = config.PROXY_BODY_TIMEOUT_MS;
-  const resources = new Resources({
+function admissionLimits() {
+  return {
     activeRequests: config.PROXY_MAX_ACTIVE_REQUESTS, activeBytes: config.PROXY_ACTIVE_BODY_BYTES,
     queuedRequests: config.PROXY_MAX_QUEUED_REQUESTS, queuedBytes: config.PROXY_QUEUED_BODY_BYTES,
     waitMs: config.PROXY_CONCURRENCY_WAIT_MS, requestsPerSecond: config.PROXY_REQUESTS_PER_SECOND,
     bytesPerSecond: config.PROXY_BODY_BYTES_PER_SECOND,
-  }, usage => {
+    maxBody: Math.min(config.PROXY_MAX_BODY_BYTES, config.PROXY_ACTIVE_BODY_BYTES),
+    uploadTimeoutMs: config.PROXY_BODY_TIMEOUT_MS,
+  };
+}
+
+export function installModelIngress(app: FastifyInstance) {
+  let version = config;
+  const limits = admissionLimits();
+  const resources = new Resources(limits, usage => {
     proxyAdmissionSlots.set(usage.activeRequests);
     queuedProxyRequests.set(usage.queuedRequests);
     proxyAdmissionBodyBytes.set({ state: 'active' }, usage.activeBytes);
@@ -52,12 +58,19 @@ export function installModelIngress(app: FastifyInstance) {
     release: () => void;
     receiving: boolean;
     handling: boolean;
+    uploadTimeoutMs: number;
   }>();
   const admitted = new WeakSet<FastifyRequest>();
 
   app.addHook('onRequest', async (request, reply) => {
     if (!matchesModelRoute(request) && !(request.method === 'OPTIONS' && isModelRoute(request.url))) return;
     try {
+      // Retain every existing ticket and reservation as limits change.
+      if (version !== config) {
+        version = config;
+        Object.assign(limits, admissionLimits());
+      }
+      const { maxBody, uploadTimeoutMs } = limits;
       resources.arrival();
       const chunked = request.headers['transfer-encoding'] !== undefined;
       const bytes = chunked ? maxBody : Number(request.headers['content-length'] ?? 0);
@@ -77,7 +90,7 @@ export function installModelIngress(app: FastifyInstance) {
         reply.raw.off('close', close);
         resources.release(ticket);
       };
-      const state = { ticket, release, receiving: false, handling: false };
+      const state = { ticket, release, receiving: false, handling: false, uploadTimeoutMs };
       requests.set(request, state);
       admitted.add(request);
       reply.raw.once('close', close);
@@ -97,7 +110,7 @@ export function installModelIngress(app: FastifyInstance) {
       state.receiving = true;
       const queued: Buffer[] = [];
       const upload = new AbortController();
-      const timer = setTimeout(() => upload.abort(uploadTimeout()), uploadTimeoutMs);
+      const timer = setTimeout(() => upload.abort(uploadTimeout()), state.uploadTimeoutMs);
       timer.unref();
       const signal = AbortSignal.any([ticket.stop.signal, upload.signal]);
       const sourceError = (error: Error) => upload.abort(error);

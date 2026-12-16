@@ -7,7 +7,7 @@ import {
   Activity, ArrowRight, BarChart3, CircleDollarSign, Clock3,
   CreditCard, Eye, Gauge, KeyRound, LayoutDashboard,
   LockKeyhole, LogOut, Menu, MessageCircle, Package, Plus, RefreshCw, Server,
-  ShieldCheck, ShoppingBag, TerminalSquare, UserRound, Users, Wallet,
+  ShieldCheck, ShoppingBag, SlidersHorizontal, TerminalSquare, UserRound, Users, Wallet,
   X, Zap,
 } from 'lucide-react';
 import { Fragment, lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -35,6 +35,7 @@ import agreementDocument from './content/terms-version.json';
 import offerDocument from './content/offer-version.json';
 
 const AdminVideos = lazy(() => import('./components/AdminVideos').then(module => ({ default: module.AdminVideos })));
+const AdminSettings = lazy(() => import('./components/AdminSettings'));
 const ProviderBalances = lazy(() => import('./components/ProviderBalances').then(module => ({ default: module.ProviderBalances })));
 const AdminUserKeys = lazy(() => import('./components/ProviderKeys').then(module => ({ default: module.AdminUserKeys })));
 const ProviderKeys = lazy(() => import('./components/ProviderKeys').then(module => ({ default: module.ProviderKeys })));
@@ -495,6 +496,7 @@ const adminNav = [
   { to: '/admin/users', key: 'users', icon: Users },
   { to: '/admin/orders', key: 'orders', icon: Package },
   { to: '/admin/monitoring', key: 'monitoring', icon: BarChart3 },
+  { to: '/admin/settings', key: 'parameters', icon: SlidersHorizontal },
 ];
 
 function AppShell({ admin = false }: { admin?: boolean }) {
@@ -1126,7 +1128,7 @@ function ModelRateFields({ rate }: { rate?: ModelRate }) {
 function AdminProviders() {
   const { t, locale } = usePreferences();
   const ru = locale === 'ru';
-  const pools = useRemote(() => api<{ pools: (ModelPool & AnyRecord)[] }>('/api/admin/pools'), []);
+  const pools = useRemote(() => api<{ pools: (ModelPool & AnyRecord)[]; defaultCapacity: number }>('/api/admin/pools'), []);
   const creds = useRemote(() => api<{ credentials: ProviderCredential[]; priceTolerancePercent: number; maxAttempts: number }>('/api/admin/credentials'), []);
   const rates = useRemote(() => api<{ rates: ModelRate[] }>('/api/admin/rates'), []);
   const [error, setError] = useState('');
@@ -1295,7 +1297,7 @@ function AdminProviders() {
         <label className="field"><span>{ru ? 'Протокол' : 'Protocol'}</span><select name="protocol">{protocols.map(([id, name]) => <option value={id} key={id}>{name}</option>)}</select></label>
         <label className="field"><span>{ru ? 'Объединить с пулом' : 'Link to pool'}</span><select name="parentPoolId"><option value="">{ru ? 'Отдельный пул' : 'Standalone pool'}</option>{poolList.filter((pool) => !pool.parentPoolId).map((pool) => <option key={String(pool.id)} value={String(pool.id)}>{String(pool.name)}</option>)}</select></label>
         <Field label={ru ? 'Приоритет маршрута' : 'Routing priority'} name="routingPriority" type="number" min={0} max={10000} defaultValue={0} required/>
-        <Field label={t('usersPerKey')} name="capacity" type="number" min={1} defaultValue={2} required/>
+        <Field key={pools.data?.defaultCapacity} label={t('usersPerKey')} name="capacity" type="number" min={1} max={1000} defaultValue={pools.data?.defaultCapacity ?? 2} required/>
         <div className="admin-form-actions"><button className="button"><Plus size={18}/>{t('add')}</button></div>
       </form>
       <form className="panel compact-form" onSubmit={addCredential}>
@@ -1541,7 +1543,7 @@ export function App() {
         <Route path="/dashboard/profile" element={<ProfilePage/>}/>
       </Route>
     </Route>
-    <Route element={<ProtectedRoute admin/>}><Route element={<AppShell admin/>}><Route path="/admin" element={<AdminOverview/>}/><Route path="/admin/providers" element={<AdminProviders/>}/><Route path="/admin/products" element={<AdminProducts/>}/><Route path="/admin/users" element={<AdminUsers/>}/><Route path="/admin/users/:id/keys" element={<AdminUserKeys/>}/><Route path="/admin/orders" element={<AdminOrders/>}/><Route path="/admin/monitoring" element={<Monitoring/>}/></Route></Route>
+    <Route element={<ProtectedRoute admin/>}><Route element={<AppShell admin/>}><Route path="/admin" element={<AdminOverview/>}/><Route path="/admin/providers" element={<AdminProviders/>}/><Route path="/admin/products" element={<AdminProducts/>}/><Route path="/admin/users" element={<AdminUsers/>}/><Route path="/admin/users/:id/keys" element={<AdminUserKeys/>}/><Route path="/admin/orders" element={<AdminOrders/>}/><Route path="/admin/monitoring" element={<Monitoring/>}/><Route path="/admin/settings" element={<AdminSettings/>}/></Route></Route>
     <Route path="*" element={<NotFoundPage/>}/>
   </Routes></>;
 }

@@ -6,9 +6,10 @@ x-app-environment: &app-environment
   KEY_ENCRYPTION_SECRET: ${KEY_ENCRYPTION_SECRET:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
   ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
   ADMIN_PASSWORD: ${ADMIN_PASSWORD:-ChangeThisAdminPassword123!}
-  PRICE_MARKUP: ${PRICE_MARKUP:-2.5}
-  USERS_PER_UPSTREAM_KEY: ${USERS_PER_UPSTREAM_KEY:-2}
-  UPSTREAM_KEY_SLOT_LIMIT: ${UPSTREAM_KEY_SLOT_LIMIT:-}
+  # Preserve unset vs. explicitly empty. The API syncs explicit values on startup.
+  PRICE_MARKUP:
+  USERS_PER_UPSTREAM_KEY:
+  UPSTREAM_KEY_SLOT_LIMIT:
   PAYMENT_METHODS: ${PAYMENT_METHODS:-mock}
   ALLOW_MOCK_PAYMENTS: ${ALLOW_MOCK_PAYMENTS:-true}
   TRUST_PROXY: ${TRUST_PROXY:-true}
@@ -82,6 +83,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      api:
+        condition: service_healthy
     restart: unless-stopped
 
   nginx:

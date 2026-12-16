@@ -8,6 +8,7 @@ import { processNotifications } from './services/notifications.js';
 import { retryPaidOrders } from './services/orders.js';
 import { refreshUpstreamCatalog } from './services/upstream-catalog.js';
 import { processVideoJobs } from './proxy/videos.js';
+import { refreshSettings } from './services/settings.js';
 
 let stopping = false;
 const shutdown = new AbortController();
@@ -42,29 +43,30 @@ async function healthCheckUpstreams(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  let ceSettings: ReturnType<typeof ceProvisioningSettings>;
-  try { ceSettings = ceProvisioningSettings(); }
-  catch (error) { console.error(error instanceof Error ? error.message : 'Invalid CE provisioning configuration'); }
-  let nextHealthCheck = 0;
-  let nextBalanceCheck = 0;
-  let nextKeySync = 0;
+  let lastHealthCheck = 0;
+  let lastBalanceCheck = 0;
+  let lastKeySync = 0;
   while (!stopping) {
     try {
+      await refreshSettings();
+      let ceSettings: ReturnType<typeof ceProvisioningSettings>;
+      try { ceSettings = ceProvisioningSettings(); }
+      catch (error) { console.error(error instanceof Error ? error.message : 'Invalid CE provisioning configuration'); }
       await housekeeping();
       await processVideoJobs();
-      if (config.ceKeySyncEnabled && (Date.now() >= nextKeySync || await providerKeyRefreshRequested())) {
+      if (config.ceKeySyncEnabled && (Date.now() >= lastKeySync + config.CE_KEY_SYNC_INTERVAL_MS || await providerKeyRefreshRequested())) {
         try { await syncCeKeys(ceLogin()); }
         catch { await recordProviderKeyFailure('CE_KEY_SYNC_FAILED_OR_LOGIN_MISSING'); }
-        nextKeySync = Date.now() + config.CE_KEY_SYNC_INTERVAL_MS;
+        lastKeySync = Date.now();
       }
-      if (config.ceBalanceMonitorEnabled && Date.now() >= nextBalanceCheck) {
+      if (config.ceBalanceMonitorEnabled && Date.now() >= lastBalanceCheck + config.PROVIDER_BALANCE_CHECK_INTERVAL_MS) {
         try { await checkCeBalance(ceLogin()); }
         catch { await recordProviderBalanceFailure(ceBalanceProvider, 'CE_BALANCE_CHECK_FAILED_OR_LOGIN_MISSING'); }
-        nextBalanceCheck = Date.now() + config.PROVIDER_BALANCE_CHECK_INTERVAL_MS;
+        lastBalanceCheck = Date.now();
       }
-      if (Date.now() >= nextHealthCheck) {
+      if (Date.now() >= lastHealthCheck + config.UPSTREAM_HEALTH_INTERVAL_MS) {
         await healthCheckUpstreams();
-        nextHealthCheck = Date.now() + config.UPSTREAM_HEALTH_INTERVAL_MS;
+        lastHealthCheck = Date.now();
       }
       if (ceSettings) {
         try { await provisionCeKeys(ceSettings); }

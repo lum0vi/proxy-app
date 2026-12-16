@@ -8,8 +8,9 @@ const envBoolean = z
   .union([z.boolean(), z.enum(['true', 'false'])])
   .transform((value) => typeof value === 'boolean' ? value : value === 'true');
 const booleanString = (defaultValue = false) => envBoolean.default(defaultValue);
+export const MAX_PROXY_BODY_BYTES = 32 * 1024 * 1024;
 
-const envSchema = z.object({
+export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   APP_NAME: z.string().min(1).default('Ksapi'),
   PUBLIC_APP_URL: z.string().url().default('http://localhost:8080'),
@@ -64,7 +65,7 @@ const envSchema = z.object({
   PROXY_ACTIVE_BODY_BYTES: z.coerce.number().int().positive().default(256 * 1024 * 1024),
   PROXY_MAX_QUEUED_REQUESTS: z.coerce.number().int().nonnegative().default(128),
   PROXY_QUEUED_BODY_BYTES: z.coerce.number().int().nonnegative().default(32 * 1024 * 1024),
-  PROXY_MAX_BODY_BYTES: z.coerce.number().int().min(1).max(32 * 1024 * 1024).default(32 * 1024 * 1024),
+  PROXY_MAX_BODY_BYTES: z.coerce.number().int().min(1).max(MAX_PROXY_BODY_BYTES).default(MAX_PROXY_BODY_BYTES),
   PROXY_REQUESTS_PER_SECOND: z.coerce.number().int().positive().default(100),
   PROXY_BODY_BYTES_PER_SECOND: z.coerce.number().int().positive().default(25 * 1024 * 1024),
   PROXY_BODY_TIMEOUT_MS: z.coerce.number().int().min(1).max(60_000).default(60_000),
@@ -94,88 +95,99 @@ const envSchema = z.object({
   KEY_BALANCE_NOTICE_PERCENT: z.string().default('20,10,5'),
 });
 
-const parsed = envSchema.safeParse(process.env);
-if (!parsed.success) {
-  throw new Error(`Invalid environment configuration: ${z.prettifyError(parsed.error)}`);
-}
-
-// Both names have shipped in setup guides. Never silently choose between two shops.
-const { PRODAMUS_FORM_URL, PRODAMUS_PAYMENT_URL } = parsed.data;
-if (PRODAMUS_FORM_URL && PRODAMUS_PAYMENT_URL && new URL(PRODAMUS_FORM_URL).href !== new URL(PRODAMUS_PAYMENT_URL).href) {
-  throw new Error('PRODAMUS_FORM_URL and PRODAMUS_PAYMENT_URL must refer to the same merchant page');
-}
-parsed.data.PRODAMUS_PAYMENT_URL ||= PRODAMUS_FORM_URL;
-
-const paymentMethods = [...new Set(parsed.data.PAYMENT_METHODS.split(',')
-  .map((value) => value.trim().toLowerCase()).filter(Boolean))];
-const allowedPaymentCurrencies = [...new Set(parsed.data.PAYMENT_CURRENCIES.split(',').map(value => value.trim().toUpperCase()).filter(Boolean))];
-if (!allowedPaymentCurrencies.length || allowedPaymentCurrencies.some(value => !['USD', 'RUB'].includes(value))) {
-  throw new Error('PAYMENT_CURRENCIES contains an unsupported currency');
-}
-const paymentCurrencies = allowedPaymentCurrencies.filter(currency => paymentMethods.includes('mock')
-  || (currency === 'RUB' && paymentMethods.includes('prodamus')));
-
-if (parsed.data.USD_RUB_RATE && !/[1-9]/.test(parsed.data.USD_RUB_RATE)) throw new Error('USD_RUB_RATE must be positive');
-if (!/[1-9]/.test(parsed.data.PRICE_MARKUP)) throw new Error('PRICE_MARKUP must be positive');
-if (parsed.data.BALANCE_MIN_USD > parsed.data.BALANCE_DEFAULT_USD || parsed.data.BALANCE_DEFAULT_USD > parsed.data.BALANCE_MAX_USD) {
-  throw new Error('BALANCE_MIN_USD <= BALANCE_DEFAULT_USD <= BALANCE_MAX_USD is required');
-}
-if (parsed.data.PRODAMUS_PAYMENT_URL) {
-  const url = new URL(parsed.data.PRODAMUS_PAYMENT_URL);
-  const localTest = parsed.data.NODE_ENV === 'test' && ['127.0.0.1', 'localhost'].includes(url.hostname);
-  if ((!localTest && (url.protocol !== 'https:' || url.port || !/^[a-z0-9][a-z0-9-]*\.payform\.ru$/.test(url.hostname)))
-    || url.username || url.password || url.search || url.hash || !['', '/'].includes(url.pathname)) {
-    throw new Error('PRODAMUS_PAYMENT_URL must be the HTTPS merchant page at https://shop.payform.ru/');
+// Only explicitly registered, non-secret parameters are passed as overrides.
+const startupEnvironment = { ...process.env };
+export function parseConfig(overrides: Record<string, string> = {}) {
+  const parsed = envSchema.safeParse({ ...startupEnvironment, ...overrides });
+  if (!parsed.success) {
+    throw new Error(`Invalid environment configuration: ${z.prettifyError(parsed.error)}`);
   }
-}
 
-for (const method of paymentMethods) {
-  if (!['prodamus', 'mock'].includes(method)) {
-    throw new Error(`Unsupported payment method: ${method}`);
+  // Both names have shipped in setup guides. Never silently choose between two shops.
+  const { PRODAMUS_FORM_URL, PRODAMUS_PAYMENT_URL } = parsed.data;
+  if (PRODAMUS_FORM_URL && PRODAMUS_PAYMENT_URL && new URL(PRODAMUS_FORM_URL).href !== new URL(PRODAMUS_PAYMENT_URL).href) {
+    throw new Error('PRODAMUS_FORM_URL and PRODAMUS_PAYMENT_URL must refer to the same merchant page');
   }
-}
+  parsed.data.PRODAMUS_PAYMENT_URL ||= PRODAMUS_FORM_URL;
 
-if (parsed.data.NODE_ENV === 'production' && paymentMethods.includes('mock')) {
-  throw new Error('Mock payments cannot be enabled in production');
-}
+  const paymentMethods = [...new Set(parsed.data.PAYMENT_METHODS.split(',')
+    .map((value) => value.trim().toLowerCase()).filter(Boolean))];
+  const allowedPaymentCurrencies = [...new Set(parsed.data.PAYMENT_CURRENCIES.split(',').map(value => value.trim().toUpperCase()).filter(Boolean))];
+  if (!allowedPaymentCurrencies.length || allowedPaymentCurrencies.some(value => !['USD', 'RUB'].includes(value))) {
+    throw new Error('PAYMENT_CURRENCIES contains an unsupported currency');
+  }
+  const paymentCurrencies = allowedPaymentCurrencies.filter(currency => paymentMethods.includes('mock')
+    || (currency === 'RUB' && paymentMethods.includes('prodamus')));
 
-if (parsed.data.NODE_ENV === 'production') {
-  const env = parsed.data;
-  if (new URL(env.PUBLIC_APP_URL).protocol !== 'https:') throw new Error('PUBLIC_APP_URL must use HTTPS in production');
-  if (new URL(env.UPSTREAM_BASE_URL).protocol !== 'https:') throw new Error('UPSTREAM_BASE_URL must use HTTPS in production');
-  if (env.SALES_ENABLED && paymentMethods.length === 0) throw new Error('Enable a real payment method before enabling production sales');
-  if (env.SALES_ENABLED && paymentCurrencies.length === 0) throw new Error('No enabled payment method supports PAYMENT_CURRENCIES');
-  if (env.ALLOW_MOCK_PAYMENTS) throw new Error('ALLOW_MOCK_PAYMENTS must be false in production');
-  if (env.PRODAMUS_TEST_MODE) throw new Error('PRODAMUS_TEST_MODE must be false in production');
-  if (env.SALES_ENABLED && !hasProdamusCredentials(env)) throw new Error('Configure Prodamus before enabling RUB-only sales');
-  if (paymentMethods.includes('prodamus') && new URL(env.PRODAMUS_PAYMENT_URL || 'https://unconfigured.invalid').hostname === 'demo.payform.ru') {
-    throw new Error('Use your own Prodamus merchant page in production');
+  if (parsed.data.USD_RUB_RATE && !/[1-9]/.test(parsed.data.USD_RUB_RATE)) throw new Error('USD_RUB_RATE must be positive');
+  if (!/[1-9]/.test(parsed.data.PRICE_MARKUP)) throw new Error('PRICE_MARKUP must be positive');
+  if (parsed.data.BALANCE_MIN_USD > parsed.data.BALANCE_DEFAULT_USD || parsed.data.BALANCE_DEFAULT_USD > parsed.data.BALANCE_MAX_USD) {
+    throw new Error('BALANCE_MIN_USD <= BALANCE_DEFAULT_USD <= BALANCE_MAX_USD is required');
   }
-  if (new URL(env.DATABASE_URL).password === 'change-me-in-production') throw new Error('Replace the default PostgreSQL password before starting in production');
-  if (['local-development-session-secret-32-chars', 'replace-with-at-least-32-random-characters'].includes(env.SESSION_SECRET)
-    || env.KEY_ENCRYPTION_SECRET.toLowerCase() === '0123456789abcdef'.repeat(4)
-    || env.ADMIN_PASSWORD === 'ChangeThisAdminPassword123!') {
-    throw new Error('Replace development secrets before starting in production');
+  if (parsed.data.PRODAMUS_PAYMENT_URL) {
+    const url = new URL(parsed.data.PRODAMUS_PAYMENT_URL);
+    const localTest = parsed.data.NODE_ENV === 'test' && ['127.0.0.1', 'localhost'].includes(url.hostname);
+    if ((!localTest && (url.protocol !== 'https:' || url.port || !/^[a-z0-9][a-z0-9-]*\.payform\.ru$/.test(url.hostname)))
+      || url.username || url.password || url.search || url.hash || !['', '/'].includes(url.pathname)) {
+      throw new Error('PRODAMUS_PAYMENT_URL must be the HTTPS merchant page at https://shop.payform.ru/');
+    }
   }
+
+  for (const method of paymentMethods) {
+    if (!['prodamus', 'mock'].includes(method)) {
+      throw new Error(`Unsupported payment method: ${method}`);
+    }
+  }
+
+  if (parsed.data.NODE_ENV === 'production' && paymentMethods.includes('mock')) {
+    throw new Error('Mock payments cannot be enabled in production');
+  }
+
+  if (parsed.data.NODE_ENV === 'production') {
+    const env = parsed.data;
+    if (new URL(env.PUBLIC_APP_URL).protocol !== 'https:') throw new Error('PUBLIC_APP_URL must use HTTPS in production');
+    if (new URL(env.UPSTREAM_BASE_URL).protocol !== 'https:') throw new Error('UPSTREAM_BASE_URL must use HTTPS in production');
+    if (env.SALES_ENABLED && paymentMethods.length === 0) throw new Error('Enable a real payment method before enabling production sales');
+    if (env.SALES_ENABLED && paymentCurrencies.length === 0) throw new Error('No enabled payment method supports PAYMENT_CURRENCIES');
+    if (env.ALLOW_MOCK_PAYMENTS) throw new Error('ALLOW_MOCK_PAYMENTS must be false in production');
+    if (env.PRODAMUS_TEST_MODE) throw new Error('PRODAMUS_TEST_MODE must be false in production');
+    if (env.SALES_ENABLED && !hasProdamusCredentials(env)) throw new Error('Configure Prodamus before enabling RUB-only sales');
+    if (paymentMethods.includes('prodamus') && new URL(env.PRODAMUS_PAYMENT_URL || 'https://unconfigured.invalid').hostname === 'demo.payform.ru') {
+      throw new Error('Use your own Prodamus merchant page in production');
+    }
+    if (new URL(env.DATABASE_URL).password === 'change-me-in-production') throw new Error('Replace the default PostgreSQL password before starting in production');
+    if (['local-development-session-secret-32-chars', 'replace-with-at-least-32-random-characters'].includes(env.SESSION_SECRET)
+      || env.KEY_ENCRYPTION_SECRET.toLowerCase() === '0123456789abcdef'.repeat(4)
+      || env.ADMIN_PASSWORD === 'ChangeThisAdminPassword123!') {
+      throw new Error('Replace development secrets before starting in production');
+    }
+  }
+
+  return {
+    ...parsed.data,
+    browserOrigins: browserOrigins(parsed.data.PUBLIC_APP_URL, parsed.data.ADDITIONAL_BROWSER_ORIGINS, parsed.data.NODE_ENV === 'production'),
+    ceBalanceMonitorEnabled: parsed.data.CE_AUTO_PROVISION_KEYS || parsed.data.CE_BALANCE_MONITOR_ENABLED,
+    ceKeySyncEnabled: parsed.data.CE_AUTO_PROVISION_KEYS || parsed.data.CE_KEY_SYNC_ENABLED,
+    paymentMethods,
+    paymentCurrencies,
+    testUpstreamsEnabled: parsed.data.NODE_ENV !== 'production' && parsed.data.ALLOW_MOCK_PAYMENTS
+      && paymentMethods.length === 1 && paymentMethods[0] === 'mock',
+    salesEnabled: parsed.data.SALES_ENABLED ?? parsed.data.NODE_ENV !== 'production',
+    expiryNoticeDays: parsed.data.KEY_EXPIRY_NOTICE_DAYS.split(',').filter(s => s.trim()).map(Number).filter(Number.isFinite),
+    balanceNoticePercent: parsed.data.KEY_BALANCE_NOTICE_PERCENT.split(',').filter(s => s.trim()).map(Number).filter(Number.isFinite),
+    proxyAllowedPaths: parsed.data.PROXY_ALLOWED_PATHS.split(',').map((value) => value.trim()).filter(Boolean),
+  } as const;
 }
 
 export function hasProdamusCredentials(env: Pick<z.infer<typeof envSchema>, 'PRODAMUS_PAYMENT_URL' | 'PRODAMUS_SECRET_KEY'>) {
   return Boolean(env.PRODAMUS_PAYMENT_URL && env.PRODAMUS_SECRET_KEY);
 }
 
-export const config = {
-  ...parsed.data,
-  browserOrigins: browserOrigins(parsed.data.PUBLIC_APP_URL, parsed.data.ADDITIONAL_BROWSER_ORIGINS, parsed.data.NODE_ENV === 'production'),
-  ceBalanceMonitorEnabled: parsed.data.CE_AUTO_PROVISION_KEYS || parsed.data.CE_BALANCE_MONITOR_ENABLED,
-  ceKeySyncEnabled: parsed.data.CE_AUTO_PROVISION_KEYS || parsed.data.CE_KEY_SYNC_ENABLED,
-  paymentMethods,
-  paymentCurrencies,
-  testUpstreamsEnabled: parsed.data.NODE_ENV !== 'production' && parsed.data.ALLOW_MOCK_PAYMENTS
-    && paymentMethods.length === 1 && paymentMethods[0] === 'mock',
-  salesEnabled: parsed.data.SALES_ENABLED ?? parsed.data.NODE_ENV !== 'production',
-  expiryNoticeDays: parsed.data.KEY_EXPIRY_NOTICE_DAYS.split(',').map(Number).filter(Number.isFinite),
-  balanceNoticePercent: parsed.data.KEY_BALANCE_NOTICE_PERCENT.split(',').map(Number).filter(Number.isFinite),
-  proxyAllowedPaths: parsed.data.PROXY_ALLOWED_PATHS.split(',').map((value) => value.trim()).filter(Boolean),
-} as const;
+export type AppConfig = ReturnType<typeof parseConfig>;
+export const startupConfig = parseConfig();
+export let config: AppConfig = startupConfig;
 
-export type AppConfig = typeof config;
+// Swap the entire validated snapshot at once, including all derived fields.
+export function installConfig(next: AppConfig) {
+  config = next;
+}
