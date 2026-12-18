@@ -1,72 +1,37 @@
-import { visibleMotion } from '../lib/visibleMotion';
-import type { CSSProperties } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowUpRight } from 'lucide-react';
 import { usePreferences } from '../lib/preferences';
+import { money, type ModelRate } from '../lib/store';
+import { modelFamily } from '../lib/credential-models';
 import { ChatGptIcon, ClaudeIcon, GeminiIcon } from './ModelIcons';
 import './provider-benefits.css';
 
 const providers = [
-  { id: 'anthropic', name: 'Anthropic', model: 'Claude', benefit: 0.89, Icon: ClaudeIcon },
-  { id: 'openai', name: 'OpenAI', model: 'GPT', benefit: 0.93, Icon: ChatGptIcon },
-  { id: 'google', name: 'Google', model: 'Gemini', benefit: 0.85, Icon: GeminiIcon },
+  { model: 'GPT', Icon: ChatGptIcon }, { model: 'Claude', Icon: ClaudeIcon }, { model: 'Gemini', Icon: GeminiIcon },
 ];
 
-function BenefitRate({ rate }: { rate: string }) {
-  const characters = [...rate.slice(0, -1)];
-  const separatorIndex = characters.findIndex(character => character === ',' || character === '.');
-  const glyphStyle = (index: number) => {
-    const separators = separatorIndex >= 0 && index > separatorIndex ? 1 : 0;
-    return {
-      '--glyph-offset': `calc(${index - separators} * var(--digit-width) + ${separators} * var(--separator-width))`,
-      '--glyph-delay': `${index * -.83}s`,
-    } as CSSProperties;
-  };
-
-  return <strong ref={visibleMotion}>
-    <span className="benefit-rate-text">{rate}</span>
-    <span className="benefit-rate-figure" aria-hidden="true">
-      {characters.map((character, index) => <span key={index}
-        className={`benefit-rate-glyph${index === separatorIndex ? ' benefit-rate-separator' : ''}`}
-        style={glyphStyle(index)}>{character}</span>)}
-      <span className="benefit-rate-percent" style={glyphStyle(characters.length)}>
-        <span className="benefit-rate-percent-top"/>
-        <span className="benefit-rate-percent-slash"/>
-        <span className="benefit-rate-percent-bottom"/>
-      </span>
-    </span>
-  </strong>;
-}
-
-export function ProviderBenefits() {
+export function ProviderBenefits({ models }: { models: ModelRate[] }) {
   const { locale } = usePreferences();
   const ru = locale === 'ru';
-  const formatPercent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 2 });
-
   return <section className="store-section provider-benefits" id="benefits" aria-labelledby="provider-benefits-title">
-    <div className="store-section-heading centered">
+    <div className="store-section-heading">
       <div>
-        <h2 id="provider-benefits-title">
-          {ru ? 'Больше возможностей.' : 'More possibilities.'}{' '}
-          <span>{ru ? 'Меньше затрат.' : 'Lower costs.'}</span>
-        </h2>
-        <p>{ru ? 'Используйте передовые ИИ-модели по ценам значительно ниже официальных.' : 'Use leading AI models at prices well below official rates.'}</p>
+        <h2 id="provider-benefits-title">{ru ? 'Сравните цены на модели' : 'Compare model prices'}</h2>
+        <p>{ru ? 'Базовые ставки за 1 млн входных токенов без кэша. Ответ и длинный контекст считаются отдельно.' :
+          'Base rates for 1M uncached input tokens. Output and long context are priced separately.'}</p>
       </div>
+      <Link to="/#calculator">{ru ? 'Рассчитать расход' : 'Estimate cost'}<ArrowUpRight size={16}/></Link>
     </div>
     <div className="provider-benefits-grid">
-      {providers.map(({ id, name, model, benefit, Icon }) => (
-        <article className={`provider-benefit provider-benefit-${id}`} key={id}>
-          <h3>{name}</h3>
-          <div className="provider-model">
-            <div className="provider-model-stage">
-              <div className="provider-model-logo"><Icon size={34}/></div>
-            </div>
-            <span>{model}</span>
-          </div>
-          <p className="provider-benefit-rate">
-            <span>{ru ? 'Выгода до' : 'Save up to'}</span>
-            <BenefitRate rate={formatPercent.format(benefit).replace(/\s(?=%)/u, '')}/>
-          </p>
-        </article>
-      ))}
+      {providers.map(({ model, Icon }) => {
+        const lowest = models.filter(m => m.available && modelFamily(m.model, m.protocol) === model && Number(m.inputPerMillion) > 0)
+          .sort((a,b) => Number(a.inputPerMillion) - Number(b.inputPerMillion))[0];
+        return <Link to="/#models" className="provider-benefit" key={model}>
+          <div><Icon size={28}/><h3>{model}</h3><ArrowUpRight size={18}/></div>
+          <strong>{lowest ? (ru ? 'от ' : 'from ') + money(lowest.inputPerMillion, locale, 'USD', 6) : '—'}</strong>
+          <code>{lowest?.model ?? (ru ? 'Нет текущей ставки' : 'No current rate')}</code>
+        </Link>;
+      })}
     </div>
   </section>;
 }

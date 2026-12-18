@@ -165,6 +165,7 @@ function getText(body: ResponseData, protocol: ChatProtocol) {
 
 export async function streamChat(
   key: string, request: ReturnType<typeof prepareChatRequest>, signal: AbortSignal, onText: (text: string) => void,
+  onFallback?: (model: string) => void,
 ): Promise<'complete' | 'truncated'> {
   const { path, data, protocol, hasFiles } = request;
   const headers = new Headers({ authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'text/event-stream' });
@@ -186,6 +187,9 @@ export async function streamChat(
       ? 'CHAT_ATTACHMENT_REJECTED' : upstreamCode ?? 'CHAT_REQUEST_FAILED';
     throw new ApiError(response.status, code, failure?.error?.message ?? response.statusText, details);
   }
+
+  const fallback = response.headers.get('x-ksapi-fallback-model');
+  if (fallback) onFallback?.(fallback);
 
   let text = '';
   let terminal = false;

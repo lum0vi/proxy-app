@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
+import { sessionCookieName } from '../auth/session.js';
 import { config } from '../config.js';
 import { sql } from '../db/index.js';
 import { encryptSecret, sha256, upstreamKeyFingerprint } from '../lib/crypto.js';
+import { disconnectBalance } from '../services/balance-sources.js';
 import { recordProviderBalance } from '../services/provider-balances.js';
 import { acquireLease, emptyUsage, finalizeUsage } from './accounting.js';
 
@@ -19,9 +21,10 @@ integration('per-request upstream routing with independent HTTP providers', () =
   const product = randomUUID();
   const providers: FastifyInstance[] = [];
   const addresses: string[] = [];
-  const calls: { key: number; host: number; id: string; clientHeader?: string | undefined }[] = [];
+  const calls: { key: number; host: number; id: string; model: string; clientHeader?: string | undefined }[] = [];
   const responseCodes = new Map<number, number>();
   let app: FastifyInstance;
+  let gate: Promise<void> | undefined;
   const body = { model: 'alpha', input: 'hello', max_output_tokens: 30 };
   const inference = { model: 'alpha', buffer: Buffer.from('{}'), contentType: 'application/json', upstreamPath: '/v1/responses',
     outputBudget: 30, images: 0, cacheWrite: false, countOnly: false };
@@ -35,11 +38,35 @@ integration('per-request upstream routing with independent HTTP providers', () =
     for (const [index, pool] of pools.entries()) {
       const http = Fastify();
       providers.push(http);
+      http.post('/v1/messages', async (request, reply) => {
+        const key = secrets.indexOf(String(request.headers['x-api-key']));
+        const model = (request.body as typeof body).model;
+        calls.push({ key, host: index, model, id: String(request.headers['x-proxy-request-id']) });
+        if (key === 1) return reply.code(429).send({ type: 'error', error: { type: 'rate_limit_error' } });
+        const frames = [
+          { type: 'message_start', message: { id: 'm', model, role: 'assistant', content: [], usage: { input_tokens: 3, output_tokens: 0 } } },
+          { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'hello' } },
+          { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 2 } },
+          { type: 'message_stop' },
+        ];
+        return reply.type('text/event-stream').send(frames.map(f => `event: ${f.type}
+data: ${JSON.stringify(f)}
+
+`).join(''));
+      });
+      http.post('/v1beta/models/*', async (request, reply) => {
+        const key = secrets.indexOf(String(request.headers['x-goog-api-key']));
+        calls.push({ key, host: index, model: request.url, id: String(request.headers['x-proxy-request-id']) });
+        if (key === 1) return reply.code(503).send({ error: { status: 'UNAVAILABLE' } });
+        return { candidates: [{ content: { role: 'model', parts: [{ text: 'hello' }] }, finishReason: 'STOP' }],
+          usageMetadata: { promptTokenCount: 3, candidatesTokenCount: 2, totalTokenCount: 5 } };
+      });
       http.post('/v1/responses', async (request, reply) => {
         const key = secrets.indexOf(String(request.headers.authorization).replace('Bearer ', ''));
-        calls.push({ key, host: index, id: String(request.headers['x-proxy-request-id']),
+        calls.push({ key, host: index, id: String(request.headers['x-proxy-request-id']), model: (request.body as typeof body).model,
           clientHeader: request.headers['x-api-key'] as string | undefined ?? request.headers['x-provider'] as string | undefined });
         const { input } = request.body as { input: string };
+        if (input === 'wait') await gate;
         if (key === 1 && input === 'suspend') await sql`UPDATE users SET status = 'SUSPENDED' WHERE id = ${clients[0]!}`;
         if (key === 1 && input === 'truncated') {
           reply.hijack();
@@ -97,13 +124,13 @@ integration('per-request upstream routing with independent HTTP providers', () =
     calls.length = 0;
     responseCodes.clear();
     await sql`UPDATE users SET status = 'ACTIVE' WHERE id IN ${sql(clients)}`;
-    await sql`UPDATE api_keys SET status = 'ACTIVE', credits_total = 20, credits_used = 0, concurrency_limit = 4,
+    await sql`UPDATE api_keys SET status = 'ACTIVE', credits_total = 20, credits_used = 0, concurrency_limit = 4, model_fallbacks = '[]',
       upstream_credential_id = ${primary} WHERE id IN ${sql(clients)}`;
     await sql`UPDATE upstream_credentials SET status = CASE WHEN id = ${spare} THEN 'DISABLED' ELSE 'ACTIVE' END,
       available_models = ARRAY['alpha','beta'], catalog_valid_until = now() + interval '1 day', priority = CASE WHEN id = ${spare} THEN 1 ELSE 100 END,
       max_concurrency = 4, routing_retry_at = NULL, spend_used = 0, spend_limit = NULL, test_only = false, last_used_at = NULL
       WHERE id IN ${sql(creds)}`;
-    await sql`UPDATE upstream_pools SET credential_capacity = 4, active = true WHERE id IN ${sql(pools)}`;
+    await sql`UPDATE upstream_pools SET protocol = 'OPENAI', credential_capacity = 4, active = true WHERE id IN ${sql(pools)}`;
     await sql`UPDATE upstream_pools SET base_url = ${addresses[1]!} WHERE id = ${cheap}`;
     await sql`UPDATE model_rates SET per_request = CASE WHEN pool_id = ${root} THEN 0.05 WHEN pool_id = ${cheap} THEN 0.01 ELSE 0.025 END,
       input_per_million = 0, output_per_million = 0, active = true WHERE model = 'alpha' AND pool_id IN (${root}, ${cheap}, ${peer})`;
@@ -118,6 +145,30 @@ integration('per-request upstream routing with independent HTTP providers', () =
     await sql`DELETE FROM users WHERE id IN ${sql(clients)}`;
     await sql`DELETE FROM products WHERE id = ${product}`;
     await sql`DELETE FROM upstream_pools WHERE id IN ${sql(pools)}`;
+  });
+
+  it('smooths small bursts before reservation without bypassing the key concurrency limit', async () => {
+    const saved = { PROXY_KEY_QUEUE_LIMIT: config.PROXY_KEY_QUEUE_LIMIT, PROXY_CONCURRENCY_WAIT_MS: config.PROXY_CONCURRENCY_WAIT_MS };
+    Object.assign(config, { PROXY_KEY_QUEUE_LIMIT: 1, PROXY_CONCURRENCY_WAIT_MS: 3000 });
+    let unblock!: () => void;
+    gate = new Promise(resolve => { unblock = resolve; });
+    await sql`UPDATE api_keys SET concurrency_limit = 1 WHERE id = ${clients[0]!}`;
+    try {
+      const firstCall = Promise.resolve(call({ input: 'wait' }));
+      await vi.waitFor(() => expect(calls).toHaveLength(1));
+      const next = [call(), call()].map(r => Promise.resolve(r));
+      expect((await Promise.race(next)).statusCode).toBe(429);
+      expect(await sql`SELECT 1 FROM request_leases WHERE api_key_id = ${clients[0]!}`).toHaveLength(1);
+      unblock();
+      expect((await firstCall).statusCode).toBe(200);
+      expect((await Promise.all(next)).map(r => r.statusCode).sort()).toEqual([200,429]);
+      expect(calls).toHaveLength(2);
+      expect(await sql`SELECT 1 FROM usage_records WHERE api_key_id = ${clients[0]!}`).toHaveLength(2);
+    } finally {
+      unblock();
+      gate = undefined;
+      Object.assign(config, saved);
+    }
   });
 
   it('chooses by model and price each time, independently of the sold credential and unrelated cheaper pools', async () => {
@@ -278,6 +329,27 @@ integration('per-request upstream routing with independent HTTP providers', () =
     await Promise.all([settle(lease), settle(parallel)]);
   });
 
+  it('uses the shared account for routing and checkout, counts in-flight holds and preserves stale debits', async () => {
+    const source = randomUUID();
+    await recordProviderBalance(cheap, '0.01');
+    await sql`INSERT INTO provider_balance_sources
+      (id, provider, origin, adapter, endpoint, field_path, units_per_usd, auth_type, encrypted_token, token_fingerprint)
+      VALUES (${source}, ${cheap}, 'https://test.example', 'sub2api', '/api/v1/auth/me', 'data.balance', 1, 'bearer', 'test', ${randomUUID()})`;
+    await sql`UPDATE upstream_pools SET balance_provider = ${cheap} WHERE id IN (${cheap}, ${peer})`;
+    const lease = await reserve();
+    expect(lease.credential.id).toBe(first);
+    await expect(disconnectBalance(source)).rejects.toMatchObject({code: 'BALANCE_IN_USE'});
+    const blocked = await reserve(1);
+    expect(blocked.credential.id).toBe(primary);
+    await settle(blocked);
+    await finalizeUsage(lease, 'alpha', { status: 'SUCCEEDED', usage: { ...emptyUsage, inputTokens: 10, outputTokens: 5 } });
+    await sql`UPDATE provider_balances SET last_error = 'BALANCE_TIMEOUT' WHERE provider = ${cheap}`;
+    expect(await sql`SELECT * FROM sellable_upstream_slots WHERE pool_id IN (${cheap}, ${peer})`).toHaveLength(0);
+    expect((await call()).statusCode).toBe(200);
+    expect(calls.map(c => c.key)).toEqual([0]);
+    await disconnectBalance(source);
+  });
+
   it('filters invalid catalog, spent account, test keys, private pools and a route over the public price', async () => {
     await sql`UPDATE upstream_credentials SET test_only = true WHERE id = ${first}`;
     await sql`INSERT INTO provider_balances(provider, balance_usd, low_threshold_usd, checked_at) VALUES (${peer}, 0, 1, now())`;
@@ -385,14 +457,78 @@ integration('per-request upstream routing with independent HTTP providers', () =
       .toEqual([{ inFlight: false, retailReservedCost: '0.02000000' }]);
   });
 
-  it('bounds failures, tries each key once and propagates only the last sanitized error', async () => {
+  it('changes the Anthropic host after a 429 before SSE, preserving the model, request ID and a single charge', async () => {
+    await sql`UPDATE upstream_pools SET protocol = 'ANTHROPIC' WHERE id IN ${sql(pools)}`;
+    const result = await app.inject({ method: 'POST', url: '/v1/messages',
+      headers: { 'x-api-key': clients[0]!, 'anthropic-version': '2023-06-01' },
+      payload: { model: 'alpha', stream: true, messages: [{ role: 'user', content: 'hello' }], max_tokens: 16 } });
+    expect(result.statusCode, result.body).toBe(200);
+    expect(result.body).toContain('hello');
+    expect(calls.map(c => [c.host, c.key, c.model])).toEqual([[1, 1, 'alpha'], [2, 2, 'alpha']]);
+    expect(calls[0]?.id).toBe(calls[1]?.id);
+    expect(await sql`SELECT status, route_attempts, retail_cost::text FROM usage_records WHERE api_key_id = ${clients[0]!}`)
+      .toEqual([{ status: 'SUCCEEDED', routeAttempts: 2, retailCost: '0.05000000' }]);
+  });
+
+  it('rewrites only the Gemini model path on an approved alternative', async () => {
+    await sql`UPDATE upstream_pools SET protocol = 'GEMINI' WHERE id IN ${sql(pools)}`;
+    await sql`UPDATE api_keys SET model_fallbacks = '[{"from":"alpha","to":"beta"}]' WHERE id = ${clients[0]!}`;
+    await sql`UPDATE upstream_credentials SET available_models = ARRAY['beta'] WHERE id IN (${primary}, ${second})`;
+    const result = await app.inject({ method: 'POST', url: '/v1beta/models/alpha:generateContent',
+      headers: { 'x-goog-api-key': clients[0]! },
+      payload: { contents: [{ parts: [{ text: 'hello' }] }], generationConfig: { maxOutputTokens: 16 } } });
+    expect(result.statusCode, result.body).toBe(200);
+    expect(result.headers['x-ksapi-fallback-model']).toBe('beta');
+    expect(calls.map(c => [c.key, c.model])).toEqual([[1, '/v1beta/models/alpha:generateContent'], [2, '/v1beta/models/beta:generateContent']]);
+  });
+
+  it('uses the owner-approved backup only after the requested model fails and bills the serving tariff once', async ({ onTestFinished }) => {
+    const cookie = randomUUID();
+    const token = sha256(config.SESSION_SECRET + ':' + cookie);
+    await sql`INSERT INTO sessions(user_id, token_hash, expires_at) VALUES (${clients[0]!}, ${token}, now() + interval '1 hour')`;
+    onTestFinished(async () => { await sql`DELETE FROM sessions WHERE token_hash = ${token}`; });
+    const set = (id: string, to: string | null) => app.inject({ method: 'PATCH', url: '/api/keys/' + id + '/fallback',
+      headers: { cookie: sessionCookieName + '=' + cookie, origin: config.PUBLIC_APP_URL }, payload: { from: 'alpha', to } });
+    const choices = (id: string) => app.inject({ url: '/api/keys/' + id + '/fallback?from=alpha',
+      headers: { cookie: sessionCookieName + '=' + cookie } });
+    expect((await choices(clients[1]!)).statusCode).toBe(404);
+    expect((await choices(clients[0]!)).json()).toEqual({ models: ['beta'] });
+    expect((await set(clients[1]!, 'beta')).statusCode).toBe(404);
+    expect((await set(clients[0]!, 'foreign')).statusCode).toBe(400);
+    expect((await set(clients[0]!, 'beta')).statusCode).toBe(200);
+    await sql`UPDATE upstream_credentials SET available_models = ARRAY['beta'] WHERE id IN (${primary}, ${second})`;
+    await sql`UPDATE upstream_credentials SET available_models = ARRAY['alpha'] WHERE id = ${first}`;
+    responseCodes.set(1, 503);
+    const output = await call();
+    expect(output.statusCode, output.body).toBe(200);
+    expect(output.headers['x-ksapi-fallback-model']).toBe('beta');
+    expect(calls.map(c => [c.key, c.model])).toEqual([[1, 'alpha'], [2, 'beta']]);
+    expect(await sql`SELECT requested_model, model, route_attempts, retail_cost::text FROM usage_records
+      WHERE api_key_id = ${clients[0]!}`).toEqual([{requestedModel:'alpha', model:'beta', routeAttempts:2, retailCost:'0.02000000'}]);
+    expect(await sql`SELECT * FROM request_leases WHERE api_key_id = ${clients[0]!}`).toHaveLength(0);
+    expect((await set(clients[0]!, null)).statusCode).toBe(200);
+    expect((await call()).statusCode).toBe(429);
+  });
+
+  it('does not silently substitute models or exceed the price ceiling even with an explicit rule', async () => {
+    await sql`UPDATE upstream_credentials SET available_models = ARRAY['beta'] WHERE id IN (${primary}, ${second})`;
+    await sql`UPDATE upstream_credentials SET available_models = ARRAY['alpha'] WHERE id = ${first}`;
+    responseCodes.set(1, 503);
+    expect((await call()).statusCode).toBe(503);
+    await sql`UPDATE api_keys SET model_fallbacks = '[{"from":"alpha","to":"beta"}]' WHERE id = ${clients[0]!}`;
+    await sql`UPDATE model_rates SET per_request = 0.001 WHERE model='alpha' AND pool_id IN (${root}, ${cheap}, ${peer})`;
+    expect((await call()).statusCode).toBe(429);
+    expect(calls.map(call => call.model)).toEqual(['alpha']);
+  });
+
+  it('bounds failures, tries independent providers first and propagates only the last sanitized error', async () => {
     await sql`UPDATE upstream_credentials SET status = 'ACTIVE' WHERE id = ${spare}`;
     for (const index of [0, 1, 2, 4]) responseCodes.set(index, 429);
     const response = await call();
     expect(response.statusCode).toBe(429);
     expect(response.headers['retry-after']).toBe('7');
     expect(response.payload).not.toContain('Private diagnostic');
-    expect(calls.map(c => c.key)).toEqual([1, 4, 2]);
+    expect(calls.map(c => c.key)).toEqual([1, 2, 0]);
     expect(await sql`SELECT status, retail_cost::text FROM usage_records WHERE api_key_id = ${clients[0]!}`)
       .toEqual([{ status: 'FAILED', retailCost: '0.00000000' }]);
     expect(await sql`SELECT id FROM request_leases WHERE api_key_id = ${clients[0]!}`).toHaveLength(0);

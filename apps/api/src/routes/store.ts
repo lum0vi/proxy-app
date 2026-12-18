@@ -1,3 +1,4 @@
+import { fallbackTariffCheck } from '../proxy/routing.js';
 import { visibleOrder, availablePaymentMethods } from '../services/payment-options.js';
 import type { FastifyInstance } from 'fastify';
 import { Decimal } from 'decimal.js';
@@ -15,6 +16,25 @@ import type { Protocol } from '../proxy/protocols.js';
 import { getPriceRates } from '../services/price-rates.js';
 import type { AuthenticatedRequest } from '../types.js';
 import { checkoutOfferSchema } from '../legal/offer.js';
+
+const fallbackModel = z.string().regex(/^[A-Za-z0-9._:/-]{1,200}$/);
+
+async function fallbackChoices(tx: import('postgres').TransactionSql, id: string, from: string) {
+  const rows = await tx<{ model: string }[]>`
+    WITH catalog AS MATERIALIZED (SELECT model, protocol FROM key_model_catalog(ARRAY[${id}::uuid]))
+    SELECT DISTINCT b.model FROM catalog a JOIN catalog b USING (protocol)
+    JOIN orders o ON o.id = (SELECT order_id FROM api_keys WHERE id = ${id})
+    JOIN public_pool_models orig ON orig.model = a.model AND orig.protocol = a.protocol
+      AND orig.root_pool_id IN (SELECT model_pool_scope(o.pool_id, o.payment_provider = 'admin_grant'))
+    JOIN routable_pool_models r ON r.root_pool_id = orig.root_pool_id AND r.model = b.model AND r.protocol = b.protocol
+    WHERE ${fallbackTariffCheck(tx)} AND a.model = ${from} AND a.model <> b.model
+      AND a.protocol IN ('OPENAI','OPENAI_CHAT','ANTHROPIC','GEMINI')
+      AND (a.protocol <> 'GEMINI' OR b.model ~ '^[A-Za-z0-9_.-]+$')
+      AND EXISTS (SELECT 1 FROM verified_upstream_credentials c WHERE c.pool_id = r.pool_id AND b.model = ANY(c.available_models)
+        AND (NOT c.test_only OR o.payment_provider = 'mock'))
+    ORDER BY b.model`;
+  return rows.map(r => r.model).filter(model => fallbackModel.safeParse(model).success);
+}
 
 const createOrderSchema = checkoutOfferSchema.extend({
   productId: z.string().uuid(),
@@ -242,6 +262,39 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
     return reply.header('cache-control', 'private, no-store').send({ key: assertFound(key, 'KEY_NOT_FOUND', 'API key not found') });
   });
 
+  app.get('/api/keys/:id/fallback', { preHandler: requireAuth }, async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const { from } = z.object({ from: fallbackModel }).parse(request.query);
+    const userId = (request as AuthenticatedRequest).authUser.id;
+    const models = await sql.begin(async tx => {
+      const [key] = await tx`SELECT id FROM api_keys WHERE id = ${id} AND user_id = ${userId}`;
+      assertFound(key, 'KEY_NOT_FOUND', 'API key not found');
+      return fallbackChoices(tx, id, from);
+    });
+    return reply.header('cache-control', 'private, no-store').send({ models });
+  });
+
+  app.patch('/api/keys/:id/fallback', { preHandler: requireAuth, bodyLimit: 2048 }, async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const { from, to } = z.object({ from: fallbackModel, to: fallbackModel.nullable() }).strict().parse(request.body);
+    const userId = (request as AuthenticatedRequest).authUser.id;
+    const result = await sql.begin(async tx => {
+      const [row] = await tx<{ modelFallbacks: {from: string; to: string}[] }[]>`
+        SELECT model_fallbacks FROM api_keys WHERE id = ${id} AND user_id = ${userId} FOR UPDATE`;
+      if (!row) throw new AppError(404, 'KEY_NOT_FOUND', 'API key not found');
+      const rules = row.modelFallbacks.filter(rule => rule.from !== from);
+      if (to) {
+        if (rules.length >= 16) throw new AppError(400, 'FALLBACK_LIMIT', 'At most 16 fallback rules');
+        const match = (await fallbackChoices(tx, id, from)).includes(to);
+        if (!match) throw new AppError(400, 'INVALID_FALLBACK', 'Choose an enabled text model with the same protocol and no higher rates');
+        rules.push({ from, to });
+      }
+      await tx`UPDATE api_keys SET model_fallbacks = ${tx.json(rules)}, updated_at = now() WHERE id = ${id}`;
+      return rules;
+    });
+    return reply.header('cache-control', 'private, no-store').send({ modelFallbacks: result });
+  });
+
   app.get('/api/keys/:id/usage', { preHandler: requireAuth }, async (request, reply) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
     const { limit, before } = usageQuerySchema.parse(request.query);
@@ -250,7 +303,7 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
     assertFound(key, 'KEY_NOT_FOUND', 'API key not found');
 
     const rows = await sql<({ id: string } & Record<string, unknown>)[]>`
-      SELECT id, request_id, endpoint, model, input_tokens::text, output_tokens::text, cached_input_tokens::text,
+      SELECT id, request_id, endpoint, model, requested_model, route_attempts, input_tokens::text, output_tokens::text, cached_input_tokens::text,
         cache_write_5m_tokens::text, cache_write_1h_tokens::text,
         image_count, video_seconds, retail_cost::text AS cost, status, http_status, error_code, started_at, completed_at
       FROM usage_records WHERE api_key_id = ${id}

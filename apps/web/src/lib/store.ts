@@ -77,6 +77,7 @@ export interface CustomerKeySummary {
 }
 
 export interface CustomerKey extends CustomerKeySummary {
+  modelFallbacks?: { from: string; to: string }[];
   models: string[];
   modelOptions: ModelOption[];
 }

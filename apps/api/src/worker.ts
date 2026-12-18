@@ -9,6 +9,8 @@ import { retryPaidOrders } from './services/orders.js';
 import { refreshUpstreamCatalog } from './services/upstream-catalog.js';
 import { processVideoJobs } from './proxy/videos.js';
 import { refreshSettings } from './services/settings.js';
+import { reportWorkerSettings } from './services/settings-environment.js';
+import { pollBalances } from './services/balance-sources.js';
 
 let stopping = false;
 const shutdown = new AbortController();
@@ -49,6 +51,8 @@ async function main(): Promise<void> {
   while (!stopping) {
     try {
       await refreshSettings();
+      // Status reporting must not hold up payments if the status table is unavailable.
+      await reportWorkerSettings().catch(() => console.error('Could not report worker settings status'));
       let ceSettings: ReturnType<typeof ceProvisioningSettings>;
       try { ceSettings = ceProvisioningSettings(); }
       catch (error) { console.error(error instanceof Error ? error.message : 'Invalid CE provisioning configuration'); }
@@ -73,6 +77,7 @@ async function main(): Promise<void> {
         catch (error) { console.error(`CE key provisioning paused for this cycle: ${ceProvisioningErrorCode(error)}`); }
       }
       await retryPaidOrders();
+      await pollBalances().catch(() => console.error('Provider balance polling failed'));
       await processProviderBalanceAlerts();
       await processNotifications();
     } catch (error) {

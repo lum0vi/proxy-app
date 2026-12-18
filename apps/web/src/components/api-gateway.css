@@ -1,131 +1,39 @@
-/* Diagram of compatible formats. Only the header reports actual inventory. */
-.api-gateway {
-  --wire: #508dff;
-  container-type: inline-size;
-  border: 1px solid color-mix(in srgb, var(--bg-elevated) 64%, var(--line-strong));
-  border-radius: 24px;
-  background: color-mix(in srgb, var(--bg-elevated) 94%, transparent);
-  box-shadow: 0 2px 6px #18376a0a, 0 24px 60px -16px #2c5daf36, 0 0 0 5px #ffffff38;
-  overflow: hidden;
+.api-gateway { position:relative; width:100%; min-width:0; display:grid; justify-items:center; align-items:center }
+.chip-scene {
+  display:block; width:110%; max-width:620px; color:color-mix(in srgb,var(--glow) 56%,var(--line));
+  mask-image:radial-gradient(ellipse 52% 55% at 50% 50%,black 55%,transparent);
+  margin:-4% -5% -1%; pointer-events:none;
 }
-[data-theme="dark"] .api-gateway {
-  border-color: var(--line-strong);
-  box-shadow: var(--shadow), 0 0 0 5px #7cb2ff0a;
+.chip-signal { stroke-dasharray:6 125 }
+.gateway-selector {
+  display:flex; gap:3px; justify-content:center; padding:5px; max-width:100%;
+  border-radius:16px; background:color-mix(in srgb,var(--bg-elevated) 82%,transparent);
+  border:1px solid var(--line-strong); box-shadow:0 12px 28px -12px #20348e24;
 }
-.gateway-heading, .gateway-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: clamp(14px, 3.6cqw, 20px) 4.5cqw;
+.gateway-selector button {
+  display:flex; align-items:center; justify-content:center; gap:7px; color:var(--text-soft);
+  padding:0 clamp(8px,1.3vw,18px); background:none; border:none; font-size:14px; font-weight:570; border-radius:11px; height:40px;
 }
-.gateway-heading { border-bottom: 1px solid var(--line); }
-.gateway-heading > span { display: flex; gap: 8px; align-items: center; color: var(--text-soft); }
-.gateway-heading > span:first-child { font: 500 clamp(9px, 2.25cqw, 12px) 'IBM Plex Mono', monospace; letter-spacing: .07em; }
-.gateway-heading svg { color: var(--hero-accent); width: 17px; height: 17px; }
-.store-api-panel { font-size: clamp(10px, 2.35cqw, 12px); font-weight: 500; }
-.store-api-panel i { width: 7px; height: 7px; border-radius: 50%; background: #e5a545; }
-.store-api-panel .ready { background: #10b780; box-shadow: 0 0 0 4px #15bd881a; }
-.gateway-map {
-  position: relative;
-  height: max(53cqw, 184px);
-  margin: 2cqw 4.5cqw;
+.gateway-selector button:hover { color:var(--text); background:var(--bg-soft) }
+.gateway-selector button[aria-pressed=true] { background:var(--text); color:var(--bg-elevated) }
+.gateway-selector button:nth-child(2) svg { color:#ef8056 }
+.gateway-endpoint { display:flex; align-items:center; text-align:center; gap:6px; margin-top:14px; color:var(--text-soft); font-size:12px; max-width:100% }
+.gateway-endpoint b,.gateway-endpoint:hover { color:var(--primary-strong) }
+.gateway-endpoint svg { flex:none }
+.gateway-endpoint code { overflow-wrap:anywhere }
+@keyframes chip-float { from { translate:0 -4px } to { translate:0 6px } }
+@keyframes chip-travel { from { stroke-dashoffset:5 } to { stroke-dashoffset:-126 } }
+@media (prefers-reduced-motion:no-preference) {
+  .chip-signal { animation:chip-travel 4s ease-in-out infinite var(--motion-state,running) }
+  .chip-top { animation:chip-float 3s ease-in-out infinite alternate var(--motion-state,running) }
+  .chip-logo { animation:fade-in .28s ease-out }
 }
-.gateway-map::before {
-  content: '';
-  position: absolute;
-  inset: -2cqw -4.5cqw;
-  background: radial-gradient(circle, color-mix(in srgb, var(--wire) 28%, transparent) .85px, transparent 1px) center / 16px 16px,
-    radial-gradient(ellipse at 38% 50%, #518dff21, transparent 64%);
-  mask-image: linear-gradient(transparent, black 18%, black 82%, transparent);
+@media (max-width:850px) {
+  .api-gateway { width:min(100%,460px); margin:auto }
+  .chip-scene { width:100% }
 }
-.gateway-wires { position: absolute; inset: 0; width: 100%; height: 100%; }
-.gateway-wire { stroke: color-mix(in srgb, var(--wire) 60%, var(--line)); stroke-width: 1.5; }
-.gateway-packet { stroke: var(--wire); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 6 94; filter: drop-shadow(0 0 3px #4288ff); }
-.gateway-client, .gateway-core {
-  position: absolute;
-  top: 50%;
-  translate: 0 -50%;
-  display: grid;
-  place-items: center;
-  align-content: center;
-  gap: 1.35cqw;
-  color: white;
+@media (max-width:460px) {
+  .gateway-selector button { font-size:12px; gap:5px; padding-inline:7px }
+  .gateway-selector svg { width:16px }
+  .gateway-endpoint { font-size:10px }
 }
-.gateway-client {
-  width: 16%;
-  height: 16cqw;
-  border-radius: 3cqw;
-  background: linear-gradient(145deg, #324867, #13223f);
-  box-shadow: inset 0 1px 2px #ffffff40, 0 5px 12px #12244624;
-}
-.gateway-client small, .gateway-core small { font-size: clamp(9px, 2.1cqw, 12px); white-space: nowrap; }
-.gateway-client svg { width: 4.8cqw; height: 4.8cqw; stroke-width: 2; }
-.gateway-core {
-  left: 40%;
-  translate: -50% -50%;
-  width: 21%;
-  height: 21cqw;
-  border-radius: 4cqw;
-  background: linear-gradient(150deg, #659fff, #326cf6 46%, #1444c7);
-  box-shadow: inset 0 1px 3px #ffffff90, inset 0 -2px 4px #001c7d40, 0 7px 20px #2560ed4d, 0 0 40px #4585ff30;
-}
-.gateway-core > svg { width: 5.2cqw; height: 5.2cqw; }
-.gateway-core strong { font-size: 4.4cqw; line-height: 1; letter-spacing: -.05em; }
-.gateway-orbit, .gateway-orbit::before {
-  position: absolute;
-  inset: -1.55cqw;
-  border: 1px solid #4986ff55;
-  border-radius: 5.4cqw;
-  pointer-events: none;
-}
-.gateway-orbit::before { content: ''; border-radius: 6.7cqw; opacity: .48; }
-.gateway-targets { position: absolute; inset: 0 0 0 auto; width: 34%; display: flex; flex-direction: column; justify-content: space-around; }
-.gateway-targets > div {
-  display: flex;
-  align-items: center;
-  gap: 2cqw;
-  padding: 2.5cqw;
-  border: 1px solid var(--line);
-  border-radius: 2.7cqw;
-  background: var(--bg-elevated);
-  box-shadow: 0 1px 3px #14295308, 0 4px 12px #183d7910;
-}
-.gateway-targets svg { flex: none; width: 4.7cqw; height: 4.7cqw; }
-.gateway-targets > div:nth-child(2) svg { color: #da7656; }
-.gateway-targets span { display: grid; gap: 4px; }
-.gateway-targets strong { font-size: clamp(11px, 2.7cqw, 15px); letter-spacing: -.02em; font-weight: 650; }
-.gateway-targets small { color: var(--text-soft); font-size: clamp(9px, 2cqw, 11px); white-space: nowrap; }
-.gateway-formats, .gateway-formats span, .gateway-explore { display: flex; align-items: center; gap: 7px; }
-.gateway-formats { justify-content: center; gap: 4cqw; padding: 0 0 4cqw; color: var(--text-soft); font-size: clamp(10px, 2.4cqw, 13px); }
-.gateway-formats svg { color: var(--hero-accent); }
-.gateway-footer { border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg-soft) 46%, transparent); }
-.gateway-footer code { color: var(--text-soft); font-size: clamp(10px, 2.2cqw, 12px); }
-.gateway-explore { color: var(--hero-accent); font-size: clamp(11px, 2.5cqw, 13px); font-weight: 600; }
-@container (max-width: 415px) {
-  .gateway-heading { padding-inline: 3.5cqw; }
-  .gateway-heading > span:first-child { letter-spacing: 0; gap: 4px; }
-  .gateway-map { margin-inline: 3.5cqw; }
-  .gateway-client { width: 18%; height: 18cqw; }
-  .gateway-core { width: 23%; height: 24cqw; }
-  .gateway-targets { width: 36%; }
-  .gateway-targets > div { gap: 1.5cqw; padding-inline: 1.5cqw; }
-  .gateway-formats { gap: 3cqw; }
-  .gateway-formats span { gap: 4px; }
-  .gateway-footer { justify-content: space-between; padding-inline: 3cqw; }
-}
-@container (max-width: 340px) {
-  .gateway-heading svg, .gateway-targets small { display: none; }
-  .gateway-targets > div { min-height: 40px; }
-  .gateway-footer { flex-direction: column; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .gateway-packet { animation: gateway-flow 3.6s linear infinite; }
-  .gateway-packet.packet-two { animation-delay: -1.2s; }
-  .gateway-packet.packet-three { animation-delay: -2.4s; }
-  .gateway-orbit { animation: gateway-pulse 4.8s ease-in-out infinite; }
-  .gateway-packet, .gateway-orbit { animation-play-state: var(--motion-state, running); }
-}
-@keyframes gateway-flow { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
-@keyframes gateway-pulse { 0%, 100% { scale: .98; opacity: .65; } 50% { scale: 1.035; opacity: 1; } }

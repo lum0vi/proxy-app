@@ -3,8 +3,9 @@ import type { z } from 'zod';
 import { installConfig, type AppConfig } from '../config.js';
 import { sql } from '../db/index.js';
 import { AppError } from '../lib/errors.js';
-import { builtin, checkCustomName, compileSettings, envName, environmentOnly, groupFor, normalize, settingNames,
+import { builtin, checkCustomName, compileSettings, envName, groupFor, normalize, settingNames,
   type Setting, type changesSchema } from './setting-definitions.js';
+import { environmentOnly, serverNames } from './settings-environment.js';
 
 type Stored = Setting & { updatedAt: Date };
 type Snapshot = { revision: number; rows: Stored[]; config: AppConfig };
@@ -68,6 +69,8 @@ function edits(stored: Stored[], { changes, create, remove }: Edit['input']) {
   });
   if (create) {
     checkCustomName(create.name);
+    // Previously created custom keys have a separate KSAPI_PARAM_ namespace.
+    if (serverNames.has(create.name)) throw new AppError(400, 'RESERVED_SETTING', 'Server parameter name is reserved');
     if (rows.has(create.name)) throw new AppError(409, 'DUPLICATE_SETTING', 'A parameter with this name already exists');
     if (stored.filter(row => row.custom).length >= 100 && !remove) throw new AppError(400, 'CUSTOM_LIMIT', 'At most 100 custom settings');
     const row: Setting = { ...create, custom: true, source: 'admin' };
@@ -156,6 +159,6 @@ export async function adminSettings(edit?: Edit) {
       description: row.description, source: row.source, updatedAt: row.updatedAt,
       envName: envName(row), envDefined: process.env[envName(row)] !== undefined,
     })),
-    environment: environmentOnly(),
+    environment: await environmentOnly(),
   };
 }

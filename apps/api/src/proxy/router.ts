@@ -15,6 +15,7 @@ import { acquireLease, emptyUsage, finalizeUsage, keyHash, resolveKey, unavailab
 import { prepareMedia } from './media.js';
 import { videoRoutes } from './videos.js';
 import { RouteScope } from './routing.js';
+import { enterKeyQueue } from './key-queue.js';
 import { readBody, retryAfterSeconds, UpstreamDispatch } from './dispatch.js';
 
 async function listModels(sql: Database, hash: string, gemini: boolean, anthropic = false) {
@@ -85,7 +86,9 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
     if (reply.raw.destroyed) close();
     const scope = new RouteScope();
     let initial: LeaseContext;
+    let releaseKey: (() => void) | undefined;
     try {
+      releaseKey = await enterKeyQueue(key.id, key.concurrencyLimit, body.buffer.length, disconnect.signal);
       disconnect.signal.throwIfAborted();
       initial = await withModelDatabase(db => {
         disconnect.signal.throwIfAborted();
@@ -93,6 +96,7 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
       });
     }
     catch (error) {
+      releaseKey?.();
       reply.raw.off('close', close);
       if (clientClosed) return;
       throw error;
@@ -135,6 +139,7 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
         throw new AppError(status, 'MODEL_UNAVAILABLE', 'The model is temporarily unavailable');
       }
 
+      if (lease.servedModel && lease.servedModel !== body.model) reply.header('x-ksapi-fallback-model', lease.servedModel);
       updateClientHeaders(response, reply);
       reply.code(response.status);
       if (!body.countOnly && contentType === 'text/event-stream' && response.body) {
@@ -250,6 +255,7 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
         throw new AppError(timeout.aborted ? 504 : 502, code, 'Upstream request did not complete');
       }
     } finally {
+      releaseKey?.();
       reply.raw.off('close', close);
       dispatch.finish(statusLabel);
     }

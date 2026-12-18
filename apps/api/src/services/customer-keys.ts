@@ -26,7 +26,7 @@ export function customerKeys(userId: string, includeCatalog: boolean, keyId?: st
           AND ak.status IN ('ACTIVE', 'EXHAUSTED') AND ak.expires_at IS NULL
           AND o.payment_provider <> 'admin_grant'
       ) AS top_up_product_ids
-      ${includeCatalog ? sql`, COALESCE(catalog.models, '{}'::text[]) AS models,
+      ${includeCatalog ? sql`, ak.model_fallbacks, COALESCE(catalog.models, '{}'::text[]) AS models,
         COALESCE(catalog.model_options, '[]'::jsonb) AS model_options` : sql``}
     FROM owned_keys k JOIN api_keys ak ON ak.id = k.id JOIN orders o ON o.id = ak.order_id
     ${includeCatalog ? sql`LEFT JOIN catalog ON catalog.api_key_id = ak.id` : sql``}

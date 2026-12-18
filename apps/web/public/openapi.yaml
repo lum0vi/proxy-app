@@ -441,6 +441,56 @@ paths:
                   key: { $ref: '#/components/schemas/ApiKey' }
         '401': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+  /api/keys/{id}/fallback:
+    parameters:
+      - $ref: '#/components/parameters/UuidId'
+    get:
+      tags: [Keys]
+      operationId: listKeyFallbackModels
+      summary: List eligible fallback models within the current protocol and unit-price ceiling
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, maxLength: 200 } }
+      responses:
+        '200':
+          description: Compatible text model IDs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  models: { type: array, items: { type: string } }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Keys]
+      operationId: setKeyModelFallback
+      summary: Allow one compatible text model as an alternative for a requested model
+      description: Owner only. Up to 16 rules per key. Send null as the target to delete a rule. The original model has priority. On a substitution the inference response includes X-Ksapi-Fallback-Model.
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [from, to]
+              properties:
+                from: { type: string, maxLength: 200 }
+                to: { type: [string, 'null'], maxLength: 200 }
+      responses:
+        '200':
+          description: Updated rules
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  modelFallbacks: { $ref: '#/components/schemas/ModelFallbacks' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
   /api/keys/{id}/usage:
     parameters:
       - $ref: '#/components/parameters/UuidId'
@@ -550,6 +600,10 @@ paths:
                       type: object
                       properties:
                         provider: { type: string }
+                        sourceId: { type: [string, 'null'], format: uuid }
+                        adapter: { type: [string, 'null'] }
+                        poolSlugs: { type: array, items: { type: string } }
+                        availableUsd: { type: [string, 'null'], description: Confirmed balance less local debits and active holds. }
                         balanceUsd: { type: [string, 'null'] }
                         lowThresholdUsd: { type: string }
                         checkedAt: { type: [string, 'null'], format: date-time }
@@ -564,6 +618,69 @@ paths:
                         lastNotifiedAt: { type: [string, 'null'], format: date-time }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Admin]
+      operationId: connectProviderBalance
+      summary: Verify and link a provider balance account to pools on its HTTPS origin
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [poolIds, origin, adapter, token]
+              properties:
+                poolIds: { type: array, minItems: 1, maxItems: 64, uniqueItems: true, items: { type: string, format: uuid } }
+                origin: { type: string, format: uri, description: HTTPS origin with no path or trailing slash. }
+                adapter: { type: string, enum: [openrouter, deepseek, sub2api, newapi, json] }
+                token: { type: string, writeOnly: true, minLength: 8, maxLength: 4096 }
+                authType: { type: string, enum: [bearer, x-api-key], default: bearer, description: Custom JSON adapter only. }
+                endpoint: { type: string, description: Absolute path without query for the JSON adapter. }
+                fieldPath: { type: string, description: Dot-separated JSON path to the remaining balance. }
+                remoteUserId: { type: string, description: Required for New API. }
+                unitsPerUsd: { type: string, description: Positive decimal units per USD. Required for New API and optional for JSON. }
+      responses:
+        '201':
+          description: Verified account
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  balanceUsd: { type: string }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/admin/provider-balances/{id}/refresh:
+    parameters:
+      - $ref: '#/components/parameters/UuidId'
+    post:
+      tags: [Admin]
+      operationId: refreshProviderBalance
+      summary: Poll a linked account and record the balance or a diagnostic code
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Check finished. Read the balances resource for the result. }
+        '403': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+  /api/admin/provider-balances/{id}:
+    parameters:
+      - $ref: '#/components/parameters/UuidId'
+    delete:
+      tags: [Admin]
+      operationId: disconnectProviderBalance
+      summary: Remove the monitoring token and unlink the account from all its pools
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Disconnected }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/admin/pools:
     get:
       tags: [Admin]
@@ -1564,10 +1681,17 @@ components:
           type: array
           items:
             type: object
+            required: [name, group, source, configured, value]
             properties:
               name: { type: string }
-              configured: { type: boolean }
-              value: { type: [string, 'null'] }
+              group: { enum: [server, access, database, upstream, worker, payments, mail, monitoring, inactive] }
+              source: { enum: [env, default, worker, PRODAMUS_FORM_URL, null] }
+              configured:
+                type: [boolean, 'null']
+                description: Whether a value exists. Null means the worker has not reported in the last five minutes.
+              value:
+                type: [string, 'null']
+                description: Only approved display values. Credentials and unset values always return null.
     AdminCustomerKey:
       type: object
       properties:
@@ -1803,9 +1927,19 @@ components:
               type: array
               description: Currently verified and priced models with a compatible channel available to this key.
               items: { type: string }
+            modelFallbacks: { $ref: '#/components/schemas/ModelFallbacks' }
             modelOptions:
               type: array
               items: { $ref: '#/components/schemas/ModelOption' }
+    ModelFallbacks:
+      type: array
+      maxItems: 16
+      items:
+        type: object
+        required: [from, to]
+        properties:
+          from: { type: string }
+          to: { type: string }
     UsageRecord:
       type: object
       required: [id, requestId, endpoint, inputTokens, outputTokens, cachedInputTokens, cost, status, startedAt]
@@ -1814,6 +1948,8 @@ components:
         requestId: { type: string }
         endpoint: { type: string }
         model: { type: [string, 'null'] }
+        requestedModel: { type: [string, 'null'] }
+        routeAttempts: { type: integer, minimum: 1 }
         inputTokens: { type: string }
         outputTokens: { type: string }
         cachedInputTokens: { type: string }

@@ -468,12 +468,15 @@ function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
         setFileDrafts(items => ({ ...items, [active.id]: [] }));
       }
       saveConversation(submitted);
-      setAnswer(waiting);
+      setAnswer({ ...waiting });
       const reveal = createChatReveal(signal, visible => setAnswer({ ...waiting, text: visible }));
       try {
         const outcome = await streamChat(key, request, signal, content => {
           text = content;
           reveal.push(content);
+        }, model => {
+          waiting.model = model;
+          setAnswer({ ...waiting });
         });
         if (outcome === 'truncated') status = 'truncated';
         await reveal.finish();
@@ -484,7 +487,7 @@ function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
     } finally {
       if (mounted.current && submitted && text.trim()) saveConversation({
         ...submitted, updatedAt: Date.now(),
-        messages: [...submitted.messages, { role: 'assistant', content: text, id: crypto.randomUUID(), model: selected.id, status }],
+        messages: [...submitted.messages, { role: 'assistant', content: text, id: crypto.randomUUID(), model: waiting.model, status }],
       });
       generation.current = null;
       setAnswer(null);

@@ -56,6 +56,11 @@ export const routeFailovers = new Counter({
   registers: [metricsRegistry],
 });
 
+export const keyQueueSize = new Gauge({ name: 'proxiapp_key_queue_size', help: 'Small requests queued behind a busy customer key',
+  registers: [metricsRegistry] });
+export const keyQueueEvents = new Counter({ name: 'proxiapp_key_queue_events_total', help: 'Per-key queue outcomes',
+  labelNames: ['outcome'] as const, registers: [metricsRegistry] });
+
 export const proxyDuration = new Histogram({
   name: 'proxiapp_proxy_request_duration_seconds',
   help: 'End-to-end upstream request duration, including streams',

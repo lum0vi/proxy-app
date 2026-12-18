@@ -22,6 +22,11 @@ integration('database-backed admin settings', () => {
     const database = new URL(process.env.DATABASE_URL!);
     database.pathname = '/' + name;
     vi.stubEnv('DATABASE_URL', database.toString());
+    vi.stubEnv('TRUST_PROXY', 'true');
+    vi.stubEnv('TONCENTER_API_KEY', 'private-test-toncenter');
+    vi.stubEnv('NOWPAYMENTS_API_URL', 'https://login:private-test-password@example.test/private-test-path?token=private-test-query');
+    vi.stubEnv('GRAFANA_ADMIN_PASSWORD', 'private-test-grafana');
+    vi.stubEnv('UNRELATED_PROCESS_ENV', 'private-test-environment');
     db = (await import('../db/index.js')).sql;
     const directory = new URL('../../migrations/', import.meta.url);
     for (const file of (await readdir(directory)).filter(f => f.endsWith('.sql')).sort()) {
@@ -72,6 +77,59 @@ integration('database-backed admin settings', () => {
       expect((await patch(revision, { [key]: 'other' })).statusCode).toBe(400);
       expect((await patch(revision, {}, { create: { name: key, kind: 'text', value: 'other' } })).statusCode).toBe(400);
     }
+    expect(await version()).toBe(revision);
+  });
+
+  it('lists every schema and template setting once, masks secrets and protects server-only fields', async () => {
+    const { envSchema } = await import('../config.js');
+    const templates = await Promise.all(['.env.example', 'deploy/production.env.example'].map(file =>
+      readFile(new URL('../../../../'+file, import.meta.url), 'utf8')));
+    const names = new Set([...Object.keys(envSchema.shape), ...templates.flatMap(file =>
+      Array.from(file.matchAll(/^([A-Z][A-Z_0-9]*)=/gm), match => match[1]!)),
+      'DOTENV_CONFIG_PATH', 'CE_PROVISION_EMAIL', 'CE_PROVISION_PASSWORD', 'CE_PROVISION_REFRESH_TOKEN']);
+    const response = await read();
+    const { revision, items, environment } = response.json();
+    expect([...items, ...environment].map(row => row.name).sort()).toEqual([...names].sort());
+    expect(response.body).not.toContain('private-test-');
+    expect(response.body).not.toContain('UNRELATED_PROCESS_ENV');
+    expect(environment).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: 'TRUST_PROXY', value: 'true' }),
+      expect.objectContaining({ name: 'SMTP_SECURE', configured: true, source: 'default', value: 'false' }),
+      expect.objectContaining({ name: 'GRAFANA_ADMIN_PASSWORD', configured: true, value: null }),
+      expect.objectContaining({ name: 'TONCENTER_API_KEY', group: 'inactive', configured: true, value: null }),
+      expect.objectContaining({ name: 'NOWPAYMENTS_API_URL', value: 'https://example.test/…' }),
+      expect.objectContaining({ name: 'PRODAMUS_FORM_URL', value: null, configured: false }),
+    ]));
+    for (const key of ['TON_AUTO_APPROVE', 'CE_PROVISION_REFRESH_TOKEN', 'APP_BIND_ADDRESS', 'SMTP_SECURE']) {
+      expect((await patch(revision, { [key]: 'true' })).statusCode).toBe(400);
+      expect((await patch(revision, {}, { create: { name: key, kind: 'text', value: 'other' } })).statusCode).toBe(400);
+    }
+    expect(await version()).toBe(revision);
+  });
+
+  it('only reports fresh worker credential presence without changing the editable revision', async () => {
+    const { reportWorkerSettings } = await import('./settings-environment.js');
+    const revision = await version();
+    async function workerRows() {
+      const response = await read();
+      expect(response.body).not.toContain('worker-private');
+      return response.json().environment.filter((row: { group: string }) => row.group === 'worker');
+    }
+    expect(await workerRows()).toHaveLength(3);
+    expect(await workerRows()).toEqual(Array(3).fill(expect.objectContaining({ configured: null, value: null })));
+    await reportWorkerSettings({ CE_PROVISION_EMAIL: 'worker-private@example.org', CE_PROVISION_PASSWORD: 'worker-private' });
+    expect(await workerRows()).toEqual([
+      expect.objectContaining({ name: 'CE_PROVISION_EMAIL', configured: true, value: null }),
+      expect.objectContaining({ name: 'CE_PROVISION_PASSWORD', configured: true, value: null }),
+      expect.objectContaining({ name: 'CE_PROVISION_REFRESH_TOKEN', configured: false, value: null }),
+    ]);
+    await reportWorkerSettings({ CE_PROVISION_REFRESH_TOKEN: 'worker-private-token' });
+    expect(await workerRows()).toContainEqual(expect.objectContaining({ name: 'CE_PROVISION_REFRESH_TOKEN', configured: true, value: null }));
+    const stored = await db`SELECT * FROM worker_settings_status`;
+    expect(stored).toHaveLength(1);
+    expect(JSON.stringify(stored)).not.toContain('worker-private');
+    await db`UPDATE worker_settings_status SET checked_at = now() - interval '6 minutes'`;
+    expect(await workerRows()).toEqual(Array(3).fill(expect.objectContaining({ configured: null, value: null })));
     expect(await version()).toBe(revision);
   });
 

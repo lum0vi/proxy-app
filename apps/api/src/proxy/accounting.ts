@@ -17,6 +17,7 @@ import type { MediaOptions } from './media.js';
 
 export interface KeyContext {
   id: string;
+  modelFallbacks?: { from: string; to: string }[];
   status: string;
   creditsTotal: string;
   creditsUsed: string;
@@ -56,6 +57,7 @@ export interface ModelRate {
 
 export interface LeaseContext {
   id: string;
+  servedModel?: string;
   requestId: string;
   key: KeyContext;
   credential: CredentialContext;
@@ -76,7 +78,7 @@ export function keyHash(request: FastifyRequest): string {
 
 export async function resolveKey(db: postgres.Sql | postgres.TransactionSql, hash: string, lock = false, allowSpent = false): Promise<KeyContext> {
   const [key] = await db<KeyContext[]>`
-    SELECT ak.id, ak.status, ak.credits_total::text, ak.credits_used::text, ak.concurrency_limit, ak.expires_at,
+    SELECT ak.id, ak.status, ak.credits_total::text, ak.credits_used::text, ak.concurrency_limit, ak.expires_at, ak.model_fallbacks,
       ak.upstream_credential_id, uc.pool_id AS primary_pool_id, o.pool_id,
       COALESCE(o.credit_amount, o.amount)::text AS amount, o.payment_provider, o.wholesale_credits::text,
       (o.payment_provider = 'mock' OR COALESCE(o.metadata->>'testPayment' = 'true', false)) AS test_payment,
@@ -111,7 +113,7 @@ export async function acquireLease(hash: string, endpoint: string, requestBody: 
   const acquire = async (transaction: postgres.TransactionSql) => {
     const key = await resolveKey(transaction, hash, true);
     if (previous && (previous.key.id !== key.id || previous.key.poolId !== key.poolId)) throw unavailable();
-    const { credential, rate, estimate, customerEstimate, providerAccount } =
+    const { credential, rate, estimate, customerEstimate, providerAccount, model: servedModel } =
       await selectRoute(transaction, key, endpoint, requestBody, scope, previous?.id);
     // Never open a second client slot. Either the lease, the single ledger row
     // and (for async jobs) its snapshot move together, or the old hold survives.
@@ -123,12 +125,12 @@ export async function acquireLease(hash: string, endpoint: string, requestBody: 
           AND in_flight AND expires_at > clock_timestamp() RETURNING id
       `;
       const [record] = await transaction`
-        UPDATE usage_records SET upstream_credential_id = ${credential.id}
+        UPDATE usage_records SET upstream_credential_id = ${credential.id}, model = ${servedModel}, route_attempts = route_attempts + 1
         WHERE request_id = ${previous.requestId} AND api_key_id = ${key.id} AND status = 'STARTED'
-          AND upstream_credential_id = ${previous.credential.id} AND endpoint = ${endpoint} AND model = ${model} RETURNING id
+          AND upstream_credential_id = ${previous.credential.id} AND endpoint = ${endpoint} AND model = ${previous.servedModel ?? model} RETURNING id
       `;
       if (!moved || !record) throw unavailable();
-      return { id: previous.id, requestId: previous.requestId, key, credential, rate };
+      return { id: previous.id, requestId: previous.requestId, key, credential, rate, servedModel };
     }
     const requestId = randomUUID();
     const [lease] = await transaction<{ id: string }[]>`
@@ -137,13 +139,13 @@ export async function acquireLease(hash: string, endpoint: string, requestBody: 
         VALUES (${key.id}, ${credential.id}, now() + ${scope.timeoutMs + 60_000} * interval '1 millisecond',
           ${estimate.toFixed(8)}, ${customerEstimate.toFixed(8)}, ${providerAccount}) RETURNING id
       ), ledger AS (
-        INSERT INTO usage_records (api_key_id, upstream_credential_id, request_id, endpoint, model, status)
-        VALUES (${key.id}, ${credential.id}, ${requestId}, ${endpoint}, ${model}, 'STARTED')
+        INSERT INTO usage_records (api_key_id, upstream_credential_id, request_id, endpoint, requested_model, model, status)
+        VALUES (${key.id}, ${credential.id}, ${requestId}, ${endpoint}, ${model}, ${servedModel}, 'STARTED')
       )
       SELECT id FROM reservation
     `;
     if (!lease) throw new Error('Request lease was not created');
-    return { id: lease.id, requestId, key, credential, rate };
+    return { id: lease.id, requestId, key, credential, rate, servedModel };
   };
   const end = routeSelectionDuration.startTimer();
   try { return await ('savepoint' in db ? acquire(db) : db.begin(acquire)); }
@@ -209,7 +211,7 @@ export async function finalizeUsage(lease: LeaseContext, model: string, result: 
     return updated.length > 0;
   };
   const posted = 'savepoint' in db ? await settle(db) : await db.begin(settle);
-  if (posted && cost.gt(0)) usageCost.inc({ provider: lease.credential.providerSlug, model }, cost.toNumber());
+  if (posted && cost.gt(0)) usageCost.inc({ provider: lease.credential.providerSlug, model: lease.servedModel ?? model }, cost.toNumber());
   if (posted && (accounting.estimated || errorCode?.includes('UNCONFIRMED'))) {
     proxyAccountingAnomalies.inc({ provider: lease.credential.providerSlug, kind: accounting.estimated ? 'estimated' : 'unconfirmed' });
   }

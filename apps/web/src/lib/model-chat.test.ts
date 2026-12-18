@@ -104,10 +104,14 @@ describe('model chat', () => {
       payload: { contents: turns.map(({ role, content }) => ({ role: role === 'assistant' ? 'model' : 'user', parts: [{ text: content }] })) },
       frames: [{ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'Hidden', thought: true }, { text: 'Привет' }] } }] }] },
   ])('sends context and reads the $model.protocol stream', async ({ model, path, payload, frames }) => {
-    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(eventStream(...frames));
+    const response = eventStream(...frames);
+    response.headers.set('x-ksapi-fallback-model', 'backup-model');
+    const onFallback = vi.fn();
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(response);
     vi.stubGlobal('fetch', fetch);
     const onText = vi.fn();
-    await expect(streamChat('demo', prepareChatRequest(model, turns), new AbortController().signal, onText)).resolves.toBe('complete');
+    await expect(streamChat('demo', prepareChatRequest(model, turns), new AbortController().signal, onText, onFallback)).resolves.toBe('complete');
+    expect(onFallback).toHaveBeenCalledWith('backup-model');
     expect(onText).toHaveBeenLastCalledWith('Привет');
     const [url, options] = fetch.mock.calls[0] ?? [];
     expect(url).toBe(path);

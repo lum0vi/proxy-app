@@ -16,8 +16,19 @@
 .settings-note, .settings-environment p, .settings-empty { font-size: 13px; line-height: 1.55; color: var(--text-soft); }
 .settings-note { margin: 20px 2px; align-items: flex-start; }
 .settings-note svg, .settings-environment svg { color: var(--primary-strong); flex-shrink: 0; margin-top: 2px; }
-.settings-panel.panel { padding: 0; margin: 0; overflow: hidden; }
+.settings-panel.panel { --settings-top: 72px; padding: 0; margin: 0; overflow: clip; scroll-margin-top: var(--settings-top); }
 .settings-panel fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.settings-toolbar { position: sticky; top: var(--settings-top); z-index: 3; background: var(--bg-elevated); box-shadow: 0 1px var(--line); }
+.settings-count { color: var(--text-soft); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.settings-panel .settings-heading {
+  display: flex; gap: 9px; align-items: center; flex-wrap: wrap; padding: 12px 22px;
+  background: var(--bg-soft); border-top: 1px solid var(--line); font-size: 14px; letter-spacing: -.01em;
+}
+.settings-heading span, .settings-heading small {
+  color: var(--text-soft); font-weight: 550; font-size: 12px; letter-spacing: 0;
+}
+.settings-heading small { display: flex; gap: 6px; align-items: center; margin-left: auto; }
+.settings-heading span { padding: 2px 6px; border-radius: 6px; background: var(--bg-elevated); }
 .settings-filter { padding: 18px 22px 10px; }
 .settings-filter label { flex: 1; position: relative; min-width: 0; }
 .settings-filter svg { position: absolute; left: 13px; color: var(--text-faint); pointer-events: none; }
@@ -40,8 +51,9 @@ textarea.setting-input { padding: 10px; height: auto; font-size: 12px; line-heig
 .settings-categories i { height: 6px; width: 6px; border-radius: 50%; background: var(--primary-strong); }
 .setting-row {
   border-top: 1px solid var(--line); padding: 19px 22px; display: grid; align-items: center;
-  grid-template-columns: minmax(0,1fr) minmax(178px,29%) 32px; column-gap: 12px;
+  grid-template-columns: minmax(0,1fr) minmax(178px,29%) 32px; column-gap: 12px; scroll-margin-block: 230px 110px;
 }
+.setting-row :is(input,textarea,button) { scroll-margin-block: 230px 110px; }
 .setting-row[data-changed=true] { background: color-mix(in srgb,var(--primary) 6%,var(--bg-elevated)); box-shadow: inset 3px 0 var(--primary-strong); }
 .setting-label { display: grid; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
 .setting-label b { font-size: 15px; font-weight: 650; }
@@ -62,9 +74,15 @@ textarea.setting-input { padding: 10px; height: auto; font-size: 12px; line-heig
 .setting-editor .segmented { padding: 4px; gap: 3px; }
 .setting-editor .segmented button { height: 34px; font-size: 12px; white-space: nowrap; padding-inline: 5px; }
 .setting-action .icon-button { height: 32px; width: 32px; }
-.settings-environment p { padding: 15px 22px; margin: 0; }
-.settings-environment > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 15px 22px; border-top: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
-.settings-environment span { min-width: 75px; text-align: right; }
+.settings-environment p { padding: 15px 22px; margin: 0; border-top: 1px solid var(--line); }
+.settings-server-row {
+  display: grid; align-items: center; grid-template-columns: minmax(0,1fr) minmax(0,45%);
+  gap: 10px; padding: 14px 22px; border-top: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere;
+}
+.settings-server-row .setting-label b { font-size: 14px; font-weight: 600; }
+.settings-server-row > span { text-align: right; font-variant-numeric: tabular-nums; }
+.settings-server-row > span[data-masked=true] { color: var(--text-soft); }
+.settings-server-row > span svg { vertical-align: text-top; margin: 1px 5px 0 0; }
 .settings-empty { text-align: center; padding: 20px 15px 36px; }
 .settings-empty p { margin-bottom: 16px; }
 .settings-save {
@@ -100,9 +118,20 @@ textarea.setting-input { padding: 10px; height: auto; font-size: 12px; line-heig
   .setting-row { grid-template-columns: minmax(0,1fr) auto; gap: 12px; }
   .setting-label { grid-column: 1/-1; }
   .setting-switch { justify-self: start; }
-  .settings-filter { flex-direction: column; align-items: stretch; }
-  .settings-filter select { width: 100%; }
+  .settings-filter { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
+  .settings-filter label { grid-column: 1 / -1; }
+  .settings-filter select { width: 100%; font-size: 13px; padding-inline: 5px; }
+  .settings-count { font-size: 12px; }
+  .settings-panel .settings-heading, .settings-environment p { padding: 12px 15px; }
+  .settings-server-row { padding: 14px 15px; grid-template-columns: minmax(0,1fr); gap: 8px; }
+  .settings-server-row > span { text-align: left; }
   .settings-save { padding: 10px 12px; bottom: 8px; font-size: 13px; }
+}
+@media (max-width: 600px) {
+  .settings-panel.panel { --settings-top: 62px; }
+}
+@media (max-height: 570px) {
+  .settings-toolbar { position: static; }
 }
 @media (max-width: 540px) {
   .settings-summary { grid-template-columns: 1fr 1fr; }

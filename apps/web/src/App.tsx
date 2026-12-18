@@ -1,4 +1,6 @@
 import { visibleMotion } from './lib/visibleMotion';
+import { ModelFallbacks } from './components/ModelFallbacks';
+import { GettingStarted } from './components/GettingStarted';
 import { BalanceSliders } from './components/BalanceSliders';
 import { CredentialModels } from './components/CredentialModels';
 import type { ModelPool, ModelSelection } from './lib/credential-models';
@@ -80,8 +82,8 @@ function PublicHeader() {
   const { pathname } = useLocation();
   const ru = locale === 'ru';
   const links = [
-    ['/#benefits', ru ? 'Выгода' : 'Savings'], ['/#compare', ru ? 'Возможности' : 'Capabilities'], ['/#pricing', ru ? 'Баланс' : 'Balance'], ['/#models', ru ? 'Модели' : 'Models'],
-    ['/#calculator', ru ? 'Калькулятор' : 'Calculator'], ['/setup', ru ? 'Подключение' : 'Setup'],
+    ['/#how', ru ? 'Как начать' : 'Start'], ['/#models', ru ? 'Модели' : 'Models'], ['/#pricing', ru ? 'Цены' : 'Pricing'],
+    ['/#calculator', ru ? 'Калькулятор' : 'Calculator'], ['/setup', ru ? 'Подключение' : 'Setup'], ['/docs', ru ? 'Документация' : 'API docs'],
   ] as const;
   return <header className="public-header shell-width">
     <Brand />
@@ -555,6 +557,7 @@ function DashboardOverview() {
   const remaining = active.reduce((sum, key) => sum + Math.max(0, Number(key.creditsTotal) - Number(key.creditsUsed)), 0);
   return <>
     <PageTitle eyebrow="Ksapi / API" title={t('overview')} action={<Link className="button" to="/dashboard/buy"><Plus size={17}/>{t('buyKey')}</Link>}/>
+    {keys.data && <GettingStarted keys={keys.data.keys} pendingId={orders.data?.orders.find(o => !o.topUpKeyId && (o.status === 'PAID' || o.status === 'PENDING' && Date.parse(o.reservedUntil) > Date.now()))?.id}/>}
     <div className="stat-grid">
       <StatCard icon={KeyRound} label={t('activeKeys')} value={keys.loading || keys.error ? '—' : String(active.length)} accent="violet"/>
       <StatCard icon={Wallet} label={t('remainingCredit')} value={keys.loading || keys.error ? '—' : money(remaining, locale, 'USD', 4)} accent="green" detail={!keys.loading && !keys.error && <PriceCurrencies usd={remaining} rates={exchange.data?.rates ?? null} loading={exchange.loading}/>}/>
@@ -683,6 +686,7 @@ function KeySetupPage() {
   if (!key) return <ErrorState message={ru ? 'Ключ не найден' : 'Key not found'}/>;
   return <>
     <PageTitle title={`${t('connectKey')} · ${key.label}`} action={<Link className="button ghost" to="/dashboard/keys">{t('keys')}</Link>}/>
+    <ModelFallbacks key={key.id} apiKey={key}/>
     {key.status !== 'ACTIVE' || key.models.length === 0
       ? <section className="panel"><p>{ru ? 'Сейчас для ключа нет доступных моделей.' : 'This key has no available models right now.'}</p><button className="button ghost" type="button" onClick={() => void remote.reload()}>{t('retry')}</button></section>
       : <Suspense fallback={<Loading/>}><ClientSetup models={key.modelOptions} allowExamples={false}/></Suspense>}
@@ -694,6 +698,8 @@ interface UsageEntry {
   requestId: string;
   endpoint: string;
   model: string | null;
+  requestedModel: string | null;
+  routeAttempts: number;
   inputTokens: string;
   cachedInputTokens: string;
   cacheWrite5mTokens: string;
@@ -724,7 +730,9 @@ function UsageTable({ keyId, before, refreshBalance }: { keyId: string; before: 
       <thead><tr>{(ru ? ['Время и запрос', 'Модель', 'Вход', 'Из кэша', 'Ответ', 'Списано', 'Статус'] : ['Time and request', 'Model', 'Input', 'Cached', 'Output', 'Charged', 'Status']).map((label) => <th scope="col" key={label}>{label}</th>)}</tr></thead>
       <tbody>{entries.map((entry) => <tr key={entry.id}>
         <td><span>{formatDate(entry.startedAt, locale)}</span><code title={entry.requestId}>{entry.requestId.slice(0, 8)} · {entry.endpoint}</code></td>
-        <td><code>{entry.model ?? '—'}</code></td>
+        <td>{entry.requestedModel && entry.requestedModel !== entry.model && <code>{entry.requestedModel} →</code>}
+          <code>{entry.model ?? '—'}</code>
+          {entry.routeAttempts > 1 && <span>{ru ? 'Попыток' : 'Attempts'} · {entry.routeAttempts}</span>}</td>
         <td>{count.format(BigInt(entry.inputTokens))}</td><td>{count.format(BigInt(entry.cachedInputTokens))}
           {(entry.cacheWrite5mTokens !== '0' || entry.cacheWrite1hTokens !== '0') && <span>{ru ? 'Записано' : 'Written'}: {count.format(BigInt(entry.cacheWrite5mTokens) + BigInt(entry.cacheWrite1hTokens))}</span>}
         </td>
@@ -1128,7 +1136,7 @@ function ModelRateFields({ rate }: { rate?: ModelRate }) {
 function AdminProviders() {
   const { t, locale } = usePreferences();
   const ru = locale === 'ru';
-  const pools = useRemote(() => api<{ pools: (ModelPool & AnyRecord)[]; defaultCapacity: number }>('/api/admin/pools'), []);
+  const pools = useRemote(() => api<{ pools: (ModelPool & { slug: string } & AnyRecord)[]; defaultCapacity: number }>('/api/admin/pools'), []);
   const creds = useRemote(() => api<{ credentials: ProviderCredential[]; priceTolerancePercent: number; maxAttempts: number }>('/api/admin/credentials'), []);
   const rates = useRemote(() => api<{ rates: ModelRate[] }>('/api/admin/rates'), []);
   const [error, setError] = useState('');
@@ -1284,7 +1292,7 @@ function AdminProviders() {
 
   return <>
     <PageTitle eyebrow="Routing / Providers" title={t('providers')}/>
-    <ProviderBalances/>
+    <ProviderBalances pools={pools.data?.pools}/>
     <ProviderKeys/>
     <AdminVideos/>
     {error && <div className="form-error">{error}</div>}

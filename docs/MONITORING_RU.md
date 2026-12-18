@@ -66,6 +66,26 @@ monitor_compose=(docker compose --project-name ksapi --env-file "$PWD/.env"
 
 Перезапуск Prometheus нужен при редактировании уже смонтированных конфигураций на месте; новый релиз с другим путём bind mount обычно пересоздаёт контейнер сам. `docker compose restart` сам по себе не добавляет новый сервис и не применяет изменённые mount/env. Не удаляйте volumes и используемые папки релизов. При ручном копировании конфигурации сохраняйте права чтения для контейнеров: каталоги 755, JSON/YAML 644; это не касается секретных `.env`.
 
+### Если пароль из .env не подходит
+
+Grafana хранит логин и хеш пароля в своём постоянном томе. Настройки `GRAFANA_ADMIN_USER` и `GRAFANA_ADMIN_PASSWORD` создают начальную учётную запись. Изменение логина в файле не переименует пользователя. Не удаляйте том с дашбордами.
+
+Если нужно применить новый пароль из `.env`, проверьте, что он задан, уникален и отличается от `admin`. В том же Bash, где определён `monitor_compose` выше, выполните команды ниже. Они предназначены для исходного администратора с ID 1. Для другого администратора сначала уточните его числовой ID в Grafana и замените `1`. Пересоздаётся только контейнер Grafana, возможна краткая пауза доступа к мониторингу.
+
+```bash
+"${monitor_compose[@]}" up -d --no-deps --force-recreate grafana
+"${monitor_compose[@]}" exec -T grafana sh -eu -c '
+  test -n "$GF_SECURITY_ADMIN_PASSWORD"
+  test "$GF_SECURITY_ADMIN_PASSWORD" != admin
+  printf "%s\n" "$GF_SECURITY_ADMIN_PASSWORD" |
+    grafana cli --homepath /usr/share/grafana --config /etc/grafana/grafana.ini \
+      admin reset-admin-password --user-id 1 --password-from-stdin
+'
+```
+
+Откройте `/grafana/` в приватном окне и войдите с прежним логином и новым паролем. Пароль передаётся через стандартный ввод. Не вставляйте его в командную строку или логи CI. [Справка Grafana CLI](https://grafana.com/docs/grafana/latest/administration/cli/).
+
+
 ## Где искать задержки балансов и ошибки
 
 1. **API и очередь → Получение ключей и балансов**: серверная длительность успешного `GET /api/keys` (2xx), включая авторизацию, SQL и формирование карточки. Быстрые отказы 401/403 не занижают этот график. Это не время зачисления платежа и не задержка браузерной сети.
@@ -82,6 +102,9 @@ monitor_compose=(docker compose --project-name ksapi --env-file "$PWD/.env"
 
 | Метрика | Тип / labels | Значение |
 | --- | --- | --- |
+| `proxiapp_key_queue_size` | gauge | Сколько коротких запросов ждёт освобождения клиентских ключей в этом процессе API. |
+| `proxiapp_key_queue_events_total` | counter, `outcome` | Очередь на ключе. `granted` означает допуск, `full` — отказ в ожидании, `expired` — истечение срока, `cancelled` — отключение клиента. |
+| `proxiapp_route_failovers_total` | counter, `reason` | Перенос резерва для новой попытки до начала генерации. |
 | `proxiapp_model_http_requests_total` | counter: `method`, `route`, `status` | Завершённые HTTP-запросы `/v1/` и `/v1beta/`, включая ранние отказы. `route` — шаблон Fastify, не URL клиента. Ошибка внутри потока может оставить HTTP 200. |
 | `proxiapp_proxy_admission_slot_limit` | gauge | Лимит активных слотов одного процесса API. |
 | `proxiapp_proxy_queue_limit` | gauge | Лимит очереди одного процесса API. |

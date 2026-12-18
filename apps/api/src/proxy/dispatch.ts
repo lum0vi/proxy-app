@@ -106,6 +106,21 @@ export class UpstreamDispatch {
     private readonly videoId?: string,
   ) {}
 
+  private get model() { return this.lease.servedModel ?? this.body.model; }
+
+  private target() {
+    const { buffer, upstreamPath, model } = this.body;
+    if (this.model === model) return { buffer, upstreamPath };
+    if (this.endpoint.startsWith('/v1beta/')) {
+      return { buffer, upstreamPath: upstreamPath.replace('/models/' + model + ':', '/models/' + this.model + ':') };
+    }
+    // Rewrite only the top-level model in the validated JSON. Tool arguments,
+    // message text and identifiers must survive verbatim.
+    const payload = JSON.parse(buffer.toString('utf8'));
+    payload.model = this.model;
+    return { upstreamPath, buffer: Buffer.from(JSON.stringify(payload)) };
+  }
+
   async send(signal: AbortSignal): Promise<Response> {
     for (;;) {
       signal.throwIfAborted();
@@ -123,9 +138,10 @@ export class UpstreamDispatch {
           ? new Headers({ authorization: `Bearer ${secret}`, 'idempotency-key': this.videoId, 'x-proxy-request-id': requestId })
           : nativeHeaders(upstreamHeaders(this.request, key.id, secret, requestId), this.request, this.endpoint, secret);
         headers.set('content-type', this.body.contentType);
+        const target = this.target();
         this.attempted = true;
-        response = await fetch(`${credential.baseUrl.replace(/\/+$/, '')}${this.body.upstreamPath}`, {
-          method: 'POST', headers, body: new Uint8Array(this.body.buffer), redirect: 'manual', signal,
+        response = await fetch(`${credential.baseUrl.replace(/\/+$/, '')}${target.upstreamPath}`, {
+          method: 'POST', headers, body: new Uint8Array(target.buffer), redirect: 'manual', signal,
         });
         this.status = response.status;
         if (response.ok) return response;
@@ -200,7 +216,7 @@ export class UpstreamDispatch {
     try {
       await withModelDatabase(async db => {
         if (failure === 'catalog') {
-          await db`UPDATE upstream_credentials SET provider_models = array_remove(COALESCE(provider_models, available_models), ${this.body.model}),
+          await db`UPDATE upstream_credentials SET provider_models = array_remove(COALESCE(provider_models, available_models), ${this.model}),
             last_error = 'Model unavailable until the next catalog check', updated_at = now()
             WHERE id = ${credential.id} AND status = 'ACTIVE' AND encrypted_key = ${credential.encryptedKey}`;
         } else if (failure === 'credential') {
@@ -237,7 +253,7 @@ export class UpstreamDispatch {
       await withModelDatabase(async db => {
         await db`
           INSERT INTO upstream_route_stats AS old (upstream_credential_id, model, endpoint, first_byte_ms, bytes_per_second)
-          SELECT id, ${this.body.model}, ${this.endpoint}, ${latency}, ${speed} FROM upstream_credentials
+          SELECT id, ${this.model}, ${this.endpoint}, ${latency}, ${speed} FROM upstream_credentials
           WHERE id = ${credential.id} AND encrypted_key = ${credential.encryptedKey} FOR KEY SHARE
           ON CONFLICT (upstream_credential_id, model, endpoint) DO UPDATE SET
             first_byte_ms = CASE WHEN old.measured_at < now() - interval '30 minutes' THEN EXCLUDED.first_byte_ms

@@ -14,6 +14,8 @@ import { adminVideoRoutes } from '../proxy/videos.js';
 import { isDuplicateUpstreamKey, refreshUpstreamCatalog } from '../services/upstream-catalog.js';
 import { updateUserAccess } from '../services/user-access.js';
 import { providerBalanceStatus } from '../services/provider-balances.js';
+import { balanceSourceSchema } from '../services/balance-api.js';
+import { connectBalance, disconnectBalance, pollBalances } from '../services/balance-sources.js';
 import { listProviderKeys, listUserKeys, requestProviderKeyRefresh } from '../services/provider-keys.js';
 import type { AuthenticatedRequest } from '../types.js';
 import { createTrialKey, revokeTrialKey, trialKeySchema } from '../services/trial-keys.js';
@@ -162,11 +164,29 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(204).send();
   });
 
-  app.get('/api/admin/provider-balances', async () => ({
+  app.get('/api/admin/provider-balances', async (_request, reply) => reply.header('cache-control', 'private, no-store').send({
     monitoring: { ceEnabled: config.ceBalanceMonitorEnabled, intervalMs: config.PROVIDER_BALANCE_CHECK_INTERVAL_MS,
       smtpConfigured: Boolean(config.SMTP_HOST), lowThresholdUsd: config.PROVIDER_BALANCE_LOW_USD },
     balances: await providerBalanceStatus(),
   }));
+
+  app.post('/api/admin/provider-balances', { bodyLimit: 16_384, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const body = balanceSourceSchema.parse(request.body);
+    const result = await connectBalance(body);
+    await audit(request, 'CONNECT', 'PROVIDER_BALANCE', result.id, { adapter: body.adapter, poolIds: body.poolIds });
+    return reply.code(201).send(result);
+  });
+  app.post('/api/admin/provider-balances/:id/refresh', async request => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    await pollBalances(id);
+    return { ok: true };
+  });
+  app.delete('/api/admin/provider-balances/:id', async request => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    await disconnectBalance(id);
+    await audit(request, 'DISCONNECT', 'PROVIDER_BALANCE', id);
+    return { ok: true };
+  });
 
   app.get('/api/admin/stats', async () => {
     const [stats] = await sql<Record<string, unknown>[]>`
@@ -231,6 +251,9 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       const [current] = await transaction<{ baseUrl: string }[]>`SELECT base_url FROM upstream_pools WHERE id = ${params.id} FOR UPDATE`;
       const pool = assertFound(current, 'POOL_NOT_FOUND', 'Provider pool not found');
       if (body.baseUrl && body.baseUrl !== pool.baseUrl) {
+        if ((await transaction`SELECT 1 FROM upstream_pools WHERE id = ${params.id} AND balance_provider IS NOT NULL`).length) {
+          throw new AppError(409, 'BALANCE_IN_USE', 'Disconnect the balance monitor before changing the API URL');
+        }
         const [credential] = await transaction`SELECT id FROM upstream_credentials WHERE pool_id = ${params.id} AND deleted_at IS NULL LIMIT 1`;
         if (credential) throw new AppError(409, 'POOL_HAS_CREDENTIALS', 'Create a separate pool for a different API base URL');
       }

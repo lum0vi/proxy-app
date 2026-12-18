@@ -61,6 +61,7 @@ export const envSchema = z.object({
   PROXY_ASSUMED_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(1).max(1_000_000).default(128_000),
   PROXY_UNCONFIRMED_COOLDOWN_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(60_000),
   PROXY_CONCURRENCY_WAIT_MS: z.coerce.number().int().min(0).max(60_000).default(10_000),
+  PROXY_KEY_QUEUE_LIMIT: z.coerce.number().int().min(0).max(16).default(4),
   PROXY_MAX_ACTIVE_REQUESTS: z.coerce.number().int().positive().default(200),
   PROXY_ACTIVE_BODY_BYTES: z.coerce.number().int().positive().default(256 * 1024 * 1024),
   PROXY_MAX_QUEUED_REQUESTS: z.coerce.number().int().nonnegative().default(128),

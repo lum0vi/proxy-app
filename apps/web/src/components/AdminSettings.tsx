@@ -1,14 +1,13 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Check, CircleDollarSign, Info, KeyRound, LockKeyhole, Plus, RefreshCw, RotateCcw, Search, Store, Trash2, X } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { usePreferences } from '../lib/preferences';
 import { money, type PriceRates } from '../lib/store';
 import { useRemote } from '../lib/useRemote';
-import { describeSetting, sections, settingError, type Parameter, type Settings } from '../lib/admin-settings';
+import { describeSetting, sections, settingError, settingsList, type Parameter, type Section, type ServerParameter, type Settings } from '../lib/admin-settings';
 import './admin-settings.css';
 
 const path = '/api/admin/settings';
-type Group = keyof typeof sections;
 type Create = Pick<Parameter, 'name' | 'kind' | 'description' | 'value'>;
 type Extra = { create?: Create; remove?: string };
 
@@ -83,13 +82,32 @@ function Editor({ row, value, rate, fixed, set }: {
   </div>;
 }
 
+function ServerRow({ row }: { row: ServerParameter }) {
+  const { locale } = usePreferences();
+  const ru = locale === 'ru';
+  const source = row.source === 'env' ? '.env' : row.source === 'worker' ? '.env.ce'
+    : row.source === 'default' ? (ru ? 'По умолчанию' : 'Default') : row.source;
+  const status = row.configured === null ? (ru ? 'Нет свежих данных' : 'No recent report')
+    : row.configured ? (ru ? 'Задано · скрыто' : 'Configured · hidden') : (ru ? 'Не задано' : 'Unset');
+  return <div className="settings-server-row">
+    <div className="setting-label">
+      <b>{describeSetting(row, locale).title}</b>
+      <div><code>{row.name}</code>{source && <span>{source}</span>}</div>
+    </div>
+    <span data-masked={row.value === null}>
+      {row.value === null && row.configured && <LockKeyhole size={13}/>}{row.value ?? status}
+    </span>
+  </div>;
+}
+
 export default function AdminSettings() {
   const { locale, t } = usePreferences();
   const ru = locale === 'ru';
   const [data, setData] = useState<Settings>();
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [manualRate, setManualRate] = useState(false);
-  const [section, setSection] = useState<Group>('pricing');
+  const [section, setSection] = useState<Section>('all');
+  const panel = useRef<HTMLElement>(null);
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -120,7 +138,12 @@ export default function AdminSettings() {
     window.addEventListener('beforeunload', prompt);
     return () => window.removeEventListener('beforeunload', prompt);
   }, [dirty]);
-  const switchSection = (next: Group) => { setSection(next); setSearch(''); };
+  function filter(next: Section, text = '') {
+    if (panel.current && panel.current.getBoundingClientRect().top < 70) panel.current.scrollIntoView({ block: 'start', behavior: 'instant' });
+    setSaved(false);
+    setSection(next);
+    setSearch(text);
+  }
   const update = (key: string, value: string, manual = true) => {
     if (key === 'USD_RUB_RATE') setManualRate(manual);
     setDraft(old => ({ ...old, [key]: value })); setSaved(false);
@@ -138,8 +161,9 @@ export default function AdminSettings() {
       const result = await api<Settings>(path, { method: 'PATCH', body: JSON.stringify({
         revision: data.revision, changes: changed.map(({ name }) => ({ name, value: draft[name] })), ...extra,
       }) });
-      setData(result); setDraft({}); setManualRate(false); setSaved(true); setCreating(false);
-      if (extra.create) switchSection('custom');
+      setData(result); setDraft({}); setManualRate(false); setCreating(false);
+      if (extra.create) filter('custom');
+      setSaved(true);
     } catch (e) {
       const cause = e instanceof ApiError ? e : null;
       const conflict = cause?.code === 'STALE_SETTINGS';
@@ -147,13 +171,8 @@ export default function AdminSettings() {
       setError(settingError(cause?.code ?? '', locale, cause?.details));
     } finally { setBusy(false); }
   }
-  const query = search.trim().toLowerCase();
-  const visible = items.filter(row => {
-    if (!query) return row.group === section;
-    const { title, hint } = describeSetting(row, locale);
-    return [title, hint, row.name, row.envName].join(' ').toLowerCase().includes(query);
-  });
-  const protectedRows = data?.environment.filter(row => query ? row.name.toLowerCase().includes(query) : section === 'environment') ?? [];
+  const query = search.trim();
+  const list = useMemo(() => data && settingsList(data, section, search, locale), [data, section, search, locale]);
   const slots = items.find(row => row.name === 'UPSTREAM_KEY_SLOT_LIMIT')?.value;
   const sales = items.find(row => row.name === 'SALES_ENABLED')?.value === 'true';
   const multiplier = items.find(row => row.name === 'PRICE_MARKUP')?.value;
@@ -168,19 +187,19 @@ export default function AdminSettings() {
       </div>
     </div>
     {!data && !error && <div className="loading">{t('loading')}</div>}
-    {data && <>
+    {data && list && <>
       <div className="settings-summary">
-        <button type="button" onClick={() => switchSection('pricing')}><CircleDollarSign/><span>{ru ? 'Курс USD / RUB' : 'USD / RUB'}</span>
+        <button type="button" onClick={() => filter('pricing')}><CircleDollarSign/><span>{ru ? 'Курс USD / RUB' : 'USD / RUB'}</span>
           <strong>{rate ? money(rate.usdToRub, locale, 'RUB', 8) : rates.loading ? '…' : '—'}</strong>
           <small>{rate?.source === 'configured' ? (ru ? 'Установлен вручную' : 'Manual rate') : rate
             ? (ru ? 'ЦБ РФ · ' : 'CBR · ')+new Date(rate.checkedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
             : rates.loading ? t('loading') : (ru ? 'Курс недоступен' : 'Rate unavailable')}</small>
         </button>
-        <button type="button" onClick={() => switchSection('routing')}><KeyRound/><span>{ru ? 'Свободные места' : 'Available slots'}</span>
+        <button type="button" onClick={() => filter('routing')}><KeyRound/><span>{ru ? 'Свободные места' : 'Available slots'}</span>
           <strong>{capacity?.unlimited ? '∞' : capacity?.sellable ?? '—'}</strong>
           <small>{slots === '0' ? (ru ? 'Без ограничения мест' : 'Unlimited slots') : slots ? (ru ? 'Лимит на ключ · ' : 'Slots per key · ')+slots : (ru ? 'По лимитам пулов' : 'Per pool limits')}</small>
         </button>
-        <button type="button" onClick={() => switchSection('pricing')}><Store/><span>{ru ? 'Продажи' : 'Sales'}</span>
+        <button type="button" onClick={() => filter('pricing')}><Store/><span>{ru ? 'Продажи' : 'Sales'}</span>
           <strong>{sales ? (ru ? 'Включены' : 'Enabled') : (ru ? 'Отключены' : 'Disabled')}</strong>
           <small>{ru ? 'Коэффициент цен' : 'Price multiplier'} · ×{multiplier}</small>
         </button>
@@ -188,25 +207,29 @@ export default function AdminSettings() {
       <div className="settings-note"><Info size={16}/><span>{ru
         ? 'При запуске API значения из .env заменяют одноимённые настройки. Остальные параметры сохраняются в базе.'
         : 'On API startup, explicit .env values override the corresponding settings. Other values stay in the database.'}</span></div>
-      <section className="panel settings-panel">
-        <div className="settings-filter">
-          <label><Search size={17}/><input aria-label={ru ? 'Поиск параметров' : 'Search parameters'} type="search" value={search}
-            onChange={e => setSearch(e.target.value)} placeholder={ru ? 'Поиск по названию или переменной' : 'Find a name or variable'}/></label>
-          <select aria-label={ru ? 'Категория' : 'Category'} value={query ? 'search' : section} onChange={e => switchSection(e.target.value as Group)}>
-            {query && <option value="search" disabled>{ru ? 'Все категории' : 'All categories'}</option>}
-            {Object.entries(sections).map(([id, title]) => <option value={id} key={id}>{title[ru ? 0 : 1]}</option>)}
-          </select>
+      <section className="panel settings-panel" ref={panel}>
+        <div className="settings-toolbar">
+          <div className="settings-filter">
+            <label><Search size={17}/><input aria-label={ru ? 'Поиск параметров' : 'Search parameters'} type="search" value={search}
+              onChange={e => filter(section, e.target.value)} placeholder={ru ? 'Поиск по названию или переменной' : 'Find a name or variable'}/></label>
+            <select aria-label={ru ? 'Категория' : 'Category'} value={query ? 'search' : section} onChange={e => filter(e.target.value as Section)}>
+              {query && <option value="search" disabled>{ru ? 'Все категории' : 'All categories'}</option>}
+              {Object.entries(sections).map(([id, title]) => <option value={id} key={id}>{title[ru ? 0 : 1]}</option>)}
+            </select>
+            <span className="settings-count" role="status">{ru ? 'Показано' : 'Showing'} {list.count} {ru ? 'из' : 'of'} {items.length + data.environment.length}</span>
+          </div>
+          <div className="settings-categories">{Object.entries(sections).map(([id, title]) =>
+            <button type="button" key={id} aria-pressed={!query && section === id} onClick={() => filter(id as Section)}>
+              {title[ru ? 0 : 1]}{changed.some(row => row.group === id) && <i/>}
+            </button>)}</div>
         </div>
-        <div className="settings-categories">{Object.entries(sections).map(([id, title]) =>
-          <button type="button" key={id} aria-pressed={!query && section === id} onClick={() => switchSection(id as Group)}>
-            {title[ru ? 0 : 1]}{changed.some(row => row.group === id) && <i/>}
-          </button>)}</div>
-        {!visible.length && !protectedRows.length && <div className="settings-empty">
+        {!list.count && <div className="settings-empty">
           {query ? (ru ? 'Параметров по этому запросу нет.' : 'No matching settings.') :
             <><p>{ru ? 'Добавьте собственный текстовый, числовой или логический параметр.' : 'Add a custom text, numeric or boolean setting.'}</p>{newButton}</>}
         </div>}
-        <fieldset disabled={busy}>
-          {visible.map(row => {
+        {list.editable.map(group => <fieldset disabled={busy} key={group.id} aria-label={group.title}>
+          <h2 className="settings-heading">{group.title} <span>{group.rows.length}</span></h2>
+          {group.rows.map(row => {
             const { title, hint } = describeSetting(row, locale);
             const value = draft[row.name] ?? row.value;
             const modified = value !== row.value || (row.name === 'USD_RUB_RATE' && emptyRate);
@@ -228,10 +251,15 @@ export default function AdminSettings() {
               </div>
             </div>;
           })}
-        </fieldset>
-        {!!protectedRows.length && <div className="settings-environment">
+        </fieldset>)}
+        {!!list.server.length && <div className="settings-environment">
           <p><LockKeyhole size={15}/>{ru ? 'Эти параметры меняются только на сервере. Секретные значения скрыты.' : 'These parameters can only be changed on the server. Secrets are hidden.'}</p>
-          {protectedRows.map(row => <div key={row.name}><code>{row.name}</code><span>{row.value ?? (row.configured ? (ru ? 'Задано' : 'Configured') : (ru ? 'Не задано' : 'Unset'))}</span></div>)}
+          {list.server.map(group => <section key={group.id}>
+            <h2 className="settings-heading">{group.title} <span>{group.rows.length}</span>
+              <small><LockKeyhole size={13}/>{ru ? 'Только чтение' : 'Read only'}</small>
+            </h2>
+            {group.rows.map(row => <ServerRow key={row.name} row={row}/>)}
+          </section>)}
         </div>}
       </section>
       {creating && <NewParameter busy={busy} error={error} close={() => { setCreating(false); setError(''); }} save={create => void save({ create })}/>}

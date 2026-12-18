@@ -13,7 +13,7 @@ export const groups = {
     'CE_AUTO_PROVISION_KEYS', 'CE_PROVISION_GROUPS', 'CE_PROVISION_FREE_SLOTS'],
   notifications: ['PROVIDER_BALANCE_LOW_USD', 'PROVIDER_BALANCE_CHECK_INTERVAL_MS', 'PROVIDER_BALANCE_ALERT_REPEAT_HOURS',
     'ADMIN_ALERT_EMAIL', 'KEY_BALANCE_NOTICE_PERCENT', 'KEY_EXPIRY_NOTICE_DAYS'],
-  proxy: ['PROXY_MAX_ACTIVE_REQUESTS', 'PROXY_MAX_QUEUED_REQUESTS', 'PROXY_CONCURRENCY_WAIT_MS',
+  proxy: ['PROXY_MAX_ACTIVE_REQUESTS', 'PROXY_MAX_QUEUED_REQUESTS', 'PROXY_CONCURRENCY_WAIT_MS', 'PROXY_KEY_QUEUE_LIMIT',
     'PROXY_REQUESTS_PER_SECOND', 'PROXY_MAX_BODY_BYTES', 'PROXY_ACTIVE_BODY_BYTES', 'PROXY_QUEUED_BODY_BYTES',
     'PROXY_BODY_BYTES_PER_SECOND', 'PROXY_BODY_TIMEOUT_MS', 'PROXY_DATABASE_TIMEOUT_MS',
     'PROXY_ASSUMED_MAX_OUTPUT_TOKENS', 'PROXY_UNCONFIRMED_COOLDOWN_MS', 'FORCE_STREAM_USAGE', 'PROXY_ALLOWED_PATHS'],
@@ -24,24 +24,6 @@ export const settingNames = Object.values(groups).flat();
 type Name = typeof settingNames[number];
 export const groupFor = new Map<string, string>(Object.entries(groups).flatMap(([group, names]) =>
   names.map(name => [name, group] as const)));
-// The API container also receives the Compose environment. Only these names
-// may be reported, even as a presence/absence flag.
-const serviceEnvironment = ['APP_BIND_ADDRESS', 'APP_PORT', 'POSTGRES_DB', 'POSTGRES_USER', 'POSTGRES_PASSWORD',
-  'POSTGRES_HOST_PORT', 'GRAFANA_ADMIN_USER', 'GRAFANA_ADMIN_PASSWORD', 'PROMETHEUS_PORT',
-  'PROMETHEUS_RETENTION', 'PROMETHEUS_RETENTION_SIZE'];
-const envOnlyNames = [...Object.keys(envSchema.shape), ...serviceEnvironment].filter(name => !groupFor.has(name));
-const visibleStartup = new Set(['NODE_ENV', 'PUBLIC_APP_URL', 'API_HOST', 'API_PORT', 'LOG_LEVEL', 'SMTP_PORT', 'SMTP_SECURE',
-  'DEFAULT_UPSTREAM_NAME', 'DEFAULT_UPSTREAM_SLUG', 'PAYMENT_METHODS', 'PAYMENT_CURRENCIES', 'PRODAMUS_TEST_MODE',
-  'ALLOW_MOCK_PAYMENTS', 'AFFINITY_TTL_HOURS', 'APP_PORT', 'APP_BIND_ADDRESS', 'POSTGRES_HOST_PORT', 'PROMETHEUS_PORT',
-  'PROMETHEUS_RETENTION', 'PROMETHEUS_RETENTION_SIZE']);
-
-export function environmentOnly() {
-  return envOnlyNames.map(name => {
-    const value = serviceEnvironment.includes(name) ? process.env[name] : startupConfig[name as keyof typeof envSchema.shape];
-    const configured = value != null && value !== '';
-    return { name, value: visibleStartup.has(name) && configured ? String(value) : null, configured };
-  });
-}
 
 export const settingName = z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/);
 const value = z.string().max(2048).refine(v => !v.includes('\0'));
@@ -75,7 +57,7 @@ export function builtin(name: Name): Setting {
 }
 
 export function checkCustomName(name: string) {
-  if (!settingName.safeParse(name).success || Object.hasOwn(envSchema.shape, name) || serviceEnvironment.includes(name) || name.startsWith('KSAPI_PARAM_')
+  if (!settingName.safeParse(name).success || Object.hasOwn(envSchema.shape, name) || name.startsWith('KSAPI_PARAM_')
     || /(?:SECRET|PASSWORD|PASSWD|TOKEN|CREDENTIAL|PRIVATE_KEY|API_KEY|DATABASE_URL|^POSTGRES_|^GRAFANA_|^SMTP_|^PRODAMUS_|^CE_PROVISION_)/.test(name)) {
     throw new AppError(400, 'RESERVED_SETTING', 'Choose a unique, non-secret parameter name', { name });
   }

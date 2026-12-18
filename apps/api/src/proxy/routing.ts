@@ -56,12 +56,32 @@ interface Candidate {
 
 type Bid = Candidate & Quote;
 
+function fallbackFor(key: KeyContext, endpoint: string, body: PreparedInference) {
+  if (body.countOnly || body.images || body.videoSeconds || endpoint === '/v1/responses/compact'
+    || !key.modelFallbacks?.length) return;
+  const model = key.modelFallbacks.find(rule => rule.from === body.model)?.to;
+  if (!model || !/^[a-zA-Z0-9._:/-]{1,200}$/.test(model) || model === body.model) return;
+  if (endpoint.startsWith('/v1beta/') && !/^[a-zA-Z0-9_.-]+$/.test(model)) return;
+  return model;
+}
+
+// Apply the same unit-price ceiling on opt-in and again under the current
+// catalog at admission. Both callers use r for the target and orig for the source.
+export function fallbackTariffCheck(tx: Tx) {
+  return tx`r.long_context_threshold IS NOT DISTINCT FROM orig.long_context_threshold
+    AND r.long_context_multiplier <= orig.long_context_multiplier AND r.peak_multiplier <= orig.peak_multiplier
+    AND r.input_per_million <= orig.input_per_million AND r.output_per_million <= orig.output_per_million
+    AND r.cached_input_per_million <= orig.cached_input_per_million AND r.per_request <= orig.per_request
+    AND r.per_second <= orig.per_second AND r.media_options = orig.media_options`;
+}
+
 async function quoteRoutes(tx: Tx, key: KeyContext, endpoint: string, body: PreparedInference, scope: RouteScope, previousId?: string) {
   // A new statement after locking the customer key sees all committed holds,
   // including ones left by interrupted streams. Exclude only the lease being moved.
   // Several product catalogs can expose the same channel and tariff.
-  const rows = await tx<(ModelRate & { inFlight: number; held: string; tariff: string })[]>`
-    SELECT DISTINCT r.pool_id, r.protocol, r.input_per_million::text, r.output_per_million::text, r.cached_input_per_million::text,
+  const fallback = fallbackFor(key, endpoint, body);
+  const rows = await tx<(ModelRate & { model: string; inFlight: number; held: string; tariff: string })[]>`
+    SELECT DISTINCT r.model, r.pool_id, r.protocol, r.input_per_million::text, r.output_per_million::text, r.cached_input_per_million::text,
       r.per_request::text, r.per_second::text, r.media_options, r.long_context_threshold,
       r.long_context_multiplier::text, r.peak_multiplier::text, (to_jsonb(r) - 'root_pool_id')::text AS tariff, holds.*
     FROM routable_pool_models r CROSS JOIN (
@@ -69,19 +89,24 @@ async function quoteRoutes(tx: Tx, key: KeyContext, endpoint: string, body: Prep
       FROM request_leases WHERE api_key_id = ${key.id} AND expires_at > now() AND id IS DISTINCT FROM ${previousId ?? null}::uuid
     ) holds
     WHERE r.root_pool_id = ANY(ARRAY(SELECT model_pool_scope(${key.poolId}, ${key.paymentProvider === 'admin_grant'})))
-      AND r.model = ${body.model}
+      AND (r.model = ${body.model} ${fallback ? tx`OR (r.model = ${fallback} AND EXISTS (
+        SELECT 1 FROM public_pool_models orig WHERE orig.root_pool_id = r.root_pool_id
+          AND orig.model = ${body.model} AND orig.protocol = r.protocol
+          AND ${fallbackTariffCheck(tx)}
+      ))` : tx``})
       AND r.protocol = ANY(${tx.array(inferenceProtocols[endpoint] ?? [])}::text[])
       AND (${config.VIDEO_GENERATION_ENABLED} OR r.protocol <> 'VIDEOS')
   `;
-  if (!rows[0]) throw new AppError(404, 'MODEL_NOT_PRICED', 'This model is not enabled for this API endpoint');
+  if (!rows[0] || !rows.some(row => row.model === body.model)) throw new AppError(404, 'MODEL_NOT_PRICED', 'This model is not enabled for this API endpoint');
   if (rows[0].inFlight >= key.concurrencyLimit) throw new AppError(429, 'KEY_CONCURRENCY_LIMIT', 'API key concurrency limit reached');
   scope.tariffs ??= new Set(rows.map(row => row.tariff));
   const balance = new Decimal(key.creditsTotal).sub(key.creditsUsed).sub(rows[0].held);
   const multiplier = retailMultiplier(key.amount, key.wholesaleCredits);
   const inputTokens = body.images || body.videoSeconds ? 0 : Math.ceil(body.buffer.length / 3);
   const quotes = new Map<string, Quote>();
+  const backups = new Map<string, Quote>();
   let error: AppError | undefined;
-  for (const { tariff, inFlight: _inFlight, held: _held, ...row } of rows) {
+  for (const { model, tariff, inFlight: _inFlight, held: _held, ...row } of rows) {
     if (!scope.tariffs.has(tariff)) continue;
     if (body.images && new Decimal(row.perRequest).lte(0)) continue;
     if (body.videoSeconds && new Decimal(row.perSecond).lte(0)) continue;
@@ -92,19 +117,24 @@ async function quoteRoutes(tx: Tx, key: KeyContext, endpoint: string, body: Prep
       continue;
     }
     const rate = { ...row, peakMultiplier: activePeakMultiplier(row.peakMultiplier, scope.at) };
+    const bytes = model !== body.model && !endpoint.startsWith('/v1beta/')
+      ? body.buffer.length + Buffer.byteLength(JSON.stringify(model)) - Buffer.byteLength(JSON.stringify(body.model))
+      : body.buffer.length;
+    if (model !== body.model && bytes > config.PROXY_MAX_BODY_BYTES) continue;
+    const tokens = model === body.model ? inputTokens : Math.ceil(bytes / 3);
     const estimate = body.countOnly ? new Decimal(0) : calculateUsageCost({
-      ...rate, inputTokens, outputTokens: body.outputBudget, cachedInputTokens: 0,
-      imageCount: body.images, videoSeconds: body.videoSeconds ?? 0, cacheWrite1hTokens: body.cacheWrite ? inputTokens : 0,
+      ...rate, inputTokens: tokens, outputTokens: body.outputBudget, cachedInputTokens: 0,
+      imageCount: body.images, videoSeconds: body.videoSeconds ?? 0, cacheWrite1hTokens: body.cacheWrite ? tokens : 0,
     });
     const customerEstimate = retailUsageCost(estimate, multiplier);
     if (customerEstimate.gt(balance)) {
       error = new AppError(402, 'INSUFFICIENT_CREDITS', 'Not enough balance for this request. Reduce the output limit or add balance');
       continue;
     }
-    quotes.set(row.poolId, { rate, estimate, customerEstimate, tariff });
+    (model === body.model ? quotes : backups).set(row.poolId, { rate, estimate, customerEstimate, tariff });
   }
   if (!quotes.size) throw error ?? unavailable();
-  return quotes;
+  return { quotes, backups, fallback };
 }
 
 // One batch across the order's permitted pools. Never fetch the ciphertext
@@ -146,6 +176,7 @@ async function candidates(tx: Tx, key: KeyContext, endpoint: string, model: stri
           account.balance_usd - account.debited_since_check - COALESCE(holds.reserved, 0)) END)::text AS remaining,
       speed.first_byte_ms, speed.bytes_per_second
     FROM eligible uc
+    JOIN upstream_pools pool ON pool.id = uc.pool_id
     LEFT JOIN seats ON seats.upstream_credential_id = uc.id
     LEFT JOIN api_key_channel_assignments a ON a.api_key_id = ${key.id} AND a.pool_id = uc.pool_id AND a.upstream_credential_id = uc.id
     CROSS JOIN LATERAL (
@@ -163,8 +194,10 @@ async function candidates(tx: Tx, key: KeyContext, endpoint: string, model: stri
     ) remote ON true
     LEFT JOIN provider_balances account ON account.provider = CASE
       WHEN uc.base_url = 'https://codex-everywhere.com' THEN CASE WHEN ${config.ceBalanceMonitorEnabled} AND remote.present THEN sync.provider END
+      WHEN pool.balance_provider IS NOT NULL THEN pool.balance_provider
       WHEN uc.provider_slug <> 'codex-everywhere' THEN uc.provider_slug END
-      AND account.last_error IS NULL AND account.checked_at > now() - ${config.PROVIDER_BALANCE_CHECK_INTERVAL_MS * 2} * interval '1 millisecond'
+      AND (pool.balance_provider IS NOT NULL OR (account.last_error IS NULL
+        AND account.checked_at > now() - ${config.PROVIDER_BALANCE_CHECK_INTERVAL_MS * 2} * interval '1 millisecond'))
     LEFT JOIN account_holds holds ON holds.provider_account = account.provider
   `;
 }
@@ -190,9 +223,8 @@ function eligible(rows: Candidate[], quotes: Map<string, Quote>, scope: RouteSco
     if (unfunded || scope.tried.size) throw unavailable();
     throw new AppError(404, 'MODEL_NOT_AVAILABLE', 'This model is not currently available for your key');
   }
-  // Do not burn the last allowed attempt on more keys of a failing pool
-  // if another approved provider still has capacity.
-  if (scope.tried.size === scope.maxAttempts - 1 && scope.failedPools.size) {
+  // Spread retries across independent origins first, then pools, then credentials.
+  if (scope.failedPools.size) {
     const otherOrigins = bids.filter(bid => !scope.failedOrigins.has(targets.get(bid.poolId)!));
     if (otherOrigins.length) return otherOrigins;
     const alternatives = bids.filter(bid => !scope.failedPools.has(bid.poolId));
@@ -220,7 +252,7 @@ function rank(bids: Bid[], body: PreparedInference, scope: RouteScope) {
       const byPrice = a.estimate.cmp(b.estimate);
       if (byPrice) return byPrice;
     }
-    return score(a) - score(b) || load(a) - load(b) || a.inFlight - b.inFlight ||
+    return (scope.tried.size ? load(a) - load(b) : 0) || score(a) - score(b) || load(a) - load(b) || a.inFlight - b.inFlight ||
       a.estimate.cmp(b.estimate) || Number(a.firstByteMs !== null) - Number(b.firstByteMs !== null) ||
       b.routingPriority - a.routingPriority || b.priority - a.priority ||
       (a.lastUsedAt?.getTime() ?? 0) - (b.lastUsedAt?.getTime() ?? 0) || a.id.localeCompare(b.id);
@@ -272,11 +304,26 @@ async function claimSeat(tx: Tx, key: KeyContext, bid: Bid, model: string) {
 
 export async function selectRoute(tx: Tx, key: KeyContext, endpoint: string, body: PreparedInference,
   scope: RouteScope, previousId?: string) {
-  const quotes = await quoteRoutes(tx, key, endpoint, body, scope, previousId);
+  const { quotes, backups, fallback } = await quoteRoutes(tx, key, endpoint, body, scope, previousId);
+  try {
+    return await selectModel(tx, key, endpoint, body, body.model, quotes, scope, previousId);
+  } catch (error) {
+    if (!fallback || !backups.size || !(error instanceof AppError) ||
+      !['UPSTREAM_BUSY', 'UPSTREAM_UNAVAILABLE', 'MODEL_NOT_AVAILABLE'].includes(error.code)) throw error;
+    try { return await selectModel(tx, key, endpoint, body, fallback, backups, scope, previousId); }
+    catch (other) {
+      if (other instanceof AppError && ['UPSTREAM_BUSY', 'UPSTREAM_UNAVAILABLE', 'MODEL_NOT_AVAILABLE'].includes(other.code)) throw error;
+      throw other;
+    }
+  }
+}
+
+async function selectModel(tx: Tx, key: KeyContext, endpoint: string, body: PreparedInference, model: string,
+  quotes: Map<string, Quote>, scope: RouteScope, previousId?: string) {
   // Retry a bounded number of admission races, always from a fresh snapshot.
   // Never perform one database query per credential.
   for (let race = 0; ; race++) {
-    const rows = await candidates(tx, key, endpoint, body.model, quotes, previousId);
+    const rows = await candidates(tx, key, endpoint, model, quotes, previousId);
     // On a miss only, distinguish an unavailable provider (503) from a
     // model outside the verified catalog (404), without loading that catalog.
     if (!rows.length && !scope.tried.size && !(await tx`SELECT 1 FROM verified_upstream_credentials
@@ -292,12 +339,12 @@ export async function selectRoute(tx: Tx, key: KeyContext, endpoint: string, bod
         }
         // A new READ COMMITTED statement sees any reservation committed
         // between ranking and locking. Only the winner needs a second check.
-        const current = await candidates(inner, key, endpoint, body.model, quotes, previousId, bid);
+        const current = await candidates(inner, key, endpoint, model, quotes, previousId, bid);
         if (!current.length) throw unavailable();
         eligible(current, quotes, scope);
         if (current[0]!.providerAccount !== bid.providerAccount || current[0]!.baseUrl !== credential.baseUrl) throw unavailable();
-        await claimSeat(inner, key, bid, body.model);
-        return { credential, rate: bid.rate, estimate: bid.estimate, customerEstimate: bid.customerEstimate,
+        await claimSeat(inner, key, bid, model);
+        return { credential, model, rate: bid.rate, estimate: bid.estimate, customerEstimate: bid.customerEstimate,
           providerAccount: bid.providerAccount };
       });
     } catch (error) {
