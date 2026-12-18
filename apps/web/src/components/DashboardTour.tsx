@@ -2,8 +2,8 @@ import { lazy, useEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  ArrowRight, BarChart3, Check, Compass, KeyRound, Monitor, MousePointerClick,
-  SlidersHorizontal, Sparkles, TerminalSquare, Trophy,
+  ArrowRight, BarChart3, Check, Compass, KeyRound, Layers, MessagesSquare, Monitor, MousePointerClick,
+  Send, SlidersHorizontal, Sparkles, SquarePen, TerminalSquare, Trophy,
 } from 'lucide-react';
 import { nextStep, tourSteps, type Tour, type TourStep } from '../lib/dashboard-tour';
 import { usePreferences } from '../lib/preferences';
@@ -17,8 +17,8 @@ function lesson(step: TourStep, ru: boolean) {
   switch (step) {
     case 'welcome': return {
       icon: Compass, title: t('Знакомство с KsApi', 'Welcome to KsApi'),
-      body: t('Выберем баланс и потренируемся подключать ключ. В туре нет платежей и платных запросов.',
-        'Try choosing a balance and setting up a key. The tour makes no payments or paid requests.'),
+      body: t('Выберем баланс, подключим учебный ключ и попробуем AI Chat. В туре нет платежей и платных запросов.',
+        'Choose a balance, set up a practice key and try AI Chat. The tour makes no payments or paid requests.'),
       hint: t('Нажмите «Купить ключ»', 'Click “Buy a key”'),
     };
     case 'balance': return {
@@ -56,10 +56,46 @@ function lesson(step: TourStep, ru: boolean) {
         'Your guide has updated. After your first request, check its model and cost here, or top up without changing your setup.'),
       hint: t('Откройте «Расход»', 'Open “Usage”'),
     };
+    case 'chat': return {
+      icon: MessagesSquare, title: t('Попробуйте AI Chat', 'Try AI Chat'),
+      body: t('С ключом можно общаться с моделями прямо на сайте. Пройдём путь от подключения до первого ответа.',
+        'Chat with models right here on the site. Let’s go from adding a key to your first reply.'),
+      hint: t('Откройте AI Chat', 'Open AI Chat'),
+    };
+    case 'chatKey': return {
+      icon: KeyRound, title: t('Ключ для чата', 'Add a chat key'),
+      body: t('Здесь вы вставите ключ из раздела «API-ключи». Сейчас достаточно нажать на кнопку, и мы подключим учебный ключ.',
+        'This is where you paste your key from API keys. For now, one click connects a practice key.'),
+      hint: t('Нажмите «Вставить ключ»', 'Click “Paste key”'),
+    };
+    case 'chatNew': return {
+      icon: SquarePen, title: t('Учебный ключ подключён', 'Practice key connected'),
+      body: t('Создайте первый диалог. Учебная переписка не сохранится в истории чата.',
+        'Start a conversation. This practice exchange won’t appear in your chat history.'),
+      hint: t('Нажмите «Новый диалог»', 'Click “New conversation”'),
+    };
+    case 'chatFamily': return {
+      icon: Layers, title: t('С кем пообщаемся?', 'Who would you like to chat with?'),
+      body: t('Каждый диалог связан с семейством моделей. Здесь показаны примеры. Доступный список зависит от вашего ключа.',
+        'Each conversation uses one model family. These are examples. Your key determines which families are available.'),
+      hint: t('Выберите любое семейство', 'Pick any family'),
+    };
+    case 'chatModel': return {
+      icon: SlidersHorizontal, title: t('Выберите модель', 'Choose a model'),
+      body: t('Внизу чата можно менять модель в рамках выбранного семейства, сохраняя диалог.',
+        'Use the menu at the bottom of the chat to switch models within a family and keep the conversation.'),
+      hint: t('Откройте список и выберите модель', 'Open the list and pick a model'),
+    };
+    case 'chatSend': return {
+      icon: Send, title: t('Отправьте первый вопрос', 'Send your first question'),
+      body: t('Мы подготовили вопрос для тренировки. Ответ тоже готов заранее. Запрос к модели не уйдёт, баланс не изменится.',
+        'Try the sample question. The reply is prewritten, so nothing is sent to a model or charged to your key.'),
+      hint: t('Нажмите стрелку отправки', 'Click the send arrow'),
+    };
     case 'done': return {
       icon: Trophy, title: t('Тур пройден!', 'Tour complete!'),
-      body: t('Тренировка прошла без оплаты. Когда купите свой ключ, нажмите «Подключить» или вставьте его в AI Chat прямо на сайте.',
-        'Nothing was charged during this practice run. Once you buy a key, click “Connect” or paste it into AI Chat on this site.'),
+      body: t('Тренировка бесплатна. Для работы в AI Chat вставьте свой ключ. Запросы оплачиваются с его баланса.',
+        'Practice is free. For a live conversation, add your key to AI Chat. Requests use that key’s balance.'),
     };
   }
 }
@@ -101,11 +137,13 @@ export function DashboardTour({ tour }: { tour: Tour }) {
 
   useEffect(() => {
     function escape(event: KeyboardEvent) {
-      if (event.key === 'Escape') navigate(tour.returnTo, { replace: true });
+      if (event.key === 'Escape' && !event.defaultPrevented && !target?.matches('[aria-expanded="true"]')) {
+        navigate(tour.returnTo, { replace: true });
+      }
     }
     document.addEventListener('keydown', escape);
     return () => document.removeEventListener('keydown', escape);
-  }, [navigate, tour.returnTo]);
+  }, [navigate, target, tour.returnTo]);
 
   return createPortal(<div className="tour-layer">
     <div className="tour-ring" ref={ring} hidden={!target} aria-hidden="true"/>

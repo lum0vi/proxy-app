@@ -44,6 +44,7 @@ const AdminUserKeys = lazy(() => import('./components/ProviderKeys').then(module
 const ProviderKeys = lazy(() => import('./components/ProviderKeys').then(module => ({ default: module.ProviderKeys })));
 const PurchaseGuide = lazy(() => import('./components/PurchaseGuides').then(module => ({ default: module.PurchaseGuide })));
 const ModelChat = lazy(() => import('./components/ModelChat'));
+const PracticeChat = lazy(() => import('./components/PracticeChat'));
 const ClientSetup = lazy(() => import('./components/ClientSetup').then(module => ({ default: module.ClientSetup })));
 const LegalDocument = lazy(() => import('./components/LegalDocument'));
 
@@ -506,6 +507,15 @@ const adminNav = [
   { to: '/admin/settings', key: 'parameters', icon: SlidersHorizontal },
 ];
 
+function ChatRoute() {
+  const { pathname, state } = useLocation();
+  const { user } = useAuth();
+  const tour = user && currentTour(state, user.id, pathname);
+  return <Suspense fallback={<FullPageLoading/>}>
+    {tour ? <><PracticeChat tour={tour}/><DashboardTour key={tour.step} tour={tour}/></> : <ModelChat/>}
+  </Suspense>;
+}
+
 function AppShell({ admin = false }: { admin?: boolean }) {
   const { pathname, state } = useLocation();
   const { user, logout } = useAuth();
@@ -514,13 +524,17 @@ function AppShell({ admin = false }: { admin?: boolean }) {
   const [mobile, setMobile] = useState(false);
   const nav = admin ? adminNav : dashboardNav;
   const tour = !admin && user ? currentTour(state, user.id, pathname) : null;
-  const sidebarOpen = mobile || tour?.step === 'keys' || tour?.step === 'usageHistory';
+  const sidebarOpen = mobile || tour?.step === 'keys' || tour?.step === 'usageHistory' || tour?.step === 'chat';
   return <div className="app-shell" data-touring={!!tour || undefined}>
     <aside id="app-sidebar" className={sidebarOpen ? 'sidebar open' : 'sidebar'}>
       <div className="sidebar-head"><Brand/><button className="mobile-close" aria-label={locale === 'ru' ? 'Закрыть меню' : 'Close menu'} onClick={() => setMobile(false)}><X/></button></div>
       <div className="account-chip"><span>{user?.name?.[0]?.toUpperCase() ?? user?.email[0]?.toUpperCase()}</span><div><b>{user?.name ?? user?.email}</b><small>{admin ? t('admin') : user?.email}</small></div></div>
       <nav>{nav.map(({ to, key, icon: Icon, end }) => <NavLink key={to} to={to} end={end} data-tour-target={key} {...tourLink(tour, key)} onClick={() => setMobile(false)}><Icon size={18}/>{t(key)}</NavLink>)}</nav>
-      {!admin && <nav className="sidebar-chat" aria-label={t('modelChat')}><NavLink className="sidebar-chat-link" to="/dashboard/chat" onClick={() => setMobile(false)}><ChatIcon size={19}/>{t('modelChat')}</NavLink></nav>}
+      {!admin && <nav className="sidebar-chat" aria-label={t('modelChat')}>
+        <NavLink className="sidebar-chat-link" to="/dashboard/chat" data-tour-target="chat" {...tourLink(tour, 'chat')} onClick={() => setMobile(false)}>
+          <ChatIcon size={19}/>{t('modelChat')}
+        </NavLink>
+      </nav>}
       <div className="sidebar-foot">
         <a href={supportTelegram.href} target="_blank" rel="noopener noreferrer"><MessageCircle size={17}/>{locale === 'ru' ? 'Помощь' : 'Help'} · {supportTelegram.handle}</a>
         {user?.role === 'ADMIN' && <Link className="admin-switch" to={admin ? '/dashboard' : '/admin'}>{admin ? <LayoutDashboard size={17}/> : <ShieldCheck size={17}/>} {admin ? t('dashboard') : t('admin')}</Link>}
@@ -1572,7 +1586,7 @@ export function App() {
     <Route path="/" element={<LandingPage/>}/><Route path="/setup" element={<SetupPage/>}/><Route path="/docs" element={<DocsPage/>}/><Route path="/login" element={<AuthPage key="login" mode="login"/>}/><Route path="/register" element={<AuthPage key="register" mode="register"/>}/>
     <Route path="/password-reset" element={<PasswordResetPage/>}/>
     <Route element={<ProtectedRoute/>}>
-      <Route path="/dashboard/chat" element={<Suspense fallback={<FullPageLoading/>}><ModelChat/></Suspense>}/>
+      <Route path="/dashboard/chat" element={<ChatRoute/>}/>
       <Route element={<AppShell/>}>
         <Route path="/dashboard" element={<DashboardOverview/>}/>
         <Route path="/dashboard/keys" element={<KeysPage/>}/>

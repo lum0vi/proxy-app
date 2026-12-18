@@ -1,5 +1,4 @@
-import * as Select from '@radix-ui/react-select';
-import { ArrowLeft, ArrowRight, ArrowUp, AudioLines, Boxes, Check, ChevronDown, FileText, KeyRound, Link2, MessageSquare, MoonStar, Orbit, PanelLeftClose, PanelLeftOpen, Paperclip, RefreshCw, Sparkle, Square, SquarePen, Trash2, Waves, X } from 'lucide-react';
+import { ArrowLeft, FileText, Link2, MessageSquare, PanelLeftClose, PanelLeftOpen, Paperclip, RefreshCw, Sparkle, Square, SquarePen, Trash2, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useEffectEvent, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
@@ -13,15 +12,9 @@ import { chatErrorRequestId, chatKeyStorage, loadChatModels, prepareChatRequest,
 import { usePreferences } from '../lib/preferences';
 import type { CustomerKeySummary } from '../lib/store';
 import { useRemote } from '../lib/useRemote';
-import { ChatIcon } from './ChatIcon';
+import { ChatFamilyOptions, ChatKeyButton, ChatSendButton, ChatWelcome, families, ModelPicker } from './ChatControls';
 import { CopyButton } from './CodeBlock';
-import { ChatGptIcon, ClaudeIcon, GeminiIcon } from './ModelIcons';
 import { PreferenceControls } from './PreferenceControls';
-import '@fontsource-variable/google-sans';
-import '@fontsource-variable/google-sans/wght-italic.css';
-import '@fontsource-variable/source-serif-4';
-import '@fontsource-variable/source-serif-4/wght-italic.css';
-import './model-chat.css';
 
 const ChatResponse = lazy(() => import('./ChatResponse'));
 
@@ -29,16 +22,6 @@ function FormattedResponse({ text, codeLabel }: { text: string; codeLabel: strin
   return <Suspense fallback={<div className="model-chat-text">{text}</div>}><ChatResponse text={text} codeLabel={codeLabel}/></Suspense>;
 }
 
-const families = {
-  chatgpt: { name: 'ChatGPT', icon: ChatGptIcon },
-  claude: { name: 'Claude', icon: ClaudeIcon },
-  gemini: { name: 'Gemini', icon: GeminiIcon },
-  grok: { name: 'Grok', icon: Orbit },
-  deepseek: { name: 'DeepSeek', icon: Waves },
-  kimi: { name: 'Kimi', icon: MoonStar },
-  glm: { name: 'GLM', icon: Boxes },
-  minimax: { name: 'MiniMax', icon: AudioLines },
-};
 const familyIds = Object.keys(families) as ChatFamily[];
 
 type Attachment = { id: string; name: string; detached?: boolean; webSource?: boolean };
@@ -138,26 +121,6 @@ function ChatDialog({ title, close, children }: { title: string; close: () => vo
     </div>
     {children}
   </dialog>;
-}
-
-function ModelPicker({ label, family, models, value, disabled, select }: {
-  label: string; family: ChatFamily; models: ChatModel[]; value?: string; disabled: boolean; select: (model: string) => void;
-}) {
-  return <Select.Root value={value ?? ''} disabled={disabled || !value} onValueChange={select}>
-    <Select.Trigger className="model-chat-select" aria-label={label} title={value ?? label}>
-      <Select.Value placeholder={label}/><Select.Icon asChild><ChevronDown size={14}/></Select.Icon>
-    </Select.Trigger>
-    <Select.Portal>
-      <Select.Content className="model-chat-select-menu" aria-label={label} data-family={family} position="popper" side="top" align="end" sideOffset={8} collisionPadding={12}>
-        <div className="model-chat-select-label" aria-hidden="true">{label}</div>
-        <Select.Viewport className="model-chat-select-options">
-          {models.map(model => <Select.Item className="model-chat-select-option" value={model.id} key={model.id}>
-            <Select.ItemText>{model.id}</Select.ItemText><Select.ItemIndicator><Check size={15}/></Select.ItemIndicator>
-          </Select.Item>)}
-        </Select.Viewport>
-      </Select.Content>
-    </Select.Portal>
-  </Select.Root>;
 }
 
 function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
@@ -562,10 +525,8 @@ function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
         <Link className="model-chat-top-up" to={topUpUrl} aria-label={topUpTitle} title={topUpTitle}>
           <Sparkle size={18} fill="currentColor" aria-hidden="true"/><span>{topUpTitle}</span>
         </Link>
-        <button type="button" className="model-chat-key" aria-label={key ? `${settingsTitle}: ${keyLabel}` : pasteKeyTitle}
-          title={key ? `${settingsTitle}: ${keyLabel}` : pasteKeyTitle} data-connected={!!key} onClick={openSettings}>
-          <KeyRound size={17} aria-hidden="true"/><span>{keyLabel}</span>
-        </button>
+        <ChatKeyButton label={keyLabel} title={key ? `${settingsTitle}: ${keyLabel}` : pasteKeyTitle}
+          connected={!!key} onClick={openSettings}/>
         <PreferenceControls/>
       </div>
     </header>
@@ -599,11 +560,7 @@ function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
           lastScroll.current = element.scrollTop;
           setScrolled(element.scrollTop > 2);
         }}>
-          {!hasMessages ? <div className="model-chat-welcome">
-            <span className="model-chat-family-icon" aria-hidden="true">{active ? <FamilyIcon size={28}/> : <ChatIcon size={28}/>}</span>
-            <h2>{ru ? 'Чем могу помочь?' : 'How can I help?'}</h2>
-            {!active && <button type="button" className="button" onClick={() => setCreating(true)}>{newTitle}<ArrowRight size={16}/></button>}
-          </div> : active && <div className="model-chat-messages" ref={messageList}>
+          {!hasMessages ? <ChatWelcome family={active?.family} newTitle={newTitle} create={() => setCreating(true)}/> : active && <div className="model-chat-messages" ref={messageList}>
             {active.messages.map(message => <article key={message.id} className={`model-chat-message ${message.role}`}>
               {message.role === 'assistant' && <div className="model-chat-message-meta"><FamilyIcon size={17}/><span>{message.model ?? families[active.family].name}</span></div>}
               {!!message.attachments?.length && <ul className="model-chat-files" onClickCapture={event => {
@@ -680,7 +637,7 @@ function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
               <ModelPicker label={t('model')} family={active.family} models={activeModels} value={selected?.id} disabled={!!currentAnswer}
                 select={model => saveConversation({ ...active, model })}/>
               {currentAnswer ? <button type="button" className="model-chat-send" aria-label={ru ? 'Остановить ответ' : 'Stop response'} onClick={() => generation.current?.abort()}><Square size={16} fill="currentColor"/></button>
-                : <button type="submit" className="model-chat-send" aria-label={ru ? 'Отправить' : 'Send'} disabled={!selected || (!draft.trim() && !draftFiles.length) || !!answer}><ArrowUp size={21}/></button>}
+                : <ChatSendButton disabled={!selected || (!draft.trim() && !draftFiles.length) || !!answer}/>}
             </div>
           </form>
           {currentFileFailure && <p className="model-chat-error model-chat-files-error" role="alert">{errorMessage(currentFileFailure.cause, ru)}</p>}
@@ -691,12 +648,7 @@ function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
 
     {creating && <ChatDialog title={newTitle} close={() => setCreating(false)}>
       <p className="model-chat-note">{ru ? 'Выберите семейство моделей.' : 'Choose a model family.'}</p>
-      <div className="model-chat-family-options">{availableFamilies.map(family => {
-        const { name, icon: Icon } = families[family];
-        return <button key={family} type="button" data-family={family} onClick={() => createConversation(family)}>
-          <span className="model-chat-family-icon"><Icon size={21}/></span><strong>{name}</strong><ArrowRight size={17}/>
-        </button>;
-      })}</div>
+      <ChatFamilyOptions options={availableFamilies} choose={createConversation}/>
     </ChatDialog>}
 
     {settings && <ChatDialog title={settingsTitle} close={closeSettings}>

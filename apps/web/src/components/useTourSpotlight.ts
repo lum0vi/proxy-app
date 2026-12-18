@@ -66,7 +66,6 @@ export function useTourSpotlight(step: TourStep, descriptionId: string) {
   const [adjusted, setAdjusted] = useState(false);
 
   useLayoutEffect(() => {
-    if (step === 'done') return;
     const find = () => document.querySelector<HTMLElement>(`[data-tour-target="${step}"]`);
     const element = find();
     if (element) { setTarget(element); return; }
@@ -83,7 +82,7 @@ export function useTourSpotlight(step: TourStep, descriptionId: string) {
     const panel = card.current!;
     const restore = isolate(target);
     const control = target?.matches('a,button') ? target :
-      target?.querySelector<HTMLElement>('input[type=range], a, button');
+      target?.querySelector<HTMLElement>('input[type=range], a, button:enabled');
     const described = control?.getAttribute('aria-describedby');
     control?.setAttribute('aria-describedby', descriptionId);
     (control ?? panel).focus({ preventScroll: true });
