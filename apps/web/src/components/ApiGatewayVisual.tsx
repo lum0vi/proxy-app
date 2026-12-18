@@ -1,6 +1,6 @@
 import { memo, useState, type CSSProperties, type PointerEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, Pause, Play } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import { usePreferences } from '../lib/preferences';
 import { ChatGptIcon, ClaudeIcon, GeminiIcon } from './ModelIcons';
 
@@ -121,33 +121,25 @@ const GatewayChip = memo(function GatewayChip({ selected }: { selected: number }
 export function ApiGatewayVisual() {
   const ru = usePreferences().locale === 'ru';
   const [selected, select] = useState(0);
-  const [paused, setPaused] = useState(false);
   const { color, endpoint } = formats[selected]!;
-  const toggleLabel = paused
-    ? (ru ? 'Продолжить анимацию' : 'Play animation')
-    : (ru ? 'Приостановить анимацию' : 'Pause animation');
-  return <div className="api-gateway" data-paused={paused} style={{ '--glow': color, '--format': selected } as CSSProperties}>
-    <div className="chip-stage" aria-hidden="true" onPointerMove={paused ? undefined : tilt}
+  return <div className="api-gateway" style={{ '--glow': color, '--format': selected } as CSSProperties}>
+    <div className="chip-stage" aria-hidden="true" onPointerMove={tilt}
       onPointerLeave={resetTilt} onPointerCancel={resetTilt}>
       <GatewayChip selected={selected}/>
     </div>
     <div className="gateway-controls">
       <div className="gateway-selector" role="group" aria-label={ru ? 'Формат запросов' : 'Request format'}>
         {formats.map(({ label, icon: Icon }, index) => <button type="button" key={label}
-          aria-pressed={selected === index} onClick={() => { select(index); setPaused(true); }}>
+          aria-pressed={selected === index} onClick={() => select(index)}>
           <Icon size={18}/>{label}
           {/* One CSS clock for both the progress bar and rotation. No timer runs offscreen or in reduced motion. */}
-          {selected === index && <span aria-hidden="true" className="gateway-progress" onAnimationEnd={() => {
-            if (!paused) select((index + 1) % formats.length);
-          }}/>}
+          {selected === index && <span aria-hidden="true" className="gateway-progress"
+            onAnimationEnd={() => select((index + 1) % formats.length)}/>}
         </button>)}
       </div>
-      <button className="gateway-toggle" type="button" aria-label={toggleLabel} title={toggleLabel} onClick={() => setPaused(!paused)}>
-        {paused ? <Play size={16} fill="currentColor"/> : <Pause size={16} fill="currentColor"/>}
-      </button>
     </div>
     <Link className="gateway-endpoint" to="/docs#api">
-      <code aria-live={paused ? 'polite' : 'off'}><b>POST</b> <span key={endpoint} style={{ '--chars': endpoint.length } as CSSProperties}>{endpoint}</span></code>
+      <code><b>POST</b> <span key={endpoint} style={{ '--chars': endpoint.length } as CSSProperties}>{endpoint}</span></code>
       <ArrowUpRight size={14}/>
     </Link>
   </div>;

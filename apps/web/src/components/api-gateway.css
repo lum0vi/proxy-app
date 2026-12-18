@@ -4,7 +4,6 @@
   initial-value: #475eff;
 }
 .store-hero { --hero-play: var(--motion-state, paused); }
-.store-hero:has(.api-gateway[data-paused="true"]), .api-gateway[data-paused="true"] { --hero-play: paused; }
 .store-hero .flow-lines {
   color: #7488ff;
   opacity: .16;
@@ -35,11 +34,8 @@
 .chip-pulse { stroke-dasharray: .7 119.3; color: color-mix(in srgb, var(--glow) 80%, #101346); }
 [data-theme="dark"] .chip-pulse { color: color-mix(in srgb, var(--glow) 25%, white); }
 .gateway-controls {
-  display: flex;
-  gap: 5px;
   padding: 5px;
   max-width: 100%;
-  align-items: center;
   border-radius: 17px;
   background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
   border: 1px solid var(--line-strong);
@@ -79,7 +75,6 @@
 .gateway-selector button:nth-child(2) svg { color: #ef8056; }
 .gateway-controls button:hover { color: var(--text); background: var(--bg-soft); }
 .gateway-selector button[aria-pressed=true] { background: transparent; color: var(--bg-elevated); }
-.gateway-controls .gateway-toggle { display: none; flex: none; width: 36px; padding: 0; }
 .gateway-endpoint {
   display: flex;
   align-items: center;
@@ -118,7 +113,6 @@
   .chip-change { animation: chip-reveal .52s var(--motion-ease); }
   .chip-sheen { animation: chip-sweep 1.05s .2s ease-out; }
   .gateway-selector::before { transition: transform .42s var(--motion-ease); }
-  .gateway-controls .gateway-toggle { display: flex; }
   .gateway-progress {
     position: absolute;
     height: 3px;
@@ -135,7 +129,7 @@
   @media (hover: hover) and (pointer: fine) {
     .api-gateway:has(.gateway-selector:hover, .gateway-endpoint:hover) .gateway-progress { animation-play-state: paused; }
     .chip-scene { transition: transform .5s var(--motion-ease); }
-    .api-gateway[data-paused=false] .chip-stage:hover .chip-scene {
+    .chip-stage:hover .chip-scene {
       transform: perspective(860px) rotateX(calc(var(--tilt-y, 0) * -12deg)) rotateY(calc(var(--tilt-x, 0) * 15deg));
     }
   }
@@ -146,12 +140,12 @@
   .store-hero .flow-lines { mask-image: linear-gradient(transparent, black 68%); }
 }
 @media (max-width: 460px) {
-  .gateway-controls { gap: 2px; padding: 4px; }
+  .gateway-controls { padding: 4px; }
   .gateway-selector button { font-size: 12px; gap: 5px; padding-inline: 8px; }
   .gateway-selector svg { width: 16px; }
   .gateway-endpoint { font-size: clamp(9px, 2.5vw, 11px); }
 }
-@media (max-width: 355px) {
+@media (max-width: 300px) {
   .gateway-selector svg { display: none; }
 }
 @media (forced-colors: active) {
