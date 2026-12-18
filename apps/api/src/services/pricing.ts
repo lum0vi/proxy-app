@@ -41,6 +41,7 @@ export function calculateUsageCost(input: {
   perRequest: Decimal.Value;
   longContextThreshold?: number | null;
   longContextMultiplier?: Decimal.Value;
+  longOutputMultiplier?: Decimal.Value;
   peakMultiplier?: Decimal.Value;
 }): Decimal {
   const million = new Decimal(1_000_000);
@@ -49,16 +50,17 @@ export function calculateUsageCost(input: {
   const writesHour = Decimal.min(inputBeforeWrites, input.cacheWrite1hTokens ?? 0);
   const writesShort = Decimal.min(inputBeforeWrites.sub(writesHour), input.cacheWrite5mTokens ?? 0);
   const uncachedInputTokens = inputBeforeWrites.sub(writesHour).sub(writesShort);
+  let outputCost = new Decimal(input.outputTokens).mul(input.outputPerMillion).div(million);
   let tokenCost = uncachedInputTokens
     .add(writesShort.mul('1.25')).add(writesHour.mul(2))
     .mul(input.inputPerMillion)
     .div(million)
-    .add(new Decimal(input.outputTokens).mul(input.outputPerMillion).div(million))
     .add(cachedInputTokens.mul(input.cachedInputPerMillion).div(million));
   if (input.longContextThreshold && input.inputTokens > input.longContextThreshold) {
     tokenCost = tokenCost.mul(input.longContextMultiplier ?? 1);
+    outputCost = outputCost.mul(input.longOutputMultiplier ?? input.longContextMultiplier ?? 1);
   }
-  return tokenCost.mul(input.peakMultiplier ?? 1)
+  return tokenCost.add(outputCost).mul(input.peakMultiplier ?? 1)
     .add(new Decimal(input.videoSeconds ?? 0).mul(input.perSecond ?? 0))
     .add(new Decimal(input.requestCount ?? (input.imageCount || 1)).mul(input.perRequest));
 }

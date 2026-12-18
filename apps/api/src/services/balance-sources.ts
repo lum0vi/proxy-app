@@ -51,6 +51,10 @@ export async function disconnectBalance(id: string) {
     const [row] = await tx`SELECT b.provider FROM provider_balance_sources s JOIN provider_balances b USING (provider)
       WHERE s.id = ${id} FOR UPDATE OF b, s`;
     if (!row) throw new AppError(404, 'BALANCE_SOURCE_NOT_FOUND', 'Account not found');
+    // Disconnecting SETs balance_provider to NULL on every pool, removing the shared spending cap.
+    if (row.provider === 'topapi' && (await tx`SELECT 1 FROM upstream_pools WHERE balance_provider = ${row.provider} LIMIT 1`).length) {
+      throw new AppError(409, 'BALANCE_IN_USE', 'TopAPI pools require their shared balance');
+    }
     if ((await tx`SELECT 1 FROM request_leases WHERE provider_account = ${row.provider} AND expires_at > now() LIMIT 1`).length) {
       throw new AppError(409, 'BALANCE_IN_USE', 'Wait for pending requests before disconnecting');
     }

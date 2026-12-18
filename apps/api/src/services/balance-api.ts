@@ -4,6 +4,7 @@ import { Decimal } from 'decimal.js';
 import { z } from 'zod';
 import { AppError } from '../lib/errors.js';
 import { publicAddress, publicUrl } from '../lib/public-address.js';
+import { topApiOrigin } from './topapi-catalog.js';
 import { ceOrigin } from './ce-management.js';
 
 const presets = {
@@ -72,6 +73,10 @@ function amount(v: unknown) {
 export function balanceUsd(api: BalanceApi, json: unknown) {
   if (!json || typeof json !== 'object' || Array.isArray(json) || ('success' in json && json.success === false)
     || ('error' in json && json.error) || ('code' in json && ![0, 200, '0', '200'].includes(json.code as number))) malformed();
+  if (api.adapter === 'newapi' && api.origin === topApiOrigin) {
+    if (String(readField(json, 'data.id')) !== api.remoteUserId) malformed();
+    if (readField(json, 'data.status') !== 1) return '0.00000000';
+  }
   const raw = readField(json, api.fieldPath);
   let balance: Decimal;
   if (api.adapter === 'openrouter') {

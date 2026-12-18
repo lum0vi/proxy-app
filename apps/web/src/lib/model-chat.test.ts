@@ -66,14 +66,20 @@ describe('model chat', () => {
     });
   });
 
-  it('uses the key catalog and excludes other families and media models', async () => {
+  it('uses the key catalog for native and OpenAI-compatible text models, excluding media', async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json({ data: [
       { id: 'gpt-text', protocols: ['OPENAI', 'OPENAI_CHAT'] },
       { id: 'gpt-voice-audio', protocols: ['OPENAI_CHAT'] },
       { id: 'gpt-image-2', protocols: ['IMAGES'] },
       { id: 'claude-sonnet', protocols: ['ANTHROPIC'] },
-      { id: 'gemini-flash', protocols: ['GEMINI'] },
+      { id: 'gemini-flash', protocols: ['OPENAI_CHAT', 'GEMINI'] },
       { id: 'gemini-flash-image', protocols: ['GEMINI'] },
+      { id: 'gemini-test', protocols: ['OPENAI_CHAT'] },
+      { id: 'deepseek-v4-pro', protocols: ['OPENAI_CHAT'] },
+      { id: 'glm-5.3', protocols: ['OPENAI_CHAT'] },
+      { id: 'kimi-k3', protocols: ['OPENAI_CHAT'] },
+      { id: 'minimax-m4', protocols: ['OPENAI_CHAT'] },
+      { id: 'codex-auto-review', protocols: ['OPENAI'] },
       { id: 'grok', protocols: ['OPENAI'] },
     ] }));
     vi.stubGlobal('fetch', fetch);
@@ -81,6 +87,13 @@ describe('model chat', () => {
       { id: 'gpt-text', family: 'chatgpt', protocol: 'OPENAI' },
       { id: 'claude-sonnet', family: 'claude', protocol: 'ANTHROPIC' },
       { id: 'gemini-flash', family: 'gemini', protocol: 'GEMINI' },
+      { id: 'gemini-test', family: 'gemini', protocol: 'OPENAI_CHAT' },
+      { id: 'deepseek-v4-pro', family: 'deepseek', protocol: 'OPENAI_CHAT' },
+      { id: 'glm-5.3', family: 'glm', protocol: 'OPENAI_CHAT' },
+      { id: 'kimi-k3', family: 'kimi', protocol: 'OPENAI_CHAT' },
+      { id: 'minimax-m4', family: 'minimax', protocol: 'OPENAI_CHAT' },
+      { id: 'codex-auto-review', family: 'chatgpt', protocol: 'OPENAI' },
+      { id: 'grok', family: 'grok', protocol: 'OPENAI' },
     ]);
     expect(fetch).toHaveBeenCalledWith('/v1/models', expect.objectContaining({ credentials: 'omit' }));
   });

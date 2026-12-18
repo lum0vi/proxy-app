@@ -1,8 +1,13 @@
 import { ApiError, api } from './api';
 import { chatBodyLimit, chatBodyTooLarge, type ChatFile } from './chat-files';
+import { modelFamily } from './credential-models';
 import type { Protocol } from './store';
 
-export type ChatFamily = 'chatgpt' | 'claude' | 'gemini';
+const textFamilies = {
+  GPT: 'chatgpt', Claude: 'claude', Gemini: 'gemini', Grok: 'grok',
+  DeepSeek: 'deepseek', Kimi: 'kimi', GLM: 'glm', MiniMax: 'minimax',
+} as const;
+export type ChatFamily = (typeof textFamilies)[keyof typeof textFamilies];
 type ChatProtocol = Exclude<Protocol, 'IMAGES' | 'VIDEOS'>;
 export type ChatTurn = { role: 'user' | 'assistant'; content: string; files?: ChatFile[] };
 
@@ -20,14 +25,13 @@ export async function loadChatModels(key: string, signal: AbortSignal): Promise<
   });
   const models: ChatModel[] = [];
   for (const { id, protocols } of data) {
-    if (protocols.includes('ANTHROPIC')) models.push({ id, family: 'claude', protocol: 'ANTHROPIC' });
-    if (protocols.includes('GEMINI') && !/(?:^|-)(?:image|tts|audio|live|embedding)(?:-|$)/i.test(id)) {
-      models.push({ id, family: 'gemini', protocol: 'GEMINI' });
-    }
-    if (/^(?:gpt-|chatgpt-|o\d(?:-|$))/i.test(id) && !/(?:^|-)(?:image|tts|audio|realtime|transcribe)(?:-|$)/i.test(id)) {
-      if (protocols.includes('OPENAI')) models.push({ id, family: 'chatgpt', protocol: 'OPENAI' });
-      else if (protocols.includes('OPENAI_CHAT')) models.push({ id, family: 'chatgpt', protocol: 'OPENAI_CHAT' });
-    }
+    if (/(?:^|-)(?:image|tts|audio|live|embedding|realtime|transcribe)(?:-|$)/i.test(id)) continue;
+    // Prefer a native route when both native and compatible protocols are present.
+    const protocol = (['ANTHROPIC', 'GEMINI', 'OPENAI', 'OPENAI_CHAT'] as const).find(p => protocols.includes(p));
+    if (!protocol) continue;
+    const label = modelFamily(id, protocol);
+    if (!Object.hasOwn(textFamilies, label)) continue;
+    models.push({ id, protocol, family: textFamilies[label as keyof typeof textFamilies] });
   }
   return models;
 }

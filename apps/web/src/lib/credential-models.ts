@@ -31,6 +31,9 @@ export function modelFamily(model: string, protocol: string) {
   if (id.startsWith('gemini')) return 'Gemini';
   if (id.startsWith('grok')) return 'Grok';
   if (id.startsWith('deepseek')) return 'DeepSeek';
+  if (id.startsWith('kimi')) return 'Kimi';
+  if (id.startsWith('glm')) return 'GLM';
+  if (id.startsWith('minimax')) return 'MiniMax';
   if (id.startsWith('qwen')) return 'Qwen';
   if (id.startsWith('llama')) return 'Llama';
   if (id.startsWith('mistral')) return 'Mistral';
@@ -41,7 +44,7 @@ export function modelFamily(model: string, protocol: string) {
 
 const aliases: Record<string, string> = {
   GPT: 'openai chatgpt codex гпт кодекс', Claude: 'anthropic клод клауд', Gemini: 'google джемини',
-  Grok: 'xai грок', DeepSeek: 'дипсик', Images: 'изображения картинки', Videos: 'видео',
+  Grok: 'xai грок', DeepSeek: 'дипсик', Kimi: 'moonshot кими', GLM: 'zhipu zai', MiniMax: 'минимакс', Images: 'изображения картинки', Videos: 'видео',
 };
 
 export function modelChoices(pools: ModelPool[], rates: Rate[], poolId: string) {

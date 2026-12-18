@@ -10,7 +10,7 @@ const groups = {
   access: ['ADMIN_EMAIL', 'ADMIN_PASSWORD', 'SESSION_SECRET', 'KEY_ENCRYPTION_SECRET'],
   database: ['DATABASE_URL', 'POSTGRES_DB', 'POSTGRES_USER', 'POSTGRES_PASSWORD', 'POSTGRES_HOST_PORT'],
   upstream: ['DEFAULT_UPSTREAM_NAME', 'DEFAULT_UPSTREAM_SLUG', 'UPSTREAM_BASE_URL', 'AFFINITY_TTL_HOURS'],
-  worker: ['CE_PROVISION_EMAIL', 'CE_PROVISION_PASSWORD', 'CE_PROVISION_REFRESH_TOKEN'],
+  worker: ['CE_PROVISION_EMAIL', 'CE_PROVISION_PASSWORD', 'CE_PROVISION_REFRESH_TOKEN', 'TOPAPI_USER_ID', 'TOPAPI_ACCESS_TOKEN'],
   payments: ['USD_RATES_URL', 'PAYMENT_METHODS', 'PAYMENT_CURRENCIES', 'ALLOW_MOCK_PAYMENTS',
     'PRODAMUS_FORM_URL', 'PRODAMUS_PAYMENT_URL', 'PRODAMUS_SECRET_KEY', 'PRODAMUS_SYS',
     'PRODAMUS_TEST_MODE', 'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'],
@@ -57,20 +57,25 @@ function displayValue(name: Name, value: unknown): string | null {
 }
 
 export async function reportWorkerSettings(env: NodeJS.ProcessEnv = process.env) {
-  await sql`INSERT INTO worker_settings_status (ce_email_set, ce_password_set, ce_refresh_token_set)
-    VALUES (${Boolean(env.CE_PROVISION_EMAIL?.trim())}, ${Boolean(env.CE_PROVISION_PASSWORD)}, ${Boolean(env.CE_PROVISION_REFRESH_TOKEN?.trim())})
+  await sql`INSERT INTO worker_settings_status (ce_email_set, ce_password_set, ce_refresh_token_set, topapi_user_id_set, topapi_access_token_set)
+    VALUES (${Boolean(env.CE_PROVISION_EMAIL?.trim())}, ${Boolean(env.CE_PROVISION_PASSWORD)}, ${Boolean(env.CE_PROVISION_REFRESH_TOKEN?.trim())},
+      ${Boolean(env.TOPAPI_USER_ID?.trim())}, ${Boolean(env.TOPAPI_ACCESS_TOKEN?.trim())})
     ON CONFLICT (singleton) DO UPDATE SET ce_email_set = EXCLUDED.ce_email_set, ce_password_set = EXCLUDED.ce_password_set,
-      ce_refresh_token_set = EXCLUDED.ce_refresh_token_set, checked_at = now()`;
+      ce_refresh_token_set = EXCLUDED.ce_refresh_token_set, topapi_user_id_set = EXCLUDED.topapi_user_id_set,
+      topapi_access_token_set = EXCLUDED.topapi_access_token_set, checked_at = now()`;
 }
 
 export async function environmentOnly() {
-  const [status] = await sql<{ ceEmailSet: boolean; cePasswordSet: boolean; ceRefreshTokenSet: boolean }[]>`
-    SELECT ce_email_set, ce_password_set, ce_refresh_token_set FROM worker_settings_status
+  const [status] = await sql<{ ceEmailSet: boolean; cePasswordSet: boolean; ceRefreshTokenSet: boolean;
+    topapiUserIdSet: boolean | null; topapiAccessTokenSet: boolean | null }[]>`
+    SELECT ce_email_set, ce_password_set, ce_refresh_token_set, topapi_user_id_set, topapi_access_token_set FROM worker_settings_status
     WHERE singleton AND checked_at > now() - interval '5 minutes'`;
   const worker = {
     CE_PROVISION_EMAIL: status?.ceEmailSet,
     CE_PROVISION_PASSWORD: status?.cePasswordSet,
     CE_PROVISION_REFRESH_TOKEN: status?.ceRefreshTokenSet,
+    TOPAPI_USER_ID: status?.topapiUserIdSet,
+    TOPAPI_ACCESS_TOKEN: status?.topapiAccessTokenSet,
   };
   return Object.entries(groups).flatMap(([group, names]) => names.map(name => {
     if (name in worker) {

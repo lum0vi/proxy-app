@@ -86,7 +86,7 @@ integration('database-backed admin settings', () => {
       readFile(new URL('../../../../'+file, import.meta.url), 'utf8')));
     const names = new Set([...Object.keys(envSchema.shape), ...templates.flatMap(file =>
       Array.from(file.matchAll(/^([A-Z][A-Z_0-9]*)=/gm), match => match[1]!)),
-      'DOTENV_CONFIG_PATH', 'CE_PROVISION_EMAIL', 'CE_PROVISION_PASSWORD', 'CE_PROVISION_REFRESH_TOKEN']);
+      'DOTENV_CONFIG_PATH', 'CE_PROVISION_EMAIL', 'CE_PROVISION_PASSWORD', 'CE_PROVISION_REFRESH_TOKEN', 'TOPAPI_USER_ID', 'TOPAPI_ACCESS_TOKEN']);
     const response = await read();
     const { revision, items, environment } = response.json();
     expect([...items, ...environment].map(row => row.name).sort()).toEqual([...names].sort());
@@ -100,7 +100,7 @@ integration('database-backed admin settings', () => {
       expect.objectContaining({ name: 'NOWPAYMENTS_API_URL', value: 'https://example.test/…' }),
       expect.objectContaining({ name: 'PRODAMUS_FORM_URL', value: null, configured: false }),
     ]));
-    for (const key of ['TON_AUTO_APPROVE', 'CE_PROVISION_REFRESH_TOKEN', 'APP_BIND_ADDRESS', 'SMTP_SECURE']) {
+    for (const key of ['TON_AUTO_APPROVE', 'CE_PROVISION_REFRESH_TOKEN', 'TOPAPI_ACCESS_TOKEN', 'TOPAPI_USER_ID', 'APP_BIND_ADDRESS', 'SMTP_SECURE']) {
       expect((await patch(revision, { [key]: 'true' })).statusCode).toBe(400);
       expect((await patch(revision, {}, { create: { name: key, kind: 'text', value: 'other' } })).statusCode).toBe(400);
     }
@@ -115,13 +115,16 @@ integration('database-backed admin settings', () => {
       expect(response.body).not.toContain('worker-private');
       return response.json().environment.filter((row: { group: string }) => row.group === 'worker');
     }
-    expect(await workerRows()).toHaveLength(3);
-    expect(await workerRows()).toEqual(Array(3).fill(expect.objectContaining({ configured: null, value: null })));
-    await reportWorkerSettings({ CE_PROVISION_EMAIL: 'worker-private@example.org', CE_PROVISION_PASSWORD: 'worker-private' });
+    expect(await workerRows()).toHaveLength(5);
+    expect(await workerRows()).toEqual(Array(5).fill(expect.objectContaining({ configured: null, value: null })));
+    await reportWorkerSettings({ CE_PROVISION_EMAIL: 'worker-private@example.org', CE_PROVISION_PASSWORD: 'worker-private',
+      TOPAPI_USER_ID: '99', TOPAPI_ACCESS_TOKEN: 'worker-private-token' });
     expect(await workerRows()).toEqual([
       expect.objectContaining({ name: 'CE_PROVISION_EMAIL', configured: true, value: null }),
       expect.objectContaining({ name: 'CE_PROVISION_PASSWORD', configured: true, value: null }),
       expect.objectContaining({ name: 'CE_PROVISION_REFRESH_TOKEN', configured: false, value: null }),
+      expect.objectContaining({ name: 'TOPAPI_USER_ID', configured: true, value: null }),
+      expect.objectContaining({ name: 'TOPAPI_ACCESS_TOKEN', configured: true, value: null }),
     ]);
     await reportWorkerSettings({ CE_PROVISION_REFRESH_TOKEN: 'worker-private-token' });
     expect(await workerRows()).toContainEqual(expect.objectContaining({ name: 'CE_PROVISION_REFRESH_TOKEN', configured: true, value: null }));
@@ -129,7 +132,7 @@ integration('database-backed admin settings', () => {
     expect(stored).toHaveLength(1);
     expect(JSON.stringify(stored)).not.toContain('worker-private');
     await db`UPDATE worker_settings_status SET checked_at = now() - interval '6 minutes'`;
-    expect(await workerRows()).toEqual(Array(3).fill(expect.objectContaining({ configured: null, value: null })));
+    expect(await workerRows()).toEqual(Array(5).fill(expect.objectContaining({ configured: null, value: null })));
     expect(await version()).toBe(revision);
   });
 

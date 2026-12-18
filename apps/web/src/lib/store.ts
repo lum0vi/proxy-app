@@ -18,6 +18,8 @@ export interface ModelRate extends ModelOption {
   mediaOptions: Record<string, (string | number | boolean)[]>;
   longContextThreshold: number | null;
   longContextMultiplier: string;
+  longOutputMultiplier?: string;
+  responsesOnly?: boolean;
   peakMultiplier: string;
 }
 

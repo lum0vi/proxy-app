@@ -106,10 +106,11 @@ const rateSchema = z.object({
   cachedInputPerMillion: z.string().regex(/^\d+(?:\.\d+)?$/),
   perRequest: z.string().regex(/^\d+(?:\.\d+)?$/).default('0'),
   perSecond: z.string().regex(/^\d+(?:\.\d+)?$/).default('0'),
-  mediaOptions: z.record(z.string().regex(/^(seconds|size|quality|background|input_fidelity|resolution|aspect_ratio|audio|operations)$/),
+  mediaOptions: z.record(z.string().regex(/^(n|seconds|size|quality|background|input_fidelity|resolution|aspect_ratio|audio|operations)$/),
     z.array(z.union([z.string().min(1).max(100), z.number().finite(), z.boolean()])).min(1).max(30)).default({}),
   longContextThreshold: z.number().int().positive().nullable().default(null),
   longContextMultiplier: z.string().regex(/^\d+(?:\.\d+)?$/).default('1'),
+  longOutputMultiplier: z.string().regex(/^\d{1,5}(?:\.\d{1,4})?$/).refine(v => Number(v) >= 1).nullable().optional(),
   peakMultiplier: z.number().min(1).max(10).optional(),
   active: z.boolean().default(true),
 });
@@ -454,7 +455,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const rates = await sql<Record<string, unknown>[]>`
       SELECT mr.id, mr.pool_id, up.name AS provider_name, mr.model, mr.input_per_million::text,
         mr.output_per_million::text, mr.cached_input_per_million::text, mr.per_request::text, mr.per_second::text, mr.media_options,
-        mr.long_context_threshold::int, mr.long_context_multiplier::text, mr.peak_multiplier::text,
+        mr.long_context_threshold::int, mr.long_context_multiplier::text, mr.long_output_multiplier::text, mr.responses_only, mr.peak_multiplier::text,
         mr.active, mr.updated_at
       FROM model_rates mr JOIN upstream_pools up ON up.id = mr.pool_id
       ORDER BY up.name, mr.model
@@ -465,6 +466,10 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/admin/rates', async (request) => {
     const body = rateSchema.parse(request.body);
     const [pool] = await sql<{ protocol: string }[]>`SELECT protocol FROM upstream_pools WHERE id = ${body.poolId}`;
+    if (body.mediaOptions.n && (pool?.protocol !== 'IMAGES' ||
+      body.mediaOptions.n.some(n => typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 10))) {
+      throw new AppError(400, 'INVALID_IMAGE_RATE', 'Image counts must be integers between 1 and 10');
+    }
     if (pool?.protocol === 'VIDEOS' && body.active && (Number(body.perSecond) <= 0 || !body.mediaOptions.seconds?.length
       || body.mediaOptions.seconds.some(value => typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 120)
       || [body.inputPerMillion, body.outputPerMillion, body.cachedInputPerMillion, body.perRequest].some(value => Number(value) !== 0))) {
@@ -474,11 +479,11 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const [rate] = await sql<{ id: string }[]>`
       INSERT INTO model_rates (
         pool_id, model, input_per_million, output_per_million, cached_input_per_million, per_request,
-        long_context_threshold, long_context_multiplier, peak_multiplier, active, per_second, media_options
+        long_context_threshold, long_context_multiplier, long_output_multiplier, peak_multiplier, active, per_second, media_options
       ) VALUES (
         ${body.poolId}, ${body.model}, ${body.inputPerMillion}, ${body.outputPerMillion},
         ${body.cachedInputPerMillion}, ${body.perRequest}, ${body.longContextThreshold},
-        ${body.longContextMultiplier}, ${body.peakMultiplier ?? 1}, ${body.active}, ${body.perSecond}, ${sql.json(body.mediaOptions)}
+        ${body.longContextMultiplier}, ${body.longOutputMultiplier ?? null}, ${body.peakMultiplier ?? 1}, ${body.active}, ${body.perSecond}, ${sql.json(body.mediaOptions)}
       ) ON CONFLICT (pool_id, model) DO UPDATE SET
         input_per_million = EXCLUDED.input_per_million,
         output_per_million = EXCLUDED.output_per_million,
@@ -488,6 +493,8 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         media_options = EXCLUDED.media_options,
         long_context_threshold = EXCLUDED.long_context_threshold,
         long_context_multiplier = EXCLUDED.long_context_multiplier,
+        long_output_multiplier = CASE WHEN ${body.longOutputMultiplier !== undefined}
+          THEN EXCLUDED.long_output_multiplier ELSE model_rates.long_output_multiplier END,
         peak_multiplier = COALESCE(${body.peakMultiplier ?? null}, model_rates.peak_multiplier),
         active = EXCLUDED.active,
         listed_without_rate = false,

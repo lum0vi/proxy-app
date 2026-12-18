@@ -52,6 +52,7 @@ export interface ModelRate {
   mediaOptions: MediaOptions;
   longContextThreshold: number | null;
   longContextMultiplier: string;
+  longOutputMultiplier?: string;
   peakMultiplier: string | number;
 }
 

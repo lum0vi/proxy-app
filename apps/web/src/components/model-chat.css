@@ -25,6 +25,12 @@
   background: var(--bg-elevated);
 }
 
+[data-family] { --chat-tone: var(--primary-strong); }
+[data-family="grok"] { --chat-tone: var(--text); --chat-accent: #475569; }
+[data-family="deepseek"] { --chat-tone: light-dark(#2358c8, #8cb4ff); --chat-accent: #305cd6; }
+[data-family="kimi"] { --chat-tone: light-dark(#6841b8, #be9fff); --chat-accent: #7047bf; }
+[data-family="glm"] { --chat-tone: light-dark(#08746b, #5edaca); --chat-accent: #0b766f; }
+[data-family="minimax"] { --chat-tone: light-dark(#ad3261, #ff9fbd); --chat-accent: #ad3261; }
 [data-family="chatgpt"] { --chat-accent: #121212; --chat-tone: var(--text); }
 [data-family="claude"] { --chat-accent: #c24b1b; --chat-tone: #c24b1b; }
 [data-family="gemini"] { --chat-accent: #255fce; --chat-tone: #255fce; }
@@ -228,7 +234,7 @@
 .model-chat-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 13px; }
 .model-chat-dialog h2 { margin: 0; font-size: 19px; letter-spacing: -.03em; }
 .model-chat-family-options, .model-chat-settings { display: grid; gap: 9px; }
-.model-chat-family-options { margin-top: 13px; }
+.model-chat-family-options { margin-top: 13px; max-height: 65dvh; overflow-y: auto; overscroll-behavior: contain; }
 .model-chat-family-options button { display: flex; align-items: center; gap: 11px; width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-elevated); color: var(--text); text-align: left; font: inherit; cursor: pointer; }
 .model-chat-family-options button:hover { background: var(--bg-soft); }
 .model-chat-family-options button > svg { margin-left: auto; color: var(--text-soft); }

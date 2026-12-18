@@ -75,10 +75,10 @@ export function ProviderBalances({ pools }: { pools?: AccountPool[] }) {
       const notification = balance.notificationStatus === 'SENT' ? (ru ? 'Отправлено' : 'Sent')
         : balance.notificationStatus === 'PENDING' ? (ru ? 'В очереди' : 'Queued') : '—';
       return <tr key={balance.provider}>
-        <td>{balance.adapter ?? balance.provider}{balance.poolSlugs?.map(slug => <div key={slug}><small>{slug}</small></div>)}
+        <td>{balance.provider === 'topapi' ? 'TopAPI' : balance.adapter ?? balance.provider}{balance.poolSlugs?.map(slug => <div key={slug}><small>{slug}</small></div>)}
           {pools && balance.sourceId && <div className="card-actions">
             <button type="button" className="button ghost small" disabled={busy} onClick={() => void manage(balance)}>{ru ? 'Проверить' : 'Check'}</button>
-            <button type="button" className="button ghost small" disabled={busy} onClick={() => void manage(balance, true)}>{ru ? 'Отключить' : 'Disconnect'}</button>
+            {balance.provider !== 'topapi' && <button type="button" className="button ghost small" disabled={busy} onClick={() => void manage(balance, true)}>{ru ? 'Отключить' : 'Disconnect'}</button>}
           </div>}
         </td><td>{balance.balanceUsd === null ? '—' : money(balance.balanceUsd, locale, 'USD')}</td>
         <td>{balance.availableUsd == null ? '—' : money(balance.availableUsd, locale, 'USD', 4)}</td>

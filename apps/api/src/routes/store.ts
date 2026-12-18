@@ -78,6 +78,7 @@ interface EstimateRate {
   mediaOptions: Record<string, (string | number | boolean)[]>;
   longContextThreshold: number | null;
   longContextMultiplier: string;
+  longOutputMultiplier: string;
 }
 
 export async function storeRoutes(app: FastifyInstance): Promise<void> {
@@ -97,6 +98,7 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
             'outputPerMillion', r.output_per_million::text, 'perRequest', r.per_request::text,
             'perSecond', r.per_second::text, 'mediaOptions', r.media_options,
             'longContextThreshold', r.long_context_threshold, 'longContextMultiplier', r.long_context_multiplier::text,
+            'longOutputMultiplier', r.long_output_multiplier::text, 'responsesOnly', r.responses_only,
             'peakMultiplier', r.peak_multiplier::text
           ) ORDER BY r.model)
           FROM public_pool_models r WHERE r.root_pool_id = p.pool_id
@@ -151,7 +153,7 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
     const usage = estimateSchema.parse(request.query);
     const [rate] = await sql<EstimateRate[]>`
       SELECT p.wholesale_credits::text, r.protocol, r.input_per_million::text, r.cached_input_per_million::text,
-        r.output_per_million::text, r.per_request::text, r.per_second::text, r.media_options, r.long_context_threshold, r.long_context_multiplier::text, r.peak_multiplier::text
+        r.output_per_million::text, r.per_request::text, r.per_second::text, r.media_options, r.long_context_threshold, r.long_context_multiplier::text, r.long_output_multiplier::text, r.peak_multiplier::text
       FROM products p JOIN public_pool_models r ON r.root_pool_id = p.pool_id
       WHERE p.id = ${id} AND p.active AND r.model = ${usage.model}
         AND (${config.VIDEO_GENERATION_ENABLED} OR r.protocol <> 'VIDEOS')
@@ -161,7 +163,8 @@ export async function storeRoutes(app: FastifyInstance): Promise<void> {
     const videoSeconds = usage.videoSeconds ?? 0;
     if ((terms.protocol === 'VIDEOS' ? new Decimal(terms.perSecond).lte(0) || !terms.mediaOptions.seconds?.includes(videoSeconds)
         || imageCount !== 0 || usage.inputTokens + usage.outputTokens > 0
-      : terms.protocol === 'IMAGES' ? new Decimal(terms.perRequest).lte(0) || usage.inputTokens + usage.outputTokens > 0 || videoSeconds > 0
+      : terms.protocol === 'IMAGES' ? new Decimal(terms.perRequest).lte(0) || (terms.mediaOptions.n && !terms.mediaOptions.n.includes(imageCount))
+        || usage.inputTokens + usage.outputTokens > 0 || videoSeconds > 0
       : imageCount !== 0 || videoSeconds > 0 || usage.inputTokens + usage.outputTokens === 0)
       || (terms.protocol !== 'ANTHROPIC' && usage.cacheWrite5mTokens + usage.cacheWrite1hTokens > 0)) {
       throw new AppError(400, 'INVALID_ESTIMATE', 'Enter usage for the selected model');

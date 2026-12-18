@@ -1112,6 +1112,8 @@ interface ModelRate {
   mediaOptions: Record<string, unknown>;
   longContextThreshold: number | null;
   longContextMultiplier: string;
+  longOutputMultiplier: string | null;
+  responsesOnly: boolean;
   peakMultiplier: string;
   active: boolean;
 }
@@ -1127,6 +1129,7 @@ function ModelRateFields({ rate }: { rate?: ModelRate }) {
     <Field label={ru ? 'Закупочная цена за секунду видео' : 'Wholesale price per video second'} name="secondRate" type="number" min="0" step="0.00000001" defaultValue={rate?.perSecond ?? '0'} required/>
     <Field label={t('contextThreshold')} name="contextThreshold" type="number" min={1} defaultValue={rate?.longContextThreshold ?? ''} placeholder="272000"/>
     <Field label={t('contextMultiplier')} name="contextMultiplier" type="number" min={1} step="0.0001" defaultValue={rate?.longContextMultiplier ?? '1'} required/>
+<Field label={ru ? 'Множитель ответа для длинного контекста' : 'Long-context output multiplier'} name="longOutputMultiplier" type="number" min={1} step="0.0001" defaultValue={rate?.longOutputMultiplier ?? ''} placeholder={ru ? 'Как для входа' : 'Same as input'}/>
     <Field label={ru ? 'Множитель часов пик' : 'Peak-hour multiplier'} name="peakMultiplier" type="number" min={1} max={10} step="0.0001" defaultValue={rate?.peakMultiplier ?? ''} placeholder="1"/>
     <label className="field admin-wide-field"><span>{ru ? 'Параметры, включённые в цену (JSON)' : 'Options included in this price (JSON)'}</span><textarea name="mediaOptions" defaultValue={JSON.stringify(rate?.mediaOptions ?? {}, null, 2)} rows={3} placeholder={'{"seconds":[4,8],"size":["1280x720"]}'}/></label>
     <p className="form-hint admin-wide-field">{ru ? 'Видео: укажите seconds и цену за секунду. Для редактирования изображений добавьте operations: ["edit"]. size, quality и другие платные опции разрешайте только после проверки цены поставщика.' : 'Videos require seconds and a per-second price. Enable image edits with operations: ["edit"]. Allow size, quality and other paid options only after verifying the provider price.'}</p>
@@ -1236,6 +1239,7 @@ function AdminProviders() {
         cachedInputPerMillion: form.get('cachedRate'), perRequest: form.get('requestRate') || '0',
         perSecond: form.get('secondRate') || '0', mediaOptions: JSON.parse(String(form.get('mediaOptions') || '{}')),
         longContextThreshold: form.get('contextThreshold') ? Number(form.get('contextThreshold')) : null,
+        longOutputMultiplier: form.get('longOutputMultiplier') || null,
         longContextMultiplier: form.get('contextMultiplier') || '1', active: !rate || form.has('active'),
         ...(form.get('peakMultiplier') ? { peakMultiplier: Number(form.get('peakMultiplier')) } : {}),
       }) });
@@ -1406,7 +1410,7 @@ function AdminProviders() {
     <section className="panel"><div className="panel-head"><h2>{t('modelRates')}</h2></div>
       {rates.error && <p className="form-error" role="alert">{rates.error}</p>}
       <DataTable headers={[t('provider'), t('model'), t('inputRate'), t('outputRate'), t('cachedRate'), t('requestRate'), ru ? 'За секунду' : 'Per second', t('contextMultiplier'), ru ? 'Часы пик' : 'Peak hours', t('status'), ru ? 'Действия' : 'Actions']}
-        rows={modelRates.map(rate => [rate.providerName, <code>{rate.model}</code>, rate.inputPerMillion, rate.outputPerMillion, rate.cachedInputPerMillion, rate.perRequest, rate.perSecond, rate.longContextThreshold ? `${rate.longContextMultiplier}× > ${rate.longContextThreshold}` : '—', Number(rate.peakMultiplier) > 1 ? `${Number(rate.peakMultiplier)}×` : '—', <StatusPill status={rate.active ? 'ACTIVE' : 'DISABLED'}/>,
+        rows={modelRates.map(rate => [rate.providerName, <><code>{rate.model}</code>{rate.responsesOnly && <small className="catalog-status">Responses API</small>}</>, rate.inputPerMillion, rate.outputPerMillion, rate.cachedInputPerMillion, rate.perRequest, rate.perSecond, rate.longContextThreshold ? `${Number(rate.longContextMultiplier)}×${rate.longOutputMultiplier && rate.longOutputMultiplier !== rate.longContextMultiplier ? ' / ' + Number(rate.longOutputMultiplier) + '×' : ''} > ${rate.longContextThreshold}` : '—', Number(rate.peakMultiplier) > 1 ? `${Number(rate.peakMultiplier)}×` : '—', <StatusPill status={rate.active ? 'ACTIVE' : 'DISABLED'}/>,
           <button type="button" className="button small ghost" disabled={rateBusy} aria-expanded={editingRate === rate.id} onClick={() => { setRateError(''); setEditingRate(editingRate === rate.id ? null : rate.id); }}>{editLabel}</button>])}
         detail={selectedRate && { index: rateIndex, content: <form key={selectedRate.id} className="admin-table-editor" onSubmit={event => void saveRate(event, selectedRate)}>
           <strong className="admin-wide-field">{selectedRate.providerName} · {selectedRate.model}</strong>

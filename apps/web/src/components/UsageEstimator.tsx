@@ -41,7 +41,7 @@ export function UsageEstimator({ product, balanceUsd, exchange }: { product: Pro
   }, []);
   const [selectedModel, setSelectedModel] = useState('');
   const [tokens, setTokens] = useState({ input: '12000', cached: '4000', output: '1500', write5m: '0', write1h: '0' });
-  const [imageCount, setImageCount] = useState('1');
+  const [requestedImages, setImageCount] = useState('1');
   const [videoDuration, setVideoDuration] = useState('');
   const [quote, setQuote] = useState<{ url: string; value?: Estimate }>({ url: '' });
   const [attempt, setAttempt] = useState(0);
@@ -49,6 +49,8 @@ export function UsageEstimator({ product, balanceUsd, exchange }: { product: Pro
   const model = models.find(({ model }) => model === selectedModel) ?? models.find(({ model }) => model === defaultModel) ?? models[0];
   const images = model?.protocol === 'IMAGES';
   const videos = model?.protocol === 'VIDEOS';
+  const allowedImages = model?.mediaOptions?.n;
+  const imageCount = allowedImages && !allowedImages.includes(Number(requestedImages)) ? String(allowedImages[0]) : requestedImages;
   const durations = model?.mediaOptions?.seconds?.filter((value): value is number => typeof value === 'number') ?? [];
   const videoSeconds = durations.includes(Number(videoDuration)) ? videoDuration : String(durations[0] ?? '');
   const anthropic = model?.protocol === 'ANTHROPIC';
@@ -92,7 +94,9 @@ export function UsageEstimator({ product, balanceUsd, exchange }: { product: Pro
         </select></label>
       </div>
       {videos ? <label className="field estimate-presets"><span>{ru ? 'Длительность видео, секунд' : 'Video duration, seconds'}</span><select value={videoSeconds} onChange={event => setVideoDuration(event.target.value)}>{durations.map(value => <option key={value}>{value}</option>)}</select></label>
-      : images ? <label className="field estimate-presets"><span>{ru ? 'Изображений за запрос' : 'Images per request'}</span><input type="number" min={1} max={10} value={imageCount} onChange={(event) => setImageCount(event.target.value)}/></label> : <>
+      : images ? <label className="field estimate-presets"><span>{ru ? 'Изображений за запрос' : 'Images per request'}</span>{allowedImages
+        ? <select value={imageCount} onChange={event => setImageCount(event.target.value)}>{allowedImages.map(n => <option key={String(n)}>{String(n)}</option>)}</select>
+        : <input type="number" min={1} max={10} value={imageCount} onChange={(event) => setImageCount(event.target.value)}/>}</label> : <>
       <div className="estimate-presets" aria-label={ru ? 'Примеры запросов' : 'Request examples'}>
         {examples.map((preset) => <button type="button" key={preset.input}
           aria-pressed={input === preset.input && cached === preset.cached && output === preset.output}
@@ -148,7 +152,8 @@ export function ModelCatalog({ products, exchange }: { products: Product[]; exch
         <caption>{ru ? 'Ставки моделей' : 'Model rates'}</caption>
         <thead><tr>{[ru ? 'Модель' : 'Model', ru ? 'Вход (млн. токенов)' : 'Input (1M tokens)', ru ? 'Кэш (млн. токенов)' : 'Cache (1M tokens)', ru ? 'Ответ (млн. токенов)' : 'Output (1M tokens)', ru ? 'Изображения / видео' : 'Images / video', ru ? 'Доступ' : 'Access'].map((label) => <th key={label}>{label}</th>)}</tr></thead>
         <tbody>{rates.map((rate) => <tr key={rate.model}>
-          <td><code>{rate.model}</code>{Object.keys(rate.mediaOptions ?? {}).length > 0 && <small className="catalog-status">{Object.entries(rate.mediaOptions).map(([key, values]) => `${key}: ${values.join(", ")}`).join(" · ")}</small>}{rate.longContextThreshold && <small className="catalog-status">{Number(rate.longContextMultiplier)}× &gt; {new Intl.NumberFormat(locale).format(rate.longContextThreshold)}</small>}{Number(rate.peakMultiplier) > 1 && <small className="catalog-status">{Number(rate.peakMultiplier)}× {ru ? 'в часы пик' : 'at peak times'}</small>}</td>
+          <td><code>{rate.model}</code>{rate.responsesOnly && <small className="catalog-status">Responses API</small>}{Object.keys(rate.mediaOptions ?? {}).length > 0 && <small className="catalog-status">{Object.entries(rate.mediaOptions).map(([key, values]) => `${key}: ${values.join(", ")}`).join(" · ")}</small>}{rate.longContextThreshold && <small className="catalog-status">{Number(rate.longContextMultiplier)}×{rate.longOutputMultiplier && Number(rate.longOutputMultiplier) !== Number(rate.longContextMultiplier)
+            ? (ru ? ' вход, ' : ' input, ') + Number(rate.longOutputMultiplier) + (ru ? '× ответ' : '× output') : ''} &gt; {new Intl.NumberFormat(locale).format(rate.longContextThreshold)}</small>}{Number(rate.peakMultiplier) > 1 && <small className="catalog-status">{Number(rate.peakMultiplier)}× {ru ? 'в часы пик' : 'at peak times'}</small>}</td>
           {[rate.inputPerMillion, rate.cachedInputPerMillion, rate.outputPerMillion].map((value, index) => <td key={index}>{['IMAGES', 'VIDEOS'].includes(rate.protocol) ? '—' : ratePrice(value)}</td>)}
           <td>{Number(rate.perSecond) > 0 ? `${ratePrice(rate.perSecond)} / ${ru ? 'с' : 's'}` : Number(rate.perRequest) > 0 ? `${ratePrice(rate.perRequest)} / ${ru ? 'изобр.' : 'image'}` : '—'}</td>
           <td><span className={`catalog-status${rate.available ? ' available' : ''}`}>{rate.available ? (ru ? 'Доступна' : 'Available') : (ru ? 'Недоступна' : 'Unavailable')}</span></td>

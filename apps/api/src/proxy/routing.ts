@@ -69,6 +69,7 @@ function fallbackFor(key: KeyContext, endpoint: string, body: PreparedInference)
 // catalog at admission. Both callers use r for the target and orig for the source.
 export function fallbackTariffCheck(tx: Tx) {
   return tx`r.long_context_threshold IS NOT DISTINCT FROM orig.long_context_threshold
+    AND r.long_output_multiplier <= orig.long_output_multiplier
     AND r.long_context_multiplier <= orig.long_context_multiplier AND r.peak_multiplier <= orig.peak_multiplier
     AND r.input_per_million <= orig.input_per_million AND r.output_per_million <= orig.output_per_million
     AND r.cached_input_per_million <= orig.cached_input_per_million AND r.per_request <= orig.per_request
@@ -83,7 +84,7 @@ async function quoteRoutes(tx: Tx, key: KeyContext, endpoint: string, body: Prep
   const rows = await tx<(ModelRate & { model: string; inFlight: number; held: string; tariff: string })[]>`
     SELECT DISTINCT r.model, r.pool_id, r.protocol, r.input_per_million::text, r.output_per_million::text, r.cached_input_per_million::text,
       r.per_request::text, r.per_second::text, r.media_options, r.long_context_threshold,
-      r.long_context_multiplier::text, r.peak_multiplier::text, (to_jsonb(r) - 'root_pool_id')::text AS tariff, holds.*
+      r.long_context_multiplier::text, r.long_output_multiplier::text, r.peak_multiplier::text, (to_jsonb(r) - 'root_pool_id')::text AS tariff, holds.*
     FROM routable_pool_models r CROSS JOIN (
       SELECT count(*) FILTER (WHERE in_flight)::int AS in_flight, COALESCE(sum(retail_reserved_cost), 0)::text AS held
       FROM request_leases WHERE api_key_id = ${key.id} AND expires_at > now() AND id IS DISTINCT FROM ${previousId ?? null}::uuid
@@ -94,6 +95,7 @@ async function quoteRoutes(tx: Tx, key: KeyContext, endpoint: string, body: Prep
           AND orig.model = ${body.model} AND orig.protocol = r.protocol
           AND ${fallbackTariffCheck(tx)}
       ))` : tx``})
+      AND (NOT r.responses_only OR ${endpoint === '/v1/responses'})
       AND r.protocol = ANY(${tx.array(inferenceProtocols[endpoint] ?? [])}::text[])
       AND (${config.VIDEO_GENERATION_ENABLED} OR r.protocol <> 'VIDEOS')
   `;

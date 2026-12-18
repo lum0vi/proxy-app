@@ -1,5 +1,5 @@
 import * as Select from '@radix-ui/react-select';
-import { ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, FileText, KeyRound, Link2, MessageSquare, PanelLeftClose, PanelLeftOpen, Paperclip, RefreshCw, Sparkle, Square, SquarePen, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUp, AudioLines, Boxes, Check, ChevronDown, FileText, KeyRound, Link2, MessageSquare, MoonStar, Orbit, PanelLeftClose, PanelLeftOpen, Paperclip, RefreshCw, Sparkle, Square, SquarePen, Trash2, Waves, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useEffectEvent, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
@@ -33,6 +33,11 @@ const families = {
   chatgpt: { name: 'ChatGPT', icon: ChatGptIcon },
   claude: { name: 'Claude', icon: ClaudeIcon },
   gemini: { name: 'Gemini', icon: GeminiIcon },
+  grok: { name: 'Grok', icon: Orbit },
+  deepseek: { name: 'DeepSeek', icon: Waves },
+  kimi: { name: 'Kimi', icon: MoonStar },
+  glm: { name: 'GLM', icon: Boxes },
+  minimax: { name: 'MiniMax', icon: AudioLines },
 };
 const familyIds = Object.keys(families) as ChatFamily[];
 
@@ -202,6 +207,8 @@ function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
 
   const active = conversations.find(item => item.id === activeId);
   const hasMessages = !!active?.messages.length;
+  const availableFamilies = key && models.length
+    ? familyIds.filter(family => models.some(model => model.family === family)) : familyIds;
   const activeModels = models.filter(model => model.family === active?.family);
   const selected = activeModels.find(model => model.id === active?.model) ?? activeModels[0];
   const draft = drafts[activeId] ?? '';
@@ -684,7 +691,7 @@ function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
 
     {creating && <ChatDialog title={newTitle} close={() => setCreating(false)}>
       <p className="model-chat-note">{ru ? 'Выберите семейство моделей.' : 'Choose a model family.'}</p>
-      <div className="model-chat-family-options">{familyIds.map(family => {
+      <div className="model-chat-family-options">{availableFamilies.map(family => {
         const { name, icon: Icon } = families[family];
         return <button key={family} type="button" data-family={family} onClick={() => createConversation(family)}>
           <span className="model-chat-family-icon"><Icon size={21}/></span><strong>{name}</strong><ArrowRight size={17}/>
