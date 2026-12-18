@@ -1,39 +1,160 @@
-.api-gateway { position:relative; width:100%; min-width:0; display:grid; justify-items:center; align-items:center }
+@property --glow {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #475eff;
+}
+.store-hero { --hero-play: var(--motion-state, paused); }
+.store-hero:has(.api-gateway[data-paused="true"]), .api-gateway[data-paused="true"] { --hero-play: paused; }
+.store-hero .flow-lines {
+  color: #7488ff;
+  opacity: .16;
+  mask-image: linear-gradient(90deg, #0007, transparent 22%, transparent 36%, #0006 54%, #000 93%);
+}
+.api-gateway {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+.chip-stage {
+  width: min(110%, 620px);
+  margin: -4% -5% -1%;
+  position: relative;
+}
 .chip-scene {
-  display:block; width:110%; max-width:620px; color:color-mix(in srgb,var(--glow) 56%,var(--line));
-  mask-image:radial-gradient(ellipse 52% 55% at 50% 50%,black 55%,transparent);
-  margin:-4% -5% -1%; pointer-events:none;
+  display: block;
+  width: 100%;
+  color: color-mix(in srgb, var(--glow) 56%, var(--line));
+  mask-image: radial-gradient(ellipse 52% 55% at 50% 50%, black 57%, transparent);
+  pointer-events: none;
 }
-.chip-signal { stroke-dasharray:6 125 }
+.chip-trail { stroke-dasharray: 11 109; opacity: .75; }
+.chip-pulse { stroke-dasharray: .7 119.3; color: color-mix(in srgb, var(--glow) 80%, #101346); }
+[data-theme="dark"] .chip-pulse { color: color-mix(in srgb, var(--glow) 25%, white); }
+.gateway-controls {
+  display: flex;
+  gap: 5px;
+  padding: 5px;
+  max-width: 100%;
+  align-items: center;
+  border-radius: 17px;
+  background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 12px 28px -12px #20348e24;
+}
 .gateway-selector {
-  display:flex; gap:3px; justify-content:center; padding:5px; max-width:100%;
-  border-radius:16px; background:color-mix(in srgb,var(--bg-elevated) 82%,transparent);
-  border:1px solid var(--line-strong); box-shadow:0 12px 28px -12px #20348e24;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  position: relative;
+  isolation: isolate;
 }
-.gateway-selector button {
-  display:flex; align-items:center; justify-content:center; gap:7px; color:var(--text-soft);
-  padding:0 clamp(8px,1.3vw,18px); background:none; border:none; font-size:14px; font-weight:570; border-radius:11px; height:40px;
+.gateway-selector::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 auto 0 0;
+  width: calc(100% / 3);
+  border-radius: 11px;
+  background: var(--text);
+  transform: translateX(calc(100% * var(--format)));
 }
-.gateway-selector button:hover { color:var(--text); background:var(--bg-soft) }
-.gateway-selector button[aria-pressed=true] { background:var(--text); color:var(--bg-elevated) }
-.gateway-selector button:nth-child(2) svg { color:#ef8056 }
-.gateway-endpoint { display:flex; align-items:center; text-align:center; gap:6px; margin-top:14px; color:var(--text-soft); font-size:12px; max-width:100% }
-.gateway-endpoint b,.gateway-endpoint:hover { color:var(--primary-strong) }
-.gateway-endpoint svg { flex:none }
-.gateway-endpoint code { overflow-wrap:anywhere }
-@keyframes chip-float { from { translate:0 -4px } to { translate:0 6px } }
-@keyframes chip-travel { from { stroke-dashoffset:5 } to { stroke-dashoffset:-126 } }
-@media (prefers-reduced-motion:no-preference) {
-  .chip-signal { animation:chip-travel 4s ease-in-out infinite var(--motion-state,running) }
-  .chip-top { animation:chip-float 3s ease-in-out infinite alternate var(--motion-state,running) }
-  .chip-logo { animation:fade-in .28s ease-out }
+.gateway-controls button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: var(--text-soft);
+  background: none;
+  border: 0;
+  padding: 0 clamp(10px, 1.15vw, 18px);
+  font-size: 14px;
+  font-weight: 570;
+  border-radius: 11px;
+  height: 40px;
 }
-@media (max-width:850px) {
-  .api-gateway { width:min(100%,460px); margin:auto }
-  .chip-scene { width:100% }
+.gateway-selector button:nth-child(2) svg { color: #ef8056; }
+.gateway-controls button:hover { color: var(--text); background: var(--bg-soft); }
+.gateway-selector button[aria-pressed=true] { background: transparent; color: var(--bg-elevated); }
+.gateway-controls .gateway-toggle { display: none; flex: none; width: 36px; padding: 0; }
+.gateway-endpoint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  min-height: 22px;
+  color: var(--text-soft);
+  font-size: 12px;
+  max-width: 100%;
 }
-@media (max-width:460px) {
-  .gateway-selector button { font-size:12px; gap:5px; padding-inline:7px }
-  .gateway-selector svg { width:16px }
-  .gateway-endpoint { font-size:10px }
+.gateway-endpoint b, .gateway-endpoint:hover { color: var(--primary-strong); }
+.gateway-endpoint svg { flex: none; }
+.gateway-endpoint code { display: flex; gap: .6em; min-width: 0; }
+.gateway-endpoint code span { overflow-wrap: anywhere; min-width: 0; }
+@keyframes chip-float { from { translate: 0 -7px; } to { translate: 0 7px; } }
+@keyframes chip-travel { from { stroke-dashoffset: 12; } to { stroke-dashoffset: -108; } }
+@keyframes chip-breathe { from { opacity: .38; } to { opacity: .9; } }
+@keyframes chip-sweep { to { transform: translateX(600px); } }
+@keyframes chip-reveal {
+  from { opacity: 0; transform: translateY(9px) scale(.8); }
+  65% { opacity: 1; transform: translateY(-2px) scale(1.035); }
+  to { transform: none; }
+}
+@keyframes gateway-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes gateway-path { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes gateway-wave { from { transform: translateY(-1.5%); } to { transform: translateY(3%); } }
+@media (prefers-reduced-motion: no-preference) {
+  .store-hero .flow-lines { animation: gateway-wave 8s ease-in-out infinite alternate var(--hero-play); }
+  .api-gateway { transition: --glow .52s ease; }
+  .chip-packets path { animation: chip-travel 4.1s var(--delay) linear infinite var(--hero-play); }
+  .chip-out path { animation-direction: reverse; }
+  .chip-in .chip-pulse { animation-delay: calc(var(--delay) - .35s); }
+  .chip-core { animation: chip-float 2.8s ease-in-out infinite alternate-reverse var(--hero-play); }
+  .chip-top { animation: chip-float 2.8s ease-in-out infinite alternate var(--hero-play); }
+  .chip-aura { animation: chip-breathe 2.8s ease-in-out infinite alternate var(--hero-play); }
+  .chip-change { animation: chip-reveal .52s var(--motion-ease); }
+  .chip-sheen { animation: chip-sweep 1.05s .2s ease-out; }
+  .gateway-selector::before { transition: transform .42s var(--motion-ease); }
+  .gateway-controls .gateway-toggle { display: flex; }
+  .gateway-progress {
+    position: absolute;
+    height: 3px;
+    inset: auto 10px 0;
+    border-radius: 2px;
+    background: var(--glow);
+    transform-origin: left;
+    animation: gateway-progress 6.4s linear both var(--hero-play);
+  }
+  .gateway-controls:has(.gateway-selector :focus-visible) .gateway-progress,
+  .api-gateway:has(.gateway-endpoint:focus-visible) .gateway-progress { animation-play-state: paused; }
+  .gateway-endpoint code span { animation: gateway-path .64s steps(var(--chars)) .1s backwards; }
+
+  @media (hover: hover) and (pointer: fine) {
+    .api-gateway:has(.gateway-selector:hover, .gateway-endpoint:hover) .gateway-progress { animation-play-state: paused; }
+    .chip-scene { transition: transform .5s var(--motion-ease); }
+    .api-gateway[data-paused=false] .chip-stage:hover .chip-scene {
+      transform: perspective(860px) rotateX(calc(var(--tilt-y, 0) * -12deg)) rotateY(calc(var(--tilt-x, 0) * 15deg));
+    }
+  }
+}
+@media (max-width: 850px) {
+  .api-gateway { width: min(100%, 460px); margin: auto; }
+  .chip-stage { width: 100%; }
+  .store-hero .flow-lines { mask-image: linear-gradient(transparent, black 68%); }
+}
+@media (max-width: 460px) {
+  .gateway-controls { gap: 2px; padding: 4px; }
+  .gateway-selector button { font-size: 12px; gap: 5px; padding-inline: 8px; }
+  .gateway-selector svg { width: 16px; }
+  .gateway-endpoint { font-size: clamp(9px, 2.5vw, 11px); }
+}
+@media (max-width: 355px) {
+  .gateway-selector svg { display: none; }
+}
+@media (forced-colors: active) {
+  .gateway-selector button[aria-pressed=true] { outline: 2px solid Highlight; }
+  .gateway-progress { background: Highlight; }
 }

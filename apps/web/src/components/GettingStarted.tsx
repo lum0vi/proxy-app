@@ -84,9 +84,11 @@ export function GettingStarted({ keys, pendingId }: { keys?: CustomerKeySummary[
         </button>)}</div>
       <div className="journey-content">
         <div aria-live="polite">
-          <small>{t('ШАГ', 'STEP')} 0{index + 1} / 04</small>
-          <h3>{step.title}</h3>
-          <p>{step.description}</p>
+          <div className="journey-copy" key={index}>
+            <small>{t('ШАГ', 'STEP')} 0{index + 1} / 04</small>
+            <h3>{step.title}</h3>
+            <p>{step.description}</p>
+          </div>
           {active.length > 1 && index >= 1 && <label className="field"><span>{t('Ключ', 'Key')}</span>
             <select value={key?.id} onChange={e => chooseKey(e.target.value)}>{active.map(k => <option key={k.id} value={k.id}>{k.label} · {k.keyHint}</option>)}</select></label>}
           {index === 2 && <div className="journey-clients">{clients.map(([id, name]) =>

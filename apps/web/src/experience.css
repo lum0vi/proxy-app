@@ -50,6 +50,30 @@
 .journey-steps span { background:var(--bg-soft); display:grid; place-items:center; width:32px; height:32px; border-radius:10px }
 .journey-steps [aria-current] { color:var(--primary-strong); background:var(--bg-elevated); border-color:var(--line); box-shadow:var(--card-shadow) }
 .journey-steps [aria-current] span { background:var(--button-gradient); color:#fff }
+/* The highlight shares its first grid cell with the first step, so it tracks
+   the real button size even when labels wrap into two rows. */
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  @supports selector(:has(button)) {
+    .journey-steps { --step-gap:6px; --step-x:0; --step-y:0; isolation:isolate; grid-auto-rows:1fr; gap:var(--step-gap) }
+    .journey-steps::before,.journey-steps button:first-child { grid-area:1/1 }
+    .journey-steps::before {
+      content:''; pointer-events:none; border-radius:12px;
+      border:1px solid var(--line); background:var(--bg-elevated); box-shadow:var(--card-shadow);
+      translate:calc(var(--step-x) * (100% + var(--step-gap))) calc(var(--step-y) * (100% + var(--step-gap)));
+      transition:translate .42s var(--motion-ease);
+    }
+    .journey-steps button { position:relative }
+    .journey-steps button[aria-current] { border-color:transparent; background:transparent; box-shadow:none }
+    .journey-steps:has(button:nth-child(2)[aria-current]) { --step-x:1 }
+    .journey-steps:has(button:nth-child(3)[aria-current]) { --step-x:2 }
+    .journey-steps:has(button:nth-child(4)[aria-current]) { --step-x:3 }
+    @media (max-width:600px) {
+      .journey-steps { --step-gap:3px }
+      .journey-steps:has(button:nth-child(3)[aria-current]) { --step-x:0; --step-y:1 }
+      .journey-steps:has(button:nth-child(4)[aria-current]) { --step-x:1; --step-y:1 }
+    }
+  }
+}
 .journey-content { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:clamp(24px,3.2vw,40px) }
 .journey-content > div { min-width:0 }
 .journey-content small { font:600 12px 'IBM Plex Mono',monospace; color:var(--primary-strong); letter-spacing:.075em }

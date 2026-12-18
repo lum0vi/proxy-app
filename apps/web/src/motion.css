@@ -78,9 +78,21 @@
   .store-actions { animation-delay: 120ms; }
   .store-hero-benefits { animation-delay: 160ms; }
   .api-gateway { animation: surface-enter 550ms var(--motion-ease) 75ms backwards; }
-  .gateway-targets > div { animation: content-enter 400ms var(--motion-ease) 160ms backwards; }
-  .gateway-targets > div:nth-child(2) { animation-delay: 215ms; }
-  .gateway-targets > div:nth-child(3) { animation-delay: 270ms; }
+  .journey-copy { animation: content-enter 360ms var(--motion-ease); }
+  .journey-steps [aria-current] svg { animation: surface-enter 360ms var(--motion-ease); }
+  .store-protocol i.ready { position: relative; }
+  .store-protocol i.ready::after {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    border: 1.5px solid #13b287;
+    border-radius: 50%;
+    animation: status-ring 2.8s ease-out infinite var(--hero-play);
+  }
+  @keyframes status-ring {
+    0% { opacity: .8; scale: .8; }
+    75%, 100% { opacity: 0; scale: 2; }
+  }
 
   /* Use the first few pixels of scroll. Content stays visible without timeline support. */
   @supports (animation-timeline: view()) and (animation-range: entry 0% entry 80px) {
@@ -88,11 +100,20 @@
       from { opacity: .55; translate: 0 12px; }
       to { opacity: 1; translate: 0 0; }
     }
-    :is(.store-section-heading, .provider-benefit, .capability, .store-support,
+    :is(.store-section-heading, .storefront .journey-head, .storefront .journey-box,
+      .storefront .balance-panel, .provider-benefit, .capability, .store-support,
       .purchase-guide-card, .docs-feature-grid article, .docs-steps li, .setup-step):not(:focus-within) {
       animation: reveal-section ease-out backwards;
       animation-timeline: view();
       animation-range: entry 0% entry 90px;
+    }
+    @media (min-width: 851px) {
+      :is(.provider-benefit, .capability, .purchase-guide-card):nth-child(2):not(:focus-within) {
+        animation-range: entry 12px entry 102px;
+      }
+      :is(.provider-benefit, .capability, .purchase-guide-card):nth-child(n+3):not(:focus-within) {
+        animation-range: entry 24px entry 114px;
+      }
     }
   }
 
