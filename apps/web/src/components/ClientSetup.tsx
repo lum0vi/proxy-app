@@ -20,7 +20,13 @@ const systems: { id: SetupSystem; name: string }[] = [
 ];
 const optionId = (model: ModelOption) => `${model.protocol}/${model.model}`;
 
-export function ClientSetup({ models = [], allowExamples = true }: { models?: ModelOption[]; allowExamples?: boolean }) {
+interface ClientSetupProps {
+  models?: ModelOption[];
+  allowExamples?: boolean;
+  onChoose?: (step: 'client' | 'system') => void;
+}
+
+export function ClientSetup({ models = [], allowExamples = true, onChoose }: ClientSetupProps) {
   const { locale } = usePreferences();
   const t = (ru: string, en: string) => locale === 'ru' ? ru : en;
   const [active, setActive] = useState<SetupClient>('codex');
@@ -40,8 +46,8 @@ export function ClientSetup({ models = [], allowExamples = true }: { models?: Mo
   const model = choices.find(choice => optionId(choice) === selectedModel) ?? choices.find(choice => choice.model === defaultModel) ?? choices[0]!;
 
   return <div className="client-setup">
-    <div className="client-pickers" role="group" aria-label={t('Приложение', 'Client')}>
-      {availableClients.map(({ id, name, note, icon: Icon }) => <button key={id} type="button" onClick={() => setActive(id)} aria-pressed={id === client.id}>
+    <div className="client-pickers" role="group" aria-label={t('Приложение', 'Client')} data-tour-target="client">
+      {availableClients.map(({ id, name, note, icon: Icon }) => <button key={id} type="button" onClick={() => { setActive(id); onChoose?.('client'); }} aria-pressed={id === client.id}>
         <Icon size={20} aria-hidden="true"/><span><strong>{name}</strong><small>{note}</small></span>
       </button>)}
     </div>
@@ -51,8 +57,8 @@ export function ClientSetup({ models = [], allowExamples = true }: { models?: Mo
       <p>{t('Выберите свою систему. Команды, пути и конфигурация ниже обновятся автоматически.', 'Choose your system. Commands, paths and configuration below update automatically.')}</p>
       <div className="setup-controls">
         <div><span className="setup-control-label">{t('Операционная система', 'Operating system')}</span>
-          <div className="setup-systems" role="group" aria-label={t('Операционная система', 'Operating system')}>
-            {systems.map(({ id, name }) => <button type="button" key={id} aria-pressed={system === id} onClick={() => setSystem(id)}>{name}</button>)}
+          <div className="setup-systems" role="group" aria-label={t('Операционная система', 'Operating system')} data-tour-target="system">
+            {systems.map(({ id, name }) => <button type="button" key={id} aria-pressed={system === id} onClick={() => { setSystem(id); onChoose?.('system'); }}>{name}</button>)}
           </div>
         </div>
         <label className="field"><span>{t('Модель', 'Model')}</span><select value={optionId(model)} onChange={event => setSelectedModel(event.target.value)}>

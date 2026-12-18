@@ -85,11 +85,6 @@
 .journey-actions button,.journey-clients button { font-size:13px; padding:8px 12px; border:1px solid var(--line); border-radius:10px }
 .journey-clients { margin-top:18px; justify-content:start }
 .journey-clients [aria-pressed=true] { border-color:var(--primary-strong); background:var(--bg-soft); color:var(--primary-strong) }
-.journey.panel .journey-head h2 { font-size:21px }
-.journey.panel .journey-box { border:0; box-shadow:none; margin-top:16px }
-.journey.panel .journey-steps { margin:0 }
-.journey.panel .journey-content { padding:24px 6px 6px }
-.journey.panel .journey-content h3 { font-size:22px }
 .account-tool { margin-top:16px; max-width:100% }
 .account-tool summary { display:flex; gap:10px; align-items:center; color:var(--primary-strong); font-size:15px; font-weight:620; cursor:pointer }
 .account-tool summary::after { content:'+'; margin-left:auto; font-size:20px }

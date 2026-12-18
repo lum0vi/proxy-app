@@ -47,7 +47,7 @@ export function BalanceSliders({ limits, usd, rate, disabled, onChange }: Props)
     onChange(Math.min(max, Math.max(min, value)).toFixed(2));
   }
 
-  return <div className="balance-sliders">
+  return <div className="balance-sliders" data-tour-target="balance">
     <div className="balance-row">
       <div className="balance-label">
         <span>{balanceLabel}</span>

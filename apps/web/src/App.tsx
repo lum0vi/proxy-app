@@ -1,12 +1,13 @@
 import { visibleMotion } from './lib/visibleMotion';
 import { ModelFallbacks } from './components/ModelFallbacks';
-import { GettingStarted } from './components/GettingStarted';
+import { DashboardTour, TourKey } from './components/DashboardTour';
+import { currentTour, dashboardDestination, startTour, tourLink, type Tour } from './lib/dashboard-tour';
 import { BalanceSliders } from './components/BalanceSliders';
 import { CredentialModels } from './components/CredentialModels';
 import type { ModelPool, ModelSelection } from './lib/credential-models';
 import { rubPrice, selectedUsd } from './lib/balance';
 import {
-  Activity, ArrowRight, BarChart3, CircleDollarSign, Clock3,
+  Activity, ArrowRight, BarChart3, CircleDollarSign, Clock3, Compass,
   CreditCard, Eye, Gauge, KeyRound, LayoutDashboard,
   LockKeyhole, LogOut, Menu, MessageCircle, Package, Plus, RefreshCw, Server,
   ShieldCheck, ShoppingBag, SlidersHorizontal, TerminalSquare, UserRound, Users, Wallet,
@@ -14,7 +15,7 @@ import {
 } from 'lucide-react';
 import { Fragment, lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-  Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams,
+  Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useOutletContext, useParams,
 } from 'react-router-dom';
 import { api, ApiError } from './lib/api';
 import { useAuth, type User } from './lib/auth';
@@ -147,7 +148,7 @@ function SetupPage() {
 }
 
 function ScrollToRoute() {
-  const { pathname, search, hash, key } = useLocation();
+  const { pathname, search, hash, key, state } = useLocation();
   const previous = useRef<{ pathname: string; search: string } | null>(null);
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
@@ -155,10 +156,10 @@ function ScrollToRoute() {
       const filterChanged = samePage && previous.current?.search !== search;
       previous.current = { pathname, search };
       if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: samePage ? 'auto' : 'instant' });
-      else if (!filterChanged) window.scrollTo({ top: 0, behavior: samePage ? 'auto' : 'instant' });
+      else if (!filterChanged && !state?.tour) window.scrollTo({ top: 0, behavior: samePage ? 'auto' : 'instant' });
     });
     return () => cancelAnimationFrame(frame);
-  }, [pathname, search, hash, key]);
+  }, [pathname, search, hash, key, state]);
   return null;
 }
 
@@ -319,7 +320,7 @@ function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const navigate = useNavigate();
   const location = useLocation();
   const requested = new URLSearchParams(location.search).get('next');
-  const next = requested && /^\/dashboard(?:[/?]|$)/.test(requested) && !/[\\\r\n]/.test(requested) ? requested : '/dashboard';
+  const next = dashboardDestination(requested);
   const alternative = mode === 'login' ? '/register' : '/login';
   const authLink = requested ? `${alternative}?${new URLSearchParams({ next })}` : alternative;
   const resetLink = requested ? `/password-reset?${new URLSearchParams({ next })}` : '/password-reset';
@@ -339,7 +340,11 @@ function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         await api('/api/auth/register/code', { method: 'POST', body: JSON.stringify({ ...Object.fromEntries(form), ...acceptance }) });
         setCodeSent(true);
         return;
-      } else await register(String(form.get('name')), String(form.get('email')), String(form.get('password')), String(form.get('code')), acceptance);
+      } else {
+        const account = await register(String(form.get('name')), String(form.get('email')), String(form.get('password')), String(form.get('code')), acceptance);
+        navigate('/dashboard', { replace: true, state: { tour: startTour(account.id, next) } });
+        return;
+      }
       navigate(next, { replace: true });
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setBusy(false); }
@@ -502,17 +507,19 @@ const adminNav = [
 ];
 
 function AppShell({ admin = false }: { admin?: boolean }) {
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
   const { user, logout } = useAuth();
   const { t, locale } = usePreferences();
   const navigate = useNavigate();
   const [mobile, setMobile] = useState(false);
   const nav = admin ? adminNav : dashboardNav;
-  return <div className="app-shell">
-    <aside id="app-sidebar" className={mobile ? 'sidebar open' : 'sidebar'}>
+  const tour = !admin && user ? currentTour(state, user.id, pathname) : null;
+  const sidebarOpen = mobile || tour?.step === 'keys' || tour?.step === 'usageHistory';
+  return <div className="app-shell" data-touring={!!tour || undefined}>
+    <aside id="app-sidebar" className={sidebarOpen ? 'sidebar open' : 'sidebar'}>
       <div className="sidebar-head"><Brand/><button className="mobile-close" aria-label={locale === 'ru' ? 'Закрыть меню' : 'Close menu'} onClick={() => setMobile(false)}><X/></button></div>
       <div className="account-chip"><span>{user?.name?.[0]?.toUpperCase() ?? user?.email[0]?.toUpperCase()}</span><div><b>{user?.name ?? user?.email}</b><small>{admin ? t('admin') : user?.email}</small></div></div>
-      <nav>{nav.map(({ to, key, icon: Icon, end }) => <NavLink key={to} to={to} end={end} onClick={() => setMobile(false)}><Icon size={18}/>{t(key)}</NavLink>)}</nav>
+      <nav>{nav.map(({ to, key, icon: Icon, end }) => <NavLink key={to} to={to} end={end} data-tour-target={key} {...tourLink(tour, key)} onClick={() => setMobile(false)}><Icon size={18}/>{t(key)}</NavLink>)}</nav>
       {!admin && <nav className="sidebar-chat" aria-label={t('modelChat')}><NavLink className="sidebar-chat-link" to="/dashboard/chat" onClick={() => setMobile(false)}><ChatIcon size={19}/>{t('modelChat')}</NavLink></nav>}
       <div className="sidebar-foot">
         <a href={supportTelegram.href} target="_blank" rel="noopener noreferrer"><MessageCircle size={17}/>{locale === 'ru' ? 'Помощь' : 'Help'} · {supportTelegram.handle}</a>
@@ -520,11 +527,15 @@ function AppShell({ admin = false }: { admin?: boolean }) {
         <button onClick={() => { void logout().then(() => navigate('/')); }}><LogOut size={17}/>{t('logout')}</button>
       </div>
     </aside>
-    <button className="sidebar-backdrop" data-open={mobile} tabIndex={-1} aria-hidden="true" onClick={() => setMobile(false)}/>
+    <button className="sidebar-backdrop" data-open={sidebarOpen} tabIndex={-1} aria-hidden="true" onClick={() => setMobile(false)}/>
     <div className="app-main">
-      <header className="app-header"><button className="mobile-menu" aria-label={t('openMenu')} aria-controls="app-sidebar" aria-expanded={mobile} onClick={() => setMobile(true)}><Menu/></button><div className="app-header-spacer"/><PreferenceControls/></header>
-      <main key={pathname} className="app-content"><Suspense fallback={<Loading/>}><Outlet/></Suspense></main>
+      <header className="app-header"><button className="mobile-menu" aria-label={t('openMenu')} aria-controls="app-sidebar" aria-expanded={sidebarOpen} onClick={() => setMobile(true)}><Menu/></button><div className="app-header-spacer"/><PreferenceControls/></header>
+      <main key={pathname} className="app-content"><Suspense fallback={<Loading/>}>
+        {/* Skipping from the practice slider can return to the same URL. Never reuse its amount at checkout. */}
+        <Outlet key={tour ? 'practice' : 'account'} context={tour}/>
+      </Suspense></main>
     </div>
+    {tour && <DashboardTour key={tour.step} tour={tour}/>}
   </div>;
 }
 
@@ -550,14 +561,23 @@ function StatusPill({ status, topUp = false }: { status: string; topUp?: boolean
 
 function DashboardOverview() {
   const { t, locale } = usePreferences();
+  const { user } = useAuth();
+  const tour = useOutletContext<Tour | null>();
   const keys = useRemote(() => api<{ keys: CustomerKeySummary[] }>('/api/keys/summary'), []);
   const orders = useRemote(() => api<{ orders: Order[] }>('/api/orders'), []);
   const exchange = useRemote(() => api<{ rates: PriceRates | null }>('/api/price-rates'));
   const active = keys.data?.keys.filter((key) => key.status === 'ACTIVE') ?? [];
+  const pending = orders.data?.orders.find(order => !order.topUpKeyId && (order.status === 'PAID'
+    || order.status === 'PENDING' && Date.parse(order.reservedUntil) > Date.now()));
   const remaining = active.reduce((sum, key) => sum + Math.max(0, Number(key.creditsTotal) - Number(key.creditsUsed)), 0);
   return <>
-    <PageTitle eyebrow="Ksapi / API" title={t('overview')} action={<Link className="button" to="/dashboard/buy"><Plus size={17}/>{t('buyKey')}</Link>}/>
-    {keys.data && <GettingStarted keys={keys.data.keys} pendingId={orders.data?.orders.find(o => !o.topUpKeyId && (o.status === 'PAID' || o.status === 'PENDING' && Date.parse(o.reservedUntil) > Date.now()))?.id}/>}
+    <PageTitle eyebrow="Ksapi / API" title={t('overview')} action={<div className="dashboard-actions">
+      {user && <Link className="button ghost" replace to="/dashboard" state={{ tour: startTour(user.id) }}><Compass size={17}/>{locale === 'ru' ? 'Пройти тур' : 'Take a tour'}</Link>}
+      <Link className="button" to="/dashboard/buy" data-tour-target="welcome" {...tourLink(tour, 'welcome')}><Plus size={17}/>{t('buyKey')}</Link>
+    </div>}/>
+    {pending && !tour && active.length === 0 && <Link className="pending-order-link panel" to={`/dashboard/orders/${pending.id}`}>
+      <Clock3 size={18}/>{locale === 'ru' ? 'Проверить статус заказа' : 'Check order status'}<ArrowRight size={16}/>
+    </Link>}
     <div className="stat-grid">
       <StatCard icon={KeyRound} label={t('activeKeys')} value={keys.loading || keys.error ? '—' : String(active.length)} accent="violet"/>
       <StatCard icon={Wallet} label={t('remainingCredit')} value={keys.loading || keys.error ? '—' : money(remaining, locale, 'USD', 4)} accent="green" detail={!keys.loading && !keys.error && <PriceCurrencies usd={remaining} rates={exchange.data?.rates ?? null} loading={exchange.loading}/>}/>
@@ -602,6 +622,12 @@ function TopUpLink({ apiKey, compact = false }: { apiKey: CustomerKeySummary; co
 }
 
 function KeysPage() {
+  const tour = useOutletContext<Tour | null>();
+  if (tour) return <TourKey tour={tour}/>;
+  return <AccountKeys/>;
+}
+
+function AccountKeys() {
   const { t, locale } = usePreferences();
   const exchange = useRemote(() => api<{ rates: PriceRates | null }>('/api/price-rates'));
   const remote = useRemote(() => api<{ keys: CustomerKeySummary[] }>('/api/keys/summary'), []);
@@ -788,6 +814,7 @@ function PaymentTiming({ pending = false }: { pending?: boolean }) {
 }
 
 function BuyPage() {
+  const tour = useOutletContext<Tour | null>();
   const { t, locale } = usePreferences();
   const ru = locale === 'ru';
   const navigate = useNavigate();
@@ -831,7 +858,7 @@ function BuyPage() {
   useEffect(() => { setOfferAccepted(false); }, [product?.id, topUpKeyId, method, currency, usd, rateText]);
 
   async function purchase() {
-    if (!product || !available || !method || busy || needsRate || !offerAccepted || (toppingUp && !key)) return;
+    if (tour || !product || !available || !method || busy || needsRate || !offerAccepted || (toppingUp && !key)) return;
     setBusy(true);
     setError('');
     try {
@@ -862,7 +889,9 @@ function BuyPage() {
   }
 
   return <><PageTitle title={t(toppingUp ? 'topUp' : 'buyKey')} eyebrow={key ? `${key.label} · ${key.keyHint}` : undefined}/>
-    {catalog.loading || (toppingUp && keys.loading) ? <Loading/> : catalog.error ? <ErrorState message={catalog.error} retry={catalog.reload}/>
+    {tour && !catalog.loading && (!product || !limits || catalog.error) ? <section className="panel" data-tour-target="balance">
+      {ru ? 'Выбор суммы временно недоступен. Можно продолжить тур.' : 'The calculator is unavailable. You can continue the tour.'}
+    </section> : catalog.loading || (toppingUp && keys.loading) ? <Loading/> : catalog.error ? <ErrorState message={catalog.error} retry={catalog.reload}/>
       : toppingUp && keys.error ? <ErrorState message={keys.error} retry={keys.reload}/>
       : !product || !limits ? <section className="panel"><p>{toppingUp
         ? (ru ? 'Сейчас этот ключ нельзя пополнить.' : 'Top-up is unavailable for this key.')
@@ -900,7 +929,7 @@ function BuyPage() {
         </button>)}</div>
         {!sbpAvailable && !method && <p className="store-muted" role="status">{ru ? 'Оплата через СБП временно недоступна.' : 'SBP is temporarily unavailable.'}</p>}
       </section></div>
-      {product && <aside className="order-summary"><h2>{ru ? 'Ваш заказ' : 'Your order'}</h2>
+      {product && <aside className="order-summary" inert={!!tour}><h2>{ru ? 'Ваш заказ' : 'Your order'}</h2>
         {toppingUp ? <p>{ru ? 'Вся сумма поступит на баланс выбранного ключа. Продолжайте пользоваться теми же настройками.' : 'The full payment goes to the selected key balance. Keep using the same client settings.'}</p>
         : <><dl><div><dt>{ru ? 'Срок действия' : 'Validity'}</dt><dd>{product.durationDays ? `${product.durationDays} ${t('days')}` : t('noExpiry')}</dd></div>
           <div><dt>{t('concurrentModelRequests')}</dt><dd>{product.concurrencyLimit}</dd></div>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, CircleCheck, KeyRound, Send, TerminalSquare, UserRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronRight, KeyRound, Send, TerminalSquare, UserRound } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { usePreferences } from '../lib/preferences';
 import type { CustomerKey, CustomerKeySummary } from '../lib/store';
@@ -12,20 +12,19 @@ const destinations = [
   ['chat', 'AI Chat'], ['codex', 'Codex'], ['claude', 'Claude Code'], ['opencode', 'OpenCode'], ['curl', 'curl'], ['node', 'Node.js'],
 ] as const;
 
-export function GettingStarted({ keys, pendingId }: { keys?: CustomerKeySummary[]; pendingId?: string }) {
+export function GettingStarted() {
   const { user } = useAuth();
   const ru = usePreferences().locale === 'ru';
   const t = (a: string, b: string) => ru ? a : b;
   const [selected, select] = useState<number>();
   const [keyId, chooseKey] = useState('');
   const [chosenClient, chooseClient] = useState('chat');
-  const [expanded, expand] = useState<boolean>();
   const { data } = useRemote(async () => {
-    if (!user || keys) return null;
+    if (!user) return null;
     const result = await api<{ keys: CustomerKeySummary[] }>('/api/keys/summary');
     return { ...result, owner: user.id };
-  }, [user?.id, !!keys]);
-  const list = keys ?? (data && data.owner === user?.id ? data.keys : []);
+  }, [user?.id]);
+  const list = data && data.owner === user?.id ? data.keys : [];
   const active = list.filter(k => k.status === 'ACTIVE' && Number(k.creditsUsed) < Number(k.creditsTotal)
     && (!k.expiresAt || Date.parse(k.expiresAt) > Date.now()));
   const key = active.find(k => k.id === keyId) ?? active[0];
@@ -33,9 +32,8 @@ export function GettingStarted({ keys, pendingId }: { keys?: CustomerKeySummary[
   const started = Boolean(key?.lastUsedAt && Number(key.creditsUsed) > 0);
   const stage = !user ? 0 : !key ? 1 : started ? 4 : 2;
   const index = selected ?? Math.min(stage, 3);
-  const open = expanded ?? !(keys && started);
   const setup = key ? `/dashboard/keys/${key.id}/setup` : '/setup';
-  const showClients = index === 2 && open && Boolean(key);
+  const showClients = index === 2 && Boolean(key);
   const catalog = useRemote(async () => {
     if (!showClients || !key) return null;
     const result = await api<{ key: CustomerKey }>(`/api/keys/${key.id}/catalog`);
@@ -50,15 +48,14 @@ export function GettingStarted({ keys, pendingId }: { keys?: CustomerKeySummary[
   const steps = [
     { icon: UserRound, label: t('Аккаунт', 'Account'), title: user ? t('Вы уже вошли', 'You’re signed in') : t('Создайте аккаунт', 'Create your account'),
       description: user ? t('В кабинете хранятся ваши ключи, заказы и история расхода.', 'Manage keys, orders and usage in your dashboard.')
-        : t('Укажите почту, придумайте пароль и подтвердите адрес кодом из письма. В кабинете вы сможете продолжить с этого шага.', 'Enter your email, choose a password and verify your address with the emailed code. Resume here in your dashboard.'),
+        : t('Укажите почту, придумайте пароль и подтвердите адрес кодом из письма. После регистрации мини-тур покажет, где купить и подключить ключ.', 'Enter your email, choose a password and verify your address with the emailed code. After sign-up, take a short tour to learn how to buy and connect a key.'),
       href: user ? '/dashboard' : '/register', action: user ? t('В кабинет', 'Dashboard') : t('Зарегистрироваться', 'Sign up') },
-    { icon: KeyRound, label: t('API-ключ', 'API key'), title: key ? t('Ключ готов', 'Your key is ready') : pendingId ? t('Проверьте заказ', 'Check your order') : topUp ? t('Пополните ключ', 'Top up your key') : t('Выберите баланс', 'Choose your balance'),
+    { icon: KeyRound, label: t('API-ключ', 'API key'), title: key ? t('Ключ готов', 'Your key is ready') : topUp ? t('Пополните ключ', 'Top up your key') : t('Выберите баланс', 'Choose your balance'),
       description: key ? t('Откройте «API-ключи» и скопируйте нужный ключ. Храните его как пароль. Каждый ключ можно настроить отдельно.', 'Open API Keys and copy the key you need. Treat it as a password. Each key has separate settings.')
-        : pendingId ? t('Проверьте статус оплаты. Если вы уже оплатили заказ, дождитесь зачисления.', 'Check the payment status. If you have already paid, wait for the credit.')
         : topUp ? t('Выберите нужный ключ в разделе «Расход». После пополнения настройки сохранятся.', 'Choose the key in Usage. Its settings stay the same after a top-up.')
         : t('Укажите сумму, проверьте цену в рублях и оплатите заказ по СБП. После подтверждения оплаты ключ появится в кабинете.', 'Set your balance, check the price in rubles and pay via SBP. The key appears in your dashboard once payment is confirmed.'),
-      href: key ? '/dashboard/keys' : pendingId ? '/dashboard/orders/' + pendingId : topUp ? '/dashboard/usage?key=' + topUp.id : user ? '/dashboard/buy' : '/#pricing',
-      action: key ? t('Мои ключи', 'My keys') : pendingId ? t('Мой заказ', 'My order') : topUp ? t('К пополнению', 'Top up') : t('Выбрать сумму', 'Choose balance') },
+      href: key ? '/dashboard/keys' : topUp ? '/dashboard/usage?key=' + topUp.id : user ? '/dashboard/buy' : '/#pricing',
+      action: key ? t('Мои ключи', 'My keys') : topUp ? t('К пополнению', 'Top up') : t('Выбрать сумму', 'Choose balance') },
     { icon: TerminalSquare, label: t('Подключение', 'Connect'), title: t('Где будете работать?', 'Where will you use it?'),
       description: !client ? t('Для этого ключа сейчас нет моделей. Проверьте каталог в кабинете.', 'No models are currently available for this key. Check your catalog.')
         : chat ? t('Скопируйте ключ из кабинета, добавьте его в настройках AI Chat и выберите доступную модель.', 'Copy your key from the dashboard, add it in AI Chat settings and select a model.')
@@ -70,14 +67,12 @@ export function GettingStarted({ keys, pendingId }: { keys?: CustomerKeySummary[
       href: usage, action: t('Проверить расход', 'Check usage') },
   ];
   const step = steps[index]!;
-  return <section className={keys ? 'journey panel' : 'journey store-section'} id="how" aria-labelledby="how-title">
+  return <section className="journey store-section" id="how" aria-labelledby="how-title">
     <div className="journey-head">
-      <h2 id="how-title">{keys ? t('Быстрый старт', 'Quick start') : t('От регистрации до первого ответа', 'From sign-up to your first reply')}</h2>
-      {keys ? <button className="button small ghost" onClick={() => expand(!open)} aria-expanded={open}>
-        {started && <CircleCheck size={16}/>}{open ? t('Свернуть', 'Collapse') : t('Показать шаги', 'Show steps')}<ChevronDown size={16}/>
-      </button> : <Link to="/setup">{t('Инструкции для ПК', 'Desktop guides')} <ArrowRight size={16}/></Link>}
+      <h2 id="how-title">{t('От регистрации до первого ответа', 'From sign-up to your first reply')}</h2>
+      <Link to="/setup">{t('Инструкции для ПК', 'Desktop guides')} <ArrowRight size={16}/></Link>
     </div>
-    {open && <div className="journey-box">
+    <div className="journey-box">
       <div className="journey-steps">{steps.map(({ label, icon: Icon }, i) =>
         <button key={i} onClick={() => select(i)} aria-current={index === i ? 'step' : undefined}>
           <span>{stage > i ? <Check size={17}/> : <Icon size={17}/>}</span>{label}
@@ -102,6 +97,6 @@ export function GettingStarted({ keys, pendingId }: { keys?: CustomerKeySummary[
           </div>
         </div>
       </div>
-    </div>}
+    </div>
   </section>;
 }

@@ -23,7 +23,7 @@ interface AuthValue {
   loading: boolean;
   refresh: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string, code: string, acceptance: RegistrationAcceptance) => Promise<void>;
+  register: (name: string, email: string, password: string, code: string, acceptance: RegistrationAcceptance) => Promise<User>;
   logout: () => Promise<void>;
 }
 
@@ -50,6 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     register: async (name, email, password, code, acceptance) => {
       const result = await api<{ user: User }>('/api/auth/register', { method: 'POST', body: JSON.stringify({ name, email, password, code, ...acceptance }) });
       setUser(result.user);
+      return result.user;
     },
     logout: async () => {
       await api('/api/auth/logout', { method: 'POST' });
