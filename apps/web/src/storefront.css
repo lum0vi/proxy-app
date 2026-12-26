@@ -1,4 +1,34 @@
-.marketing-page { background: var(--bg); }
+/* Keep the contours behind the page without clipping sticky navigation. */
+.marketing-page, .docs-page {
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse 44% 45% at 0 45%, #649eff1a, transparent),
+    radial-gradient(ellipse 45% 40% at 100% 60%, #5499ff1a, transparent),
+    var(--bg);
+  background-size: 100% 1280px;
+}
+:is(.marketing-page, .docs-page)::before,
+:is(.marketing-page, .docs-page)::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: 0 auto 0 0;
+  width: clamp(285px, 50% - 365px, 700px);
+  background: url('./flow-contours.svg') left top / 100% 1280px repeat-y;
+  opacity: .18;
+  mask-image: linear-gradient(to right, black, transparent 78%);
+}
+:is(.marketing-page, .docs-page)::after {
+  inset-inline: auto 0;
+  transform: scaleX(-1);
+  background-position-y: -550px;
+}
+@media (max-width: 1280px) {
+  :is(.marketing-page, .docs-page)::before,
+  :is(.marketing-page, .docs-page)::after { opacity: .085; }
+}
 .public-header {
   position: sticky;
   top: 0;
@@ -118,18 +148,42 @@
 .store-hero {
   --hero-play: var(--motion-state, paused);
   --hero-accent: var(--primary-strong);
-  --hero-tint: color-mix(in srgb, var(--hero-accent) 8%, var(--bg-elevated));
+  --sky-x: min(76%, 50% + 410px);
+  --sky-y: 48%;
+  --sky-glow: #f8fcff;
+  --sky-light: #b7e5ff45;
+  --sky-blue: #6296ff51;
+  --sky-base: linear-gradient(118deg, #f8fbff, #fff 21%, #f6faff 48%, #e8f0ff);
   position: relative;
   isolation: isolate;
   color: var(--text);
   background:
-    radial-gradient(ellipse 52% 85% at 81% 57%, #6699ff38, transparent),
-    linear-gradient(120deg, var(--bg-elevated), var(--hero-tint));
+    radial-gradient(ellipse 28% 47% at var(--sky-x) var(--sky-y), var(--sky-glow) 5%, transparent 95%),
+    radial-gradient(ellipse 38% 65% at calc(var(--sky-x) + 10%) calc(var(--sky-y) - 25%), var(--sky-light), transparent),
+    radial-gradient(ellipse 47% 85% at var(--sky-x) var(--sky-y), var(--sky-blue), transparent),
+    var(--sky-base);
   border-bottom: 1px solid var(--line);
   overflow: hidden;
 }
 [data-theme="dark"] .store-hero {
-  background: radial-gradient(ellipse 52% 85% at 77% 52%, #245ae63b, transparent), var(--bg);
+  --sky-glow: #4789ff38;
+  --sky-light: #17c6ff10;
+  --sky-blue: #1749bc52;
+  --sky-base: var(--bg);
+}
+.store-hero .flow-lines {
+  color: #467ff4;
+  opacity: .21;
+}
+@media (max-width: 850px) {
+  .store-hero {
+    --sky-y: calc(100% - min(42vw, 270px));
+    background-image:
+      radial-gradient(ellipse 53% min(42vw, 270px) at 50% var(--sky-y), var(--sky-glow), transparent),
+      radial-gradient(ellipse 72% min(56vw, 360px) at 73% calc(var(--sky-y) - 12%), var(--sky-light), transparent),
+      radial-gradient(ellipse 90% min(72vw, 460px) at 50% var(--sky-y), var(--sky-blue), transparent),
+      linear-gradient(var(--bg-elevated), var(--bg));
+  }
 }
 .flow-lines {
   position: absolute;
@@ -210,35 +264,9 @@
 .store-section-heading > a, .store-faq > div:last-child > a { display: inline-flex; align-items: center; gap: 8px; color: var(--primary-strong); font-size: 14px; font-weight: 700; }
 .store-section-heading.centered { flex-direction: column; align-items: center; text-align: center; }
 .store-section-heading.centered p { max-width: 74ch; margin-inline: auto; }
-.capabilities-subtitle { display: block; margin-top: 10px; font-size: clamp(19px, 2vw, 24px); font-weight: 650; letter-spacing: -.025em; color: var(--primary-strong); }
 .store-section-heading > a:hover, .store-faq > div:last-child > a:hover { text-decoration: underline; text-underline-offset: 4px; }
 
 .comparison-eyebrow { display: inline-flex; align-items: center; gap: 8px; color: var(--primary-strong); font: 600 11px/1.5 'IBM Plex Mono', monospace; letter-spacing: .1em; margin-bottom: 14px; }
-.capabilities-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
-.capability {
-  display: flex; flex-direction: column; align-items: flex-start;
-  padding: clamp(22px, 3vw, 34px); border: 1px solid var(--line); border-radius: var(--radius);
-  background: var(--bg-elevated);
-}
-.capability-icon {
-  display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px;
-  color: var(--primary-strong); background: color-mix(in srgb, var(--primary) 20%, var(--bg-elevated));
-}
-.capability h3 { margin: 20px 0 8px; font-size: clamp(19px, 2vw, 24px); letter-spacing: -.035em; }
-.capability p { margin: 0; max-width: 49ch; line-height: 1.6; color: var(--text-soft); }
-.capability-chat {
-  border-color: color-mix(in srgb, var(--primary-strong) 38%, var(--line));
-  background: linear-gradient(115deg, var(--bg-elevated), color-mix(in srgb, var(--primary) 17%, var(--bg-elevated)));
-}
-.capability-chat .capability-icon { background: linear-gradient(120deg, #3067c8, #3e75d4); color: var(--button-ink); }
-[data-theme="dark"] .capability-chat .capability-icon { background: linear-gradient(120deg, #2c5fb9, #3b70cd); }
-.capability-action { display: inline-flex; align-items: center; gap: 8px; padding-top: 18px; margin-top: auto; color: var(--primary-strong); font-weight: 700; font-size: 14px; }
-.capability-chat:is(:hover, :focus-visible) { border-color: var(--primary-strong); }
-@media (prefers-reduced-motion: no-preference) {
-  .capability-action svg { transition: transform var(--motion-control) var(--motion-ease); }
-  .capability-chat:is(:hover, :focus-visible) .capability-action svg { transform: translateX(4px); }
-}
-@media (max-width: 640px) { .capabilities-grid { grid-template-columns: 1fr; } }
 .store-support { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(245px, 1fr); align-items: center; gap: 35px; padding: 40px; border: 1px solid var(--line-strong); border-radius: 24px; background: radial-gradient(ellipse at top right, color-mix(in srgb, var(--primary) 15%, transparent), transparent 65%), var(--bg-elevated); }
 .store-support h2 { margin: 0; font-size: clamp(29px, 4vw, 46px); letter-spacing: -.045em; }
 .support-copy > p { color: var(--text-soft); line-height: 1.7; margin: 17px 0 12px; }

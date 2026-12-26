@@ -1,35 +1,41 @@
-import { ArrowRight, Bot, BriefcaseBusiness, SquareTerminal } from 'lucide-react';
+import { ArrowRight, Layers } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { usePreferences } from '../lib/preferences';
-import { ChatIcon } from './ChatIcon';
+import { AgentSteps, ApiFlow, CodeEditor, DailyChat } from './CapabilityScenes';
+import { capabilityTilt } from './capabilityTilt';
+import './capabilities.css';
 
 export function Capabilities() {
   const { locale } = usePreferences();
   const ru = locale === 'ru';
   const cards = [
-    { icon: BriefcaseBusiness, title: ru ? 'AI для бизнеса' : 'AI for business',
-      text: ru ? 'Интегрируйте искусственный интеллект в свои продукты и бизнес-процессы через единый API.' : 'Integrate AI into your products and business processes through a single API.' },
-    { icon: Bot, title: ru ? 'AI-агенты' : 'AI agents',
-      text: ru ? 'Создайте агента, который разбирает обращения, находит нужные данные и готовит ответы.' : 'Build an agent that sorts requests, finds relevant data, and drafts replies.' },
-    { icon: SquareTerminal, title: ru ? 'AI-программирование' : 'AI-assisted coding',
-      text: ru ? 'Пишите и проверяйте код в Codex, Claude Code или OpenCode с одним API-ключом.' : 'Write and review code in Codex, Claude Code, or OpenCode with one API key.' },
+    { scene: ApiFlow, title: ru ? 'AI для бизнеса' : 'AI for business',
+      text: ru ? 'Интегрируйте AI в свои продукты и бизнес-процессы.' : 'Integrate AI into your products and business processes.' },
+    { scene: AgentSteps, title: ru ? 'AI-агенты' : 'AI agents',
+      text: ru ? 'Создавайте ИИ агентов для автоматизации задач.' : 'Build AI agents to automate tasks.' },
+    { scene: CodeEditor, title: ru ? 'AI-программирование' : 'AI-assisted coding',
+      text: ru ? 'Пишите код быстрее с ведущими AI-моделями.' : 'Write code faster with leading AI models.' },
   ];
-  return <section className="store-section" id="compare" aria-labelledby="capabilities-title">
-    <header className="store-section-heading"><div>
+  return <section className="store-section capabilities" id="compare" aria-labelledby="capabilities-title">
+    <header className="store-section-heading centered"><div>
+      <span className="capabilities-subtitle"><Layers size={15} aria-hidden="true"/>{ru ? 'Возможности KsApi' : 'KsApi capabilities'}</span>
       <h2 id="capabilities-title">{ru ? 'AI для каждого' : 'AI for everyone'}</h2>
-      <span className="capabilities-subtitle">{ru ? 'Возможности KsApi' : 'KsApi capabilities'}</span>
       <p>{ru ? 'От повседневных задач до сложных технологических проектов.' : 'From everyday tasks to complex engineering projects.'}</p>
     </div></header>
     <div className="capabilities-grid">
-      {cards.map(({ icon: Icon, title, text }) => <article className="capability" key={title}>
-        <span className="capability-icon"><Icon size={22}/></span>
-        <h3>{title}</h3><p>{text}</p>
+      {cards.map(({ scene: Scene, title, text }) => <article ref={capabilityTilt} className={Scene === ApiFlow ? 'capability capability-business' : 'capability'} key={title}>
+        <div className="capability-copy">
+          <h3>{title}</h3><p>{text}</p>
+        </div>
+        <Scene/>
       </article>)}
-      <Link className="capability capability-chat" to="/dashboard/chat?from=%2F" aria-labelledby="everyday-ai-title everyday-ai-action">
-        <span className="capability-icon"><ChatIcon size={22}/></span>
-        <h3 id="everyday-ai-title">{ru ? 'AI на каждый день' : 'Everyday AI'}</h3>
-        <p>{ru ? 'Разберите сложную тему, придумайте идею или составьте план на неделю вместе с AI-чатом.' : 'Explore a tricky topic, brainstorm ideas, or plan your week in AI Chat.'}</p>
-        <span className="capability-action" id="everyday-ai-action">{ru ? 'Перейти в AI-чат' : 'Open AI Chat'} <ArrowRight size={16}/></span>
+      <Link ref={capabilityTilt} className="capability capability-chat" to="/dashboard/chat?from=%2F" aria-labelledby="everyday-ai-title everyday-ai-action">
+        <div className="capability-copy">
+          <h3 id="everyday-ai-title">{ru ? 'AI на каждый день' : 'Everyday AI'}</h3>
+          <p>{ru ? 'Учитесь и создавайте вместе с AI.' : 'Learn and create with AI.'}</p>
+          <span className="capability-action" id="everyday-ai-action">{ru ? 'Перейти в AI-чат' : 'Open AI Chat'} <ArrowRight size={16}/></span>
+        </div>
+        <DailyChat/>
       </Link>
     </div>
   </section>;

@@ -13,7 +13,7 @@ import { Capabilities } from './Capabilities';
 import { SupportSection } from './Support';
 import { GettingStarted } from './GettingStarted';
 import { Planet } from './planet/Planet';
-import { FlowLines } from './FlowLines';
+import { HeroFlowLines } from './FlowLines';
 import { visibleMotion } from '../lib/visibleMotion';
 import { ProviderBenefits } from './ProviderBenefits';
 import { PurchaseGuideLinks } from './PurchaseGuideLinks';
@@ -47,7 +47,7 @@ export function Storefront() {
     : { headline: 'One API key', accent: 'for AI models', description: 'Use GPT, Claude and Gemini in AI Chat, Codex or your own app. Top up in rubles and pay as you go.', choose: 'Buy an API key', setup: 'Get started', keyPrice: 'API key balance', packages: 'Choose your balance in USD or the price in rubles. Both amounts update together.', calculation: 'What does a request cost?', calcNote: 'Compare models with your own context and estimate your usage.', models: 'Models and rates', rates: 'Retail rates in USD per million tokens or per image. Model availability updates automatically.' };
   return <main className="storefront" id="main">
     <section className="store-hero" ref={visibleMotion}>
-      <FlowLines/>
+      <HeroFlowLines/>
       <div className="shell-width store-hero-layout">
         <div className="store-hero-copy">
           <div className="store-protocol"><i className={available ? 'ready' : ''}/>{catalog.loading ? (ru ? 'Проверяем доступ' : 'Checking availability') : available ? (ru ? 'Ключи доступны' : 'Keys available') : (ru ? 'Покупка пока недоступна' : 'Purchases unavailable')}</div>

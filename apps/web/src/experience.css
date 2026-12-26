@@ -14,54 +14,6 @@
 .store-hero-copy > p { max-width:490px; line-height:1.58 }
 .store-section { padding-block:clamp(46px,4.7vw,72px) }
 .journey.store-section { padding-top:clamp(40px,4vw,60px) }
-.journey-head { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:14px }
-.journey-head h2 { margin:0; font-size:clamp(27px,3vw,39px); font-weight:670; line-height:1.14; letter-spacing:-.047em }
-.journey-head a { display:inline-flex; gap:8px; align-items:center; font-size:14px; font-weight:620; color:var(--primary-strong) }
-.journey-box { margin-top:28px; background:var(--bg-elevated); border:1px solid var(--line); border-radius:22px; box-shadow:var(--card-shadow) }
-.journey-steps { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; margin:7px; padding:5px; background:var(--bg); border-radius:16px }
-.journey-steps button,.journey-actions button,.journey-clients button {
-  display:flex; align-items:center; justify-content:center; gap:10px; padding:10px;
-  background:none; color:var(--text-soft); border-radius:12px; border:1px solid transparent; font-weight:590; font-size:15px;
-}
-.journey-steps button:hover,.journey-clients button:hover,.journey-actions button:enabled:hover { color:var(--primary-strong); background:var(--bg-soft) }
-.journey-steps span { background:var(--bg-soft); display:grid; place-items:center; width:32px; height:32px; border-radius:10px }
-.journey-steps [aria-current] { color:var(--primary-strong); background:var(--bg-elevated); border-color:var(--line); box-shadow:var(--card-shadow) }
-.journey-steps [aria-current] span { background:var(--button-gradient); color:#fff }
-/* The highlight shares its first grid cell with the first step, so it tracks
-   the real button size even when labels wrap into two rows. */
-@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
-  @supports selector(:has(button)) {
-    .journey-steps { --step-gap:6px; --step-x:0; --step-y:0; isolation:isolate; grid-auto-rows:1fr; gap:var(--step-gap) }
-    .journey-steps::before,.journey-steps button:first-child { grid-area:1/1 }
-    .journey-steps::before {
-      content:''; pointer-events:none; border-radius:12px;
-      border:1px solid var(--line); background:var(--bg-elevated); box-shadow:var(--card-shadow);
-      translate:calc(var(--step-x) * (100% + var(--step-gap))) calc(var(--step-y) * (100% + var(--step-gap)));
-      transition:translate .42s var(--motion-ease);
-    }
-    .journey-steps button { position:relative }
-    .journey-steps button[aria-current] { border-color:transparent; background:transparent; box-shadow:none }
-    .journey-steps:has(button:nth-child(2)[aria-current]) { --step-x:1 }
-    .journey-steps:has(button:nth-child(3)[aria-current]) { --step-x:2 }
-    .journey-steps:has(button:nth-child(4)[aria-current]) { --step-x:3 }
-    @media (max-width:600px) {
-      .journey-steps { --step-gap:3px }
-      .journey-steps:has(button:nth-child(3)[aria-current]) { --step-x:0; --step-y:1 }
-      .journey-steps:has(button:nth-child(4)[aria-current]) { --step-x:1; --step-y:1 }
-    }
-  }
-}
-.journey-content { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:clamp(24px,3.2vw,40px) }
-.journey-content > div { min-width:0 }
-.journey-content small { font:600 12px 'IBM Plex Mono',monospace; color:var(--primary-strong); letter-spacing:.075em }
-.journey-content h3 { font-size:clamp(21px,2.1vw,28px); letter-spacing:-.04em; font-weight:650; margin:10px 0 }
-.journey-content p { max-width:62ch; font-size:15px; line-height:1.65; color:var(--text-soft); margin:0 }
-.journey-content .field { margin-top:12px; max-width:360px }
-.journey-actions { display:grid; gap:12px; flex:none }
-.journey-actions > div,.journey-clients { display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:center }
-.journey-actions button,.journey-clients button { font-size:13px; padding:8px 12px; border:1px solid var(--line); border-radius:10px }
-.journey-clients { margin-top:18px; justify-content:start }
-.journey-clients [aria-pressed=true] { border-color:var(--primary-strong); background:var(--bg-soft); color:var(--primary-strong) }
 .account-tool { margin-top:16px; max-width:100% }
 .account-tool summary { display:flex; gap:10px; align-items:center; color:var(--primary-strong); font-size:15px; font-weight:620; cursor:pointer }
 .account-tool summary::after { content:'+'; margin-left:auto; font-size:20px }
@@ -78,28 +30,14 @@
 .account-rule button { margin-inline-start:auto }
 .setup-mode,.setup-walk { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; align-items:center }
 .setup-mode { font-weight:600; color:var(--primary-strong); font-size:14px }
-@media(max-width:1000px) {
-  .journey-steps button { gap:6px; font-size:14px; padding:8px }
-  .journey-steps span { width:28px; height:28px }
-}
 @media(max-width:850px) {
   .store-hero .store-hero-layout { padding-block:48px 36px }
   .store-hero-copy { text-align:center }
   .store-hero h1 span { margin-inline:auto }
   .store-hero-copy > p { margin-inline:auto }
   .store-hero-benefits,.store-actions { justify-content:center }
-  .journey-steps button { flex-direction:column; font-size:12px; padding:8px 3px }
-  .journey-content { flex-direction:column; align-items:stretch }
-  .journey-actions { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center }
 }
 @media(max-width:600px) {
   .store-hero .store-hero-layout { padding-block:36px 26px; gap:24px }
   .store-actions .button.large { padding-inline:10px; flex:1; min-height:48px }
-  .journey-steps { grid-template-columns:1fr 1fr; gap:3px; margin:5px }
-  .journey-steps button { flex-direction:row; padding:6px; justify-content:flex-start; font-size:12px }
-  .journey-steps span { width:22px; height:24px; border-radius:7px }
-  .journey-steps svg { width:14px }
-  .journey-content { padding:18px; gap:18px }
-  .journey-actions .button { width:100% }
-  .journey-actions > div { width:100%; justify-content:space-between }
 }

@@ -33,7 +33,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :is(button, .button, a[href], summary, .field input, .field select, textarea,
+  :is(button, .button, a[href], .capability, summary, .field input, .field select, textarea,
     .model-chat-history li, .payment-options i, .preference-controls svg, .public-nav a::after) {
     transition-property: background-color, color, border-color, box-shadow, opacity, filter, transform, scale, translate;
     transition-duration: var(--motion-control);
@@ -46,7 +46,7 @@
   }
 
   :is(.button, a) > .lucide-arrow-right, .support-contact > svg:last-child,
-  .provider-model-logo, .capability-icon {
+  .provider-model-logo {
     transition: translate var(--motion-panel) var(--motion-ease);
   }
   .preference-controls [aria-expanded="true"] svg { transform: rotate(90deg); }
@@ -61,8 +61,8 @@
     .button:not(:disabled):active { translate: 0 0; }
     :is(.button, a):hover > .lucide-arrow-right { translate: 3px 0; }
     .support-contact:hover > svg:last-child { translate: 2px -2px; }
-    .provider-benefit:hover .provider-model-logo, .capability:hover .capability-icon { translate: 0 -4px; }
-    .capability-chat:hover, .purchase-guide-card:hover {
+    .provider-benefit:hover .provider-model-logo { translate: 0 -4px; }
+    .capability:hover, .purchase-guide-card:hover {
       translate: 0 -3px;
       box-shadow: var(--shadow);
     }
@@ -80,8 +80,6 @@
   .planet-stage { animation: surface-enter 550ms var(--motion-ease) 75ms backwards; }
   .store-hero .flow-lines { animation: hero-wave 8s ease-in-out infinite alternate var(--hero-play); }
   @keyframes hero-wave { from { transform: translateY(-1.5%); } to { transform: translateY(3%); } }
-  .journey-copy { animation: content-enter 360ms var(--motion-ease); }
-  .journey-steps [aria-current] svg { animation: surface-enter 360ms var(--motion-ease); }
   .store-protocol i.ready { position: relative; }
   .store-protocol i.ready::after {
     content: '';
@@ -102,7 +100,7 @@
       from { opacity: .55; translate: 0 12px; }
       to { opacity: 1; translate: 0 0; }
     }
-    :is(.store-section-heading, .storefront .journey-head, .storefront .journey-box,
+    :is(.store-section-heading, .storefront .journey-steps,
       .storefront .balance-panel, .provider-benefit, .capability, .store-support,
       .purchase-guide-card, .docs-feature-grid article, .docs-steps li, .setup-step):not(:focus-within) {
       animation: reveal-section ease-out backwards;

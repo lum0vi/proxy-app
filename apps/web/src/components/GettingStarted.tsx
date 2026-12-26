@@ -1,102 +1,130 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, ChevronRight, KeyRound, Send, TerminalSquare, UserRound } from 'lucide-react';
-import { useAuth } from '../lib/auth';
+import { ArrowLeft, ArrowRight, ArrowUpRight, Bot, CheckCircle2, KeyRound, LockKeyhole, Mail, UserRound, X } from 'lucide-react';
 import { usePreferences } from '../lib/preferences';
-import type { CustomerKey, CustomerKeySummary } from '../lib/store';
-import { acceptsClient } from '../lib/setup-guide';
-import { api } from '../lib/api';
-import { useRemote } from '../lib/useRemote';
+import type { SetupClient } from '../lib/setup-guide';
+import './getting-started.css';
 
-const destinations = [
-  ['chat', 'AI Chat'], ['codex', 'Codex'], ['claude', 'Claude Code'], ['opencode', 'OpenCode'], ['curl', 'curl'], ['node', 'Node.js'],
-] as const;
+const clients = [
+  { id: 'chat', name: 'AI Chat', code: 'API Key' },
+  { id: 'codex', name: 'Codex', code: 'KSAPI_API_KEY' },
+  { id: 'claude', name: 'Claude Code', code: 'ANTHROPIC_AUTH_TOKEN' },
+  { id: 'opencode', name: 'OpenCode', code: 'options.apiKey' },
+  { id: 'curl', name: 'curl', code: 'Authorization: Bearer' },
+  { id: 'node', name: 'Node.js', code: 'process.env.KSAPI_API_KEY' },
+] as const satisfies readonly { id: SetupClient | 'chat'; name: string; code: string }[];
+
+const chatUrl = '/dashboard/chat?from=%2F';
+const demoKey = 'pk_live_••••••••';
 
 export function GettingStarted() {
-  const { user } = useAuth();
   const ru = usePreferences().locale === 'ru';
   const t = (a: string, b: string) => ru ? a : b;
-  const [selected, select] = useState<number>();
-  const [keyId, chooseKey] = useState('');
-  const [chosenClient, chooseClient] = useState('chat');
-  const { data } = useRemote(async () => {
-    if (!user) return null;
-    const result = await api<{ keys: CustomerKeySummary[] }>('/api/keys/summary');
-    return { ...result, owner: user.id };
-  }, [user?.id]);
-  const list = data && data.owner === user?.id ? data.keys : [];
-  const active = list.filter(k => k.status === 'ACTIVE' && Number(k.creditsUsed) < Number(k.creditsTotal)
-    && (!k.expiresAt || Date.parse(k.expiresAt) > Date.now()));
-  const key = active.find(k => k.id === keyId) ?? active[0];
-  const topUp = !key && list.find(k => k.status === 'EXHAUSTED' && k.topUpProductIds.length > 0);
-  const started = Boolean(key?.lastUsedAt && Number(key.creditsUsed) > 0);
-  const stage = !user ? 0 : !key ? 1 : started ? 4 : 2;
-  const index = selected ?? Math.min(stage, 3);
-  const setup = key ? `/dashboard/keys/${key.id}/setup` : '/setup';
-  const showClients = index === 2 && Boolean(key);
-  const catalog = useRemote(async () => {
-    if (!showClients || !key) return null;
-    const result = await api<{ key: CustomerKey }>(`/api/keys/${key.id}/catalog`);
-    return result.key;
-  }, [showClients, key?.id]);
-  const options = showClients && catalog.data?.id === key?.id ? catalog.data?.modelOptions : undefined;
-  const clients = destinations.filter(([id]) => !options || options.some(m =>
-    id === 'chat' ? m.protocol !== 'IMAGES' && m.protocol !== 'VIDEOS' : acceptsClient(id, m.protocol)));
-  const client = clients.some(([id]) => id === chosenClient) ? chosenClient : clients[0]?.[0];
-  const chat = client === 'chat';
-  const usage = key ? '/dashboard/usage?key=' + key.id : '/dashboard/usage';
+  const [index, setIndex] = useState(0);
+  const [client, setClient] = useState<typeof clients[number]>(clients[0]);
+  const guide = useRef<HTMLDialogElement>(null);
   const steps = [
-    { icon: UserRound, label: t('Аккаунт', 'Account'), title: user ? t('Вы уже вошли', 'You’re signed in') : t('Создайте аккаунт', 'Create your account'),
-      description: user ? t('В кабинете хранятся ваши ключи, заказы и история расхода.', 'Manage keys, orders and usage in your dashboard.')
-        : t('Укажите почту, придумайте пароль и подтвердите адрес кодом из письма. После регистрации мини-тур покажет, где купить и подключить ключ.', 'Enter your email, choose a password and verify your address with the emailed code. After sign-up, take a short tour to learn how to buy and connect a key.'),
-      href: user ? '/dashboard' : '/register', action: user ? t('В кабинет', 'Dashboard') : t('Зарегистрироваться', 'Sign up') },
-    { icon: KeyRound, label: t('API-ключ', 'API key'), title: key ? t('Ключ готов', 'Your key is ready') : topUp ? t('Пополните ключ', 'Top up your key') : t('Выберите баланс', 'Choose your balance'),
-      description: key ? t('Откройте «API-ключи» и скопируйте нужный ключ. Храните его как пароль. Каждый ключ можно настроить отдельно.', 'Open API Keys and copy the key you need. Treat it as a password. Each key has separate settings.')
-        : topUp ? t('Выберите нужный ключ в разделе «Расход». После пополнения настройки сохранятся.', 'Choose the key in Usage. Its settings stay the same after a top-up.')
-        : t('Укажите сумму, проверьте цену в рублях и оплатите заказ по СБП. После подтверждения оплаты ключ появится в кабинете.', 'Set your balance, check the price in rubles and pay via SBP. The key appears in your dashboard once payment is confirmed.'),
-      href: key ? '/dashboard/keys' : topUp ? '/dashboard/usage?key=' + topUp.id : user ? '/dashboard/buy' : '/#pricing',
-      action: key ? t('Мои ключи', 'My keys') : topUp ? t('К пополнению', 'Top up') : t('Выбрать сумму', 'Choose balance') },
-    { icon: TerminalSquare, label: t('Подключение', 'Connect'), title: t('Где будете работать?', 'Where will you use it?'),
-      description: !client ? t('Для этого ключа сейчас нет моделей. Проверьте каталог в кабинете.', 'No models are currently available for this key. Check your catalog.')
-        : chat ? t('Скопируйте ключ из кабинета, добавьте его в настройках AI Chat и выберите доступную модель.', 'Copy your key from the dashboard, add it in AI Chat settings and select a model.')
-        : t('Выберите систему и модель в инструкции, затем следуйте шагам для клиента. Если клиент недоступен для этого ключа, выберите другой.', 'Choose your OS and model in the setup guide. If this client is not available for your key, choose another.'),
-      href: !client ? setup : chat ? '/dashboard/chat' : setup + '#setup-' + client + '-1', action: !client ? t('Проверить модели', 'Check models') : chat ? t('Открыть AI Chat', 'Open AI Chat') : t('К инструкции', 'View setup') },
-    { icon: Send, label: t('Первый запрос', 'First request'), title: started ? t('Есть расход по ключу', 'Usage recorded') : t('Проверьте подключение', 'Test your connection'),
-      description: started ? t('В разделе «Расход» проверьте модель, статус ответа и списание. Здесь же можно пополнить ключ без смены настроек.', 'Check the model, response status and charge in Usage. You can also top up without changing your settings.')
-        : t('Отправьте короткое сообщение, например «Ответь одним словом: привет». Запрос платный. После ответа откройте «Расход» и проверьте статус и стоимость.', 'Send a short message like “Reply with the word hello”. This is a paid request. Check the status and cost in Usage after the reply.'),
-      href: usage, action: t('Проверить расход', 'Check usage') },
-  ];
-  const step = steps[index]!;
+    { title: t('Регистрация', 'Registration'), hint: t('Создайте аккаунт KsApi.', 'Create a KsApi account.'),
+      description: t('Укажите почту, придумайте пароль и подтвердите адрес кодом из письма.', 'Enter your email, choose a password and verify your address with the emailed code.'),
+      action: t('Зарегистрироваться', 'Sign up'), to: '/register' },
+    { title: t('Получение API-ключа', 'Get an API key'), hint: t('Получите доступ к AI-моделям.', 'Get access to AI models.'),
+      description: t('Выберите баланс и скопируйте API-ключ из кабинета. Храните его как пароль.', 'Choose a balance and copy the API key from your dashboard. Keep it safe like a password.'),
+      action: t('Мои ключи', 'My keys'), to: '/dashboard/keys' },
+    { title: t('Подключение', 'Connect'), hint: t('Настройте удобный инструмент.', 'Set up your preferred tool.'),
+      description: t('Выберите инструмент и добавьте API-ключ в его настройки.', 'Choose a tool and add your API key in its settings.'),
+      action: t('Открыть инструкцию', 'View guide'), to: client.id === 'chat' ? null : '/setup#setup-' + client.id + '-1' },
+    { title: t('Первый запрос', 'First request'), hint: t('Начните работу с AI.', 'Start using AI.'),
+      description: t('Отправьте запрос к выбранной модели. Проверьте статус ответа и списание в разделе «Расход».', 'Send a request to your chosen model. Check the response status and cost in Usage.'),
+      action: t('Проверить расход', 'Check usage'), to: '/dashboard/usage' },
+  ] as const;
+  const openGuide = () => guide.current?.showModal();
+  const connectLabel = steps[2].action + ' · ' + client.name;
+  const terminal = <>
+    <span>{client.name} · {t('Подключение', 'Connection')}<ArrowUpRight size={18}/></span>
+    <code>{client.code} <b>{demoKey}</b></code>
+    <small><CheckCircle2 size={15}/>{t('Подключено', 'Connected')}</small>
+  </>;
+
   return <section className="journey store-section" id="how" aria-labelledby="how-title">
-    <div className="journey-head">
+    <header className="store-section-heading centered"><div>
+      <span className="journey-label">{t('Быстрый старт', 'Quick start')}</span>
       <h2 id="how-title">{t('От регистрации до первого ответа', 'From sign-up to your first reply')}</h2>
-      <Link to="/setup">{t('Инструкции для ПК', 'Desktop guides')} <ArrowRight size={16}/></Link>
-    </div>
-    <div className="journey-box">
-      <div className="journey-steps">{steps.map(({ label, icon: Icon }, i) =>
-        <button key={i} onClick={() => select(i)} aria-current={index === i ? 'step' : undefined}>
-          <span>{stage > i ? <Check size={17}/> : <Icon size={17}/>}</span>{label}
-        </button>)}</div>
-      <div className="journey-content">
-        <div aria-live="polite">
-          <div className="journey-copy" key={index}>
-            <small>{t('ШАГ', 'STEP')} 0{index + 1} / 04</small>
-            <h3>{step.title}</h3>
-            <p>{step.description}</p>
-          </div>
-          {active.length > 1 && index >= 1 && <label className="field"><span>{t('Ключ', 'Key')}</span>
-            <select value={key?.id} onChange={e => chooseKey(e.target.value)}>{active.map(k => <option key={k.id} value={k.id}>{k.label} · {k.keyHint}</option>)}</select></label>}
-          {index === 2 && <div className="journey-clients">{clients.map(([id, name]) =>
-            <button key={id} aria-pressed={client === id} onClick={() => chooseClient(id)}>{name}</button>)}</div>}
+      <p>{t('Начните работу с ведущими AI-моделями за четыре шага.', 'Get started with leading AI models in four steps.')}</p>
+    </div></header>
+    <div className="journey-layout">
+      <ol className="journey-steps">
+        {steps.map(({ title, hint, description, action, to }, i) => <li key={i}>
+          <button type="button" aria-current={index === i ? 'step' : undefined} aria-controls="journey-preview" onClick={() => setIndex(i)}>
+            <span className="journey-number">0{i + 1}</span>
+            <strong>{title}</strong>
+            <span className="journey-description">{index === i ? description : hint}</span>
+          </button>
+          {index === i && (to
+            ? <Link className="journey-action" to={to}>{action}<ArrowRight size={15}/></Link>
+            : <button className="journey-action" type="button" onClick={openGuide}>{action}<ArrowRight size={15}/></button>)}
+        </li>)}
+      </ol>
+      <div className="journey-preview" id="journey-preview">
+        <span className="journey-counter" aria-live="polite">{t('Шаг', 'Step')} 0{index + 1} / 04</span>
+        <div className="journey-stage" key={index}>
+          {index === 0 && <Link className="journey-form" to={steps[0].to} aria-label={steps[0].action}>
+            <UserRound size={32}/>
+            <strong>{t('Создайте аккаунт', 'Create your account')}</strong>
+            <span className="journey-field"><Mail size={17}/><span>hello@example.com</span></span>
+            <span className="journey-field"><LockKeyhole size={17}/><span>••••••••••</span></span>
+            <span className="journey-submit">{t('Регистрация', 'Sign up')}<ArrowRight size={17}/></span>
+          </Link>}
+          {index === 1 && <>
+            <Link className="journey-pass" to={steps[1].to} aria-label={steps[1].action}>
+              <span><KeyRound size={36}/>KsApi</span>
+              <small>API ACCESS</small><code>{demoKey}</code>
+            </Link>
+            <div className="journey-key-info">
+              <strong>{t('Ваш API-ключ', 'Your API key')}</strong><code>{demoKey}</code>
+              <small><CheckCircle2 size={15}/>{t('Ключ готов к использованию', 'Your key is ready')}</small>
+            </div>
+          </>}
+          {index === 2 && <>
+            <div className="journey-clients" role="group" aria-labelledby="journey-clients-title">
+              <strong id="journey-clients-title">{t('Где будете работать?', 'Where will you work?')}</strong>
+              {clients.map(item => <button key={item.id} type="button" aria-pressed={client.id === item.id} onClick={() => setClient(item)}>{item.name}</button>)}
+            </div>
+            {steps[2].to
+              ? <Link className="journey-terminal" aria-label={connectLabel} to={steps[2].to}>{terminal}</Link>
+              : <button className="journey-terminal" aria-label={connectLabel} type="button" onClick={openGuide}>{terminal}</button>}
+          </>}
+          {index === 3 && <>
+            <Link className="journey-chat" to={chatUrl} aria-label={t('Открыть AI Chat', 'Open AI Chat')}>
+              <span>{t('Привет! Расскажи о себе.', 'Hello! Tell me about yourself.')}</span>
+              <div>
+                <strong><Bot size={21}/>{t('AI-ассистент', 'AI assistant')}<ArrowUpRight size={18}/></strong>
+                <p>{t('Привет! Я помогу тебе с учёбой, работой и новыми идеями.', 'Hi! I can help you study, work and explore new ideas.')}</p>
+              </div>
+            </Link>
+            <Link to={steps[3].to} className="journey-stats">
+              <strong>{t('Статистика запроса', 'Request details')}</strong>
+              <span>{t('Статус', 'Status')}<b>200 OK</b></span>
+              <span>{t('Расход', 'Usage')}<b>{t('Зафиксирован', 'Recorded')}</b></span>
+            </Link>
+          </>}
         </div>
-        <div className="journey-actions">
-          <Link className="button" to={step.href}>{step.action}<ArrowRight size={16}/></Link>
-          <div>
-            <button disabled={index === 0} onClick={() => select(index - 1)} aria-label={t('Предыдущий шаг', 'Previous step')}><ArrowLeft size={17}/></button>
-            {index < 3 && <button onClick={() => select(index + 1)}>{t('Далее', 'Next')}<ChevronRight size={16}/></button>}
-          </div>
+        <div className="journey-controls">
+          <button type="button" aria-label={t('Предыдущий шаг', 'Previous step')} disabled={!index} onClick={() => setIndex(index - 1)}><ArrowLeft size={17}/></button>
+          {steps.map(({ title }, i) => <button type="button" className="journey-dot" key={i} aria-label={title} aria-current={index === i ? 'step' : undefined} onClick={() => setIndex(i)}/>)}
+          <button type="button" aria-label={t('Следующий шаг', 'Next step')} disabled={index === steps.length - 1} onClick={() => setIndex(index + 1)}><ArrowRight size={17}/></button>
         </div>
       </div>
     </div>
+    <Link className="journey-guides" to="/setup">{t('Инструкции для ПК', 'Desktop guides')}<ArrowUpRight size={16}/></Link>
+    <dialog className="journey-guide" ref={guide} aria-labelledby="journey-chat-guide">
+      <button type="button" onClick={() => guide.current?.close()} aria-label={t('Закрыть', 'Close')}><X size={20}/></button>
+      <h3 id="journey-chat-guide">{t('Подключение AI Chat', 'Connect AI Chat')}</h3>
+      <ol>
+        <li>{t('Скопируйте ключ в разделе «Мои ключи».', 'Copy your key from My keys.')}</li>
+        <li>{t('Откройте AI Chat и нажмите «Добавьте API-ключ Ksapi» над полем сообщения.', 'Open AI Chat and click “Add a Ksapi API key” above the message box.')}</li>
+        <li>{t('Вставьте ключ, сохраните его и выберите модель.', 'Paste the key, save it and select a model.')}</li>
+      </ol>
+      <Link className="button" to={chatUrl}>{t('Открыть AI Chat', 'Open AI Chat')}<ArrowRight size={16}/></Link>
+    </dialog>
   </section>;
 }
