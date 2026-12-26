@@ -6,12 +6,15 @@ import { GoogleGenAI } from '@google/genai';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import { sql } from '../db/index.js';
+import { CHECKOUT_OFFER_VERSION } from '../legal/offer.js';
 import { config } from '../config.js';
 import { sessionCookieName } from '../auth/session.js';
 import { decryptSecret, encryptSecret, sha256 } from '../lib/crypto.js';
 import { createOrder, markOrderPaid, tryFulfillPaidOrder } from '../services/orders.js';
 import { refreshUpstreamCatalog } from '../services/upstream-catalog.js';
 import { processVideoJobs, refreshVideoJob } from './videos.js';
+
+const offerAcceptance = { offerAccepted: true, offerVersion: CHECKOUT_OFFER_VERSION, offerIp: '203.0.113.7' } as const;
 
 const integration = process.env.RUN_INTEGRATION_TESTS === 'true' ? describe : describe.skip;
 
@@ -24,6 +27,8 @@ integration('native SDKs, images and durable video billing', () => {
   let videoCalls = 0;
   let adminHeaders: { cookie: string };
   const rootSlug = `sdk-${randomUUID()}`;
+  const originalVideoFlag = config.VIDEO_GENERATION_ENABLED;
+  let customerHeaders: { cookie: string };
   const headers = (index = 0) => ({ authorization: `Bearer ${keys[index]}` });
   const balance = async () => (await sql<{ used: string }[]>`SELECT credits_used::text AS used FROM api_keys WHERE id = ${keyIds[0]!}`)[0]!.used;
   const videoBody = (prompt = 'lake') => ({ model: 'video-test', prompt, seconds: '4', size: '1280x720' });
@@ -84,6 +89,7 @@ integration('native SDKs, images and durable video billing', () => {
     });
     upstream.post('/v1/videos', async (request, reply) => {
       const body = await bodyOf(request); videoCalls++;
+      if (request.headers.authorization === `Bearer ${rootSlug}-video-busy`) return reply.code(429).send({ error: { code: 'rate_limit_exceeded' } });
       if (body.prompt === 'reject') return reply.code(422).send({ error: { message: 'private upstream detail' } });
       if (body.prompt === 'ambiguous') return reply.code(503).send({ error: { message: 'private upstream detail' } });
       const id = `provider_video_${videoCalls}`;
@@ -107,7 +113,7 @@ integration('native SDKs, images and durable video billing', () => {
       credentials.push(cred!.id); await refreshUpstreamCatalog(cred!.id);
     }
     const [product] = await sql<{ id: string }[]>`INSERT INTO products(pool_id, name, slug, wholesale_credits, currency, duration_days, concurrency_limit)
-      VALUES (${pools[0]!}, 'SDK test', ${rootSlug}, 50, 'USDT', NULL, 4) RETURNING id`;
+      VALUES (${pools[0]!}, 'SDK test', ${rootSlug}, 50, 'USD', NULL, 4) RETURNING id`;
     productId = product!.id;
     for (let index = 0; index < 3; index++) {
       const [user] = await sql<{ id: string }[]>`INSERT INTO users(email, name, password_hash, role)
@@ -118,11 +124,17 @@ integration('native SDKs, images and durable video billing', () => {
         await sql`INSERT INTO sessions(user_id, token_hash, expires_at) VALUES (${user!.id}, ${sha256(`${config.SESSION_SECRET}:${token}`)}, now() + interval '1 hour')`;
         adminHeaders = { cookie: `${sessionCookieName}=${token}` }; continue;
       }
-      const order = await createOrder({ userId: user!.id, userEmail: `${rootSlug}-${index}@example.test`, productId, paymentProvider: 'mock' });
+      const order = await createOrder({ ...offerAcceptance, userId: user!.id, userEmail: `${rootSlug}-${index}@example.test`, productId, paymentProvider: 'mock' });
       await sql.begin(tx => markOrderPaid(String(order.id), tx)); await tryFulfillPaidOrder(String(order.id));
       const [key] = await sql<{ id: string; encryptedKey: string }[]>`SELECT id, encrypted_key FROM api_keys WHERE user_id = ${user!.id}`;
       keyIds.push(key!.id); keys.push(decryptSecret(key!.encryptedKey));
+      if (index === 0) {
+        const token = randomUUID();
+        await sql`INSERT INTO sessions(user_id, token_hash, expires_at) VALUES (${user!.id}, ${sha256(`${config.SESSION_SECRET}:${token}`)}, now() + interval '1 hour')`;
+        customerHeaders = { cookie: `${sessionCookieName}=${token}` };
+      }
     }
+    Object.assign(config, { VIDEO_GENERATION_ENABLED: true });
     app = await buildApp(); await app.listen({ host: '127.0.0.1', port: 0 });
     origin = `http://127.0.0.1:${(app.server.address() as { port: number }).port}`;
     client = new OpenAI({ apiKey: keys[0]!, baseURL: `${origin}/v1`, maxRetries: 0 });
@@ -131,6 +143,7 @@ integration('native SDKs, images and durable video billing', () => {
   });
 
   afterAll(async () => {
+    Object.assign(config, { VIDEO_GENERATION_ENABLED: originalVideoFlag });
     await app?.close(); await upstream?.close();
     if (users.length) {
       await sql`DELETE FROM video_jobs WHERE api_key_id IN ${sql(keyIds)}`;
@@ -141,6 +154,40 @@ integration('native SDKs, images and durable video billing', () => {
       await sql`DELETE FROM users WHERE id IN ${sql(users)}`;
     }
     if (pools.length) { await sql`DELETE FROM products WHERE pool_id IN ${sql(pools)}`; await sql`DELETE FROM upstream_credentials WHERE pool_id IN ${sql(pools)}`; await sql`DELETE FROM upstream_pools WHERE id IN ${sql(pools)}`; }
+  });
+
+  it('disables new videos before parsing or billing and removes them from user catalogs', async () => {
+    const calls = seen.filter(entry => entry.url === '/v1/videos').length;
+    const before = await balance();
+    const usage = await sql`SELECT id FROM usage_records WHERE api_key_id = ${keyIds[0]!} AND model = 'video-test'`;
+    Object.assign(config, { VIDEO_GENERATION_ENABLED: false });
+    try {
+      const request = await app.inject({ method: 'POST', url: '/v1/videos', headers: { ...headers(), 'content-type': 'application/json' },
+        payload: '{' });
+      expect(request.statusCode).toBe(503);
+      expect(request.json().error.code).toBe('VIDEO_GENERATION_DISABLED');
+      const alternate = await app.inject({ method: 'POST', url: '/v1/chat/completions', headers: headers(),
+        payload: { model: 'video-test', messages: [{ role: 'user', content: 'lake' }] } });
+      expect(alternate.statusCode).toBe(404);
+      const image = await app.inject({ method: 'POST', url: '/v1/images/generations', headers: headers(1),
+        payload: { model: 'image-test', prompt: 'lake', n: 1 } });
+      expect(image.statusCode).toBe(200);
+      expect(image.json().data[0].b64_json).toBe('aW1hZ2U=');
+      const [imageUsage] = await sql`SELECT retail_cost::text FROM usage_records WHERE request_id = ${String(image.headers['x-proxy-request-id'])}`;
+      expect(imageUsage?.retailCost).toBe('0.03000000');
+      const models = await app.inject({ url: '/v1/models', headers: headers() });
+      expect(models.json().data.map((entry: { id: string }) => entry.id)).toContain('image-test');
+      expect(models.json().data.map((entry: { id: string }) => entry.id)).not.toContain('video-test');
+      for (const url of ['/api/keys', `/api/keys/${keyIds[0]}/catalog`, '/api/products']) {
+        const response = await app.inject({ url, headers: customerHeaders });
+        expect(response.statusCode).toBe(200);
+        expect(response.body).toContain('image-test');
+        expect(response.body).not.toContain('video-test');
+      }
+      expect(await balance()).toBe(before);
+      expect(await sql`SELECT id FROM usage_records WHERE api_key_id = ${keyIds[0]!} AND model = 'video-test'`).toEqual(usage);
+      expect(seen.filter(entry => entry.url === '/v1/videos')).toHaveLength(calls);
+    } finally { Object.assign(config, { VIDEO_GENERATION_ENABLED: true }); }
   });
 
   it('supports native model discovery and retrieval in official SDKs', async () => {
@@ -218,9 +265,12 @@ integration('native SDKs, images and durable video billing', () => {
     expect((await app.inject({ method: 'GET', url: `/v1/videos/${id}`, headers: headers(1) })).statusCode).toBe(404);
     expect((await app.inject({ method: 'GET', url: `/v1/videos/${id}/content`, headers: headers() })).statusCode).toBe(409);
     videos.get(job.upstreamId)!.status = 'completed';
-    await Promise.all([refreshVideoJob(id.slice(6), true), refreshVideoJob(id.slice(6), true)]);
-    expect((await client.videos.retrieve(id)).status).toBe('completed');
-    expect(Buffer.from(await (await client.videos.downloadContent(id)).arrayBuffer()).toString()).toBe('mock-mp4-content');
+    Object.assign(config, { VIDEO_GENERATION_ENABLED: false });
+    try {
+      await Promise.all([refreshVideoJob(id.slice(6), true), refreshVideoJob(id.slice(6), true)]);
+      expect((await client.videos.retrieve(id)).status).toBe('completed');
+      expect(Buffer.from(await (await client.videos.downloadContent(id)).arrayBuffer()).toString()).toBe('mock-mp4-content');
+    } finally { Object.assign(config, { VIDEO_GENERATION_ENABLED: true }); }
     expect(Number(await balance()) - Number(before)).toBeCloseTo(0.8, 8);
     const replay = await app.inject({ method: 'POST', url: '/v1/videos', headers: { ...headers(), 'idempotency-key': idempotency }, payload: videoBody() });
     expect(replay.json().status).toBe('completed'); expect(videoCalls).toBe(calls + 1);
@@ -244,7 +294,8 @@ integration('native SDKs, images and durable video billing', () => {
     expect(await sql`SELECT 1 FROM request_leases l JOIN video_jobs j ON j.lease_id = l.id WHERE j.id = ${result.id.slice(6)}`).toHaveLength(0);
   });
 
-  it('retains uncertain reservations, exposes admin review and never retries ambiguous generation', async () => {
+  it('retains uncertain reservations, exposes admin review and never retries ambiguous generation', async ({ onTestFinished }) => {
+    onTestFinished(async () => { await sql`UPDATE upstream_credentials SET routing_retry_at = NULL WHERE id = ${credentials[4]!}`; });
     const before = await balance(); const idempotency = randomUUID(); const calls = videoCalls;
     const create = () => app.inject({ method: 'POST', url: '/v1/videos', headers: { ...headers(), 'idempotency-key': idempotency }, payload: videoBody('ambiguous') });
     const response = await create(); const id = (response.json().id as string).slice(6);
@@ -284,15 +335,47 @@ integration('native SDKs, images and durable video billing', () => {
     } finally { await sql`UPDATE api_keys SET credits_total = ${original!.total} WHERE id = ${keyIds[0]!}`; }
   });
 
-  it('buys 1, 2 and 5 USDT top-ups and their RUB equivalents without changing the existing key', async () => {
-    const rate = config.USDT_RUB_RATE; Object.assign(config, { USDT_RUB_RATE: '82.43' });
+  it('moves a rejected video submission and its durable hold together, then polls and settles only the accepted job', async () => {
+    const idempotency = randomUUID();
+    const before = await balance();
+    const calls = videoCalls;
+    await sql`UPDATE upstream_pools SET routing_priority = 20 WHERE id = ${pools[4]!}`;
+    const [backup] = await sql`INSERT INTO upstream_pools(name, slug, base_url, protocol, parent_pool_id)
+      SELECT 'Video alternative', ${rootSlug + '-video-busy'}, base_url, protocol, parent_pool_id
+      FROM upstream_pools WHERE id = ${pools[4]!} RETURNING id`;
+    pools.push(backup!.id);
+    await sql`INSERT INTO model_rates(pool_id,model,per_second,media_options)
+      SELECT ${backup!.id}, model, 0.05, media_options FROM model_rates WHERE pool_id = ${pools[4]!}`;
+    const [busy] = await sql`INSERT INTO upstream_credentials(pool_id, label, encrypted_key, key_hint)
+      VALUES (${backup!.id}, 'Busy', ${encryptSecret(rootSlug + '-video-busy')}, 'masked') RETURNING id`;
+    await refreshUpstreamCatalog(busy!.id);
+    const create = () => app.inject({ method: 'POST', url: '/v1/videos',
+      headers: { ...headers(), 'idempotency-key': idempotency }, payload: videoBody('retry-video') });
+    const result = await create();
+    expect(result.json().status).toBe('queued');
+    const id = String(result.json().id).slice(6);
+    const [job] = await sql`SELECT j.upstream_id, j.upstream_credential_id, j.accounting, l.retail_reserved_cost::text AS held,
+      l.upstream_credential_id AS reserved_on, u.upstream_credential_id AS billed_on FROM video_jobs j
+      JOIN request_leases l ON l.id = j.lease_id JOIN usage_records u ON u.request_id = j.request_id WHERE j.id = ${id}`;
+    expect(job).toMatchObject({ upstreamCredentialId: credentials[4], reservedOn: credentials[4], billedOn: credentials[4],
+      held: '0.80000000', accounting: { credential: { id: credentials[4], encryptedKey: '' } } });
+    expect(videoCalls).toBe(calls + 2);
+    videos.get(job!.upstreamId)!.status = 'completed';
+    await refreshVideoJob(id, true);
+    expect((await create()).json().status).toBe('completed');
+    expect(videoCalls).toBe(calls + 2);
+    expect(Number(await balance()) - Number(before)).toBeCloseTo(0.8, 8);
+  });
+
+  it('buys 1, 2 and 5 USD top-ups and their RUB equivalents without changing the existing key', async () => {
+    const rate = config.USD_RUB_RATE; Object.assign(config, { USD_RUB_RATE: '82.43' });
     const [before] = await sql<{ total: string; hash: string }[]>`SELECT credits_total::text AS total, key_hash AS hash FROM api_keys WHERE id = ${keyIds[1]!}`;
     try {
       for (const amount of [1, 2, 5]) {
         const [product] = await sql<{ id: string }[]>`INSERT INTO products(pool_id, name, slug, wholesale_credits, currency, duration_days, concurrency_limit)
-          VALUES (${pools[0]!}, 'Small package', ${`${rootSlug}-small-${amount}`}, ${amount / 2}, 'USDT', NULL, 1) RETURNING id`;
-        for (const paymentCurrency of ['USDT', 'RUB'] as const) {
-          const order = await createOrder({ productId: product!.id, userId: users[1]!, userEmail: `${rootSlug}-1@example.test`,
+          VALUES (${pools[0]!}, 'Small package', ${`${rootSlug}-small-${amount}`}, ${amount / 2}, 'USD', NULL, 1) RETURNING id`;
+        for (const paymentCurrency of ['USD', 'RUB'] as const) {
+          const order = await createOrder({ ...offerAcceptance, productId: product!.id, userId: users[1]!, userEmail: `${rootSlug}-1@example.test`,
             paymentProvider: 'mock', paymentCurrency, topUpKeyId: keyIds[1]! });
           expect(Number(order.amount)).toBeCloseTo(amount * (paymentCurrency === 'RUB' ? 82.43 : 1), 2);
           expect(Number(order.creditAmount)).toBe(amount);
@@ -302,6 +385,6 @@ integration('native SDKs, images and durable video billing', () => {
       }
       const [after] = await sql<{ total: string; hash: string }[]>`SELECT credits_total::text AS total, key_hash AS hash FROM api_keys WHERE id = ${keyIds[1]!}`;
       expect(Number(after!.total) - Number(before!.total)).toBe(16); expect(after!.hash).toBe(before!.hash);
-    } finally { Object.assign(config, { USDT_RUB_RATE: rate }); }
+    } finally { Object.assign(config, { USD_RUB_RATE: rate }); }
   });
 });

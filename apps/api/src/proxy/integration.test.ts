@@ -1,14 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
 import { sessionCookieName } from '../auth/session.js';
 import { config } from '../config.js';
 import { sql } from '../db/index.js';
+import { CHECKOUT_OFFER_VERSION } from '../legal/offer.js';
 import { decryptSecret, encryptSecret, hashPassword, sha256 } from '../lib/crypto.js';
 import { createOrder } from '../services/orders.js';
 import { refreshUpstreamCatalog } from '../services/upstream-catalog.js';
+
+const offerAcceptance = { offerAccepted: true, offerVersion: CHECKOUT_OFFER_VERSION, offerIp: '203.0.113.7' } as const;
 
 const integration = process.env.RUN_INTEGRATION_TESTS === 'true' ? describe : describe.skip;
 
@@ -91,6 +94,7 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
       const body = request.body as Record<string, unknown>;
       seenInference.push({ endpoint: request.url, body, headers: request.headers });
       if (body.input === 'private-http-error') return reply.code(400).send({ error: { message: 'Integration provider private diagnostic' } });
+      if (body.input === 'long-context') return reply.code(400).send({ error: { code: 'context_length_exceeded', message: 'private diagnostic' } });
       if (body.input === 'private-stream-error') {
         reply.hijack();
         reply.raw.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -153,7 +157,7 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
     credentialId = credential!.id;
     const [product] = await sql<{ id: string }[]>`
       INSERT INTO products (pool_id, name, slug, wholesale_credits, currency, duration_days, concurrency_limit)
-      VALUES (${poolId}, 'Integration key', ${`${slug}-product`}, 10, 'USDT', NULL, 2)
+      VALUES (${poolId}, 'Integration key', ${`${slug}-product`}, 10, 'USD', NULL, 2)
       RETURNING id
     `;
     productId = product!.id;
@@ -182,7 +186,7 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
     await app.ready();
     for (const userId of userIds.slice(0, 2)) {
       const headers = await session(userId);
-      const created = await app.inject({ method: 'POST', url: '/api/orders', headers, payload: { productId, paymentProvider: 'mock' } });
+      const created = await app.inject({ method: 'POST', url: '/api/orders', headers, payload: { ...offerAcceptance, productId, paymentProvider: 'mock' } });
       expect(created.statusCode).toBe(201);
       const { order } = created.json();
       const paid = await app.inject({ method: 'POST', url: `/api/payments/mock/${order.id}/complete`, headers });
@@ -228,7 +232,7 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
     `;
     expect(assigned[0]?.count).toBe(2);
 
-    await expect(createOrder({
+    await expect(createOrder({ ...offerAcceptance,
       userId: userIds[2]!,
       userEmail: `${slug}-2@example.test`,
       productId,
@@ -243,18 +247,25 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
 
   it('blocks legacy mock keys and their top-ups after switching to production', async () => {
     const beforeCalls = seenInference.length;
-    const beforeMode = config.NODE_ENV;
+    const original = { NODE_ENV: config.NODE_ENV, ALLOW_MOCK_PAYMENTS: config.ALLOW_MOCK_PAYMENTS,
+      paymentMethods: config.paymentMethods, USD_RUB_RATE: config.USD_RUB_RATE };
     const [owned] = await sql<{ id: string }[]>`SELECT id FROM api_keys WHERE user_id = ${userIds[0]!}`;
-    Object.assign(config, { NODE_ENV: 'production' });
+    const outbound = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected outbound request'));
+    Object.assign(config, { NODE_ENV: 'production', ALLOW_MOCK_PAYMENTS: false, paymentMethods: ['prodamus'], USD_RUB_RATE: '87' });
     try {
       const response = await app.inject({ method: 'POST', url: '/v1/responses', headers: auth(),
         payload: { model: 'integration-model', input: 'test' } });
       expect(response.statusCode).toBe(403);
       expect(response.json().error.code).toBe('TEST_KEY_DISABLED');
       expect(seenInference).toHaveLength(beforeCalls);
-      await expect(createOrder({ userId: userIds[0]!, userEmail: 'test@example.test', productId,
-        paymentProvider: 'mock', topUpKeyId: owned!.id })).rejects.toMatchObject({ code: 'KEY_TOP_UP_UNAVAILABLE' });
-    } finally { Object.assign(config, { NODE_ENV: beforeMode }); }
+      await expect(createOrder({ ...offerAcceptance, userId: userIds[0]!, userEmail: 'test@example.test', productId,
+        paymentProvider: 'prodamus', paymentCurrency: 'RUB', balanceUsd: '1.00', topUpKeyId: owned!.id }))
+        .rejects.toMatchObject({ statusCode: 409, code: 'KEY_TOP_UP_UNAVAILABLE' });
+      expect(outbound).not.toHaveBeenCalled();
+    } finally {
+      outbound.mockRestore();
+      Object.assign(config, original);
+    }
   });
 
   it('reveals the owner key from configured local and LAN origins while preserving password and origin checks', async () => {
@@ -368,10 +379,10 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
     ]));
     const url = `/api/products/${productId}/estimate?model=integration-model&inputTokens=1000&outputTokens=500`;
     const estimate = await app.inject({ method: 'GET', url: `${url}&cachedInputTokens=200` });
-    expect(estimate.json()).toEqual({ currency: 'USDT', cost: '0.00364000', requestsPerKey: '5494', longContextApplied: false, peakApplied: false });
+    expect(estimate.json()).toEqual({ currency: 'USD', cost: '0.00364000', requestsPerKey: '5494', longContextApplied: false, peakApplied: false });
     expect((await app.inject({ method: 'GET', url: `${url}&cachedInputTokens=1001` })).statusCode).toBe(400);
     const long = await app.inject({ method: 'GET', url: `/api/products/${productId}/estimate?model=other-model&inputTokens=300000&cachedInputTokens=100000&outputTokens=2000` });
-    expect(long.json()).toEqual({ currency: 'USDT', cost: '1.71200000', requestsPerKey: '11', longContextApplied: true, peakApplied: false });
+    expect(long.json()).toEqual({ currency: 'USD', cost: '1.71200000', requestsPerKey: '11', longContextApplied: true, peakApplied: false });
   });
 
   it('rejects unpriced tiers, audio and stored prompt templates without spending or contacting upstream', async () => {
@@ -444,6 +455,11 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
     expect(rejected.statusCode).toBe(400);
     expect(rejected.json().error.code).toBe('MODEL_REQUEST_REJECTED');
     expect(rejected.payload).not.toContain('private diagnostic');
+    const long = await call('long-context', false);
+    expect(long.statusCode).toBe(400);
+    expect(long.headers['x-proxy-request-id']).toBeTruthy();
+    expect(long.json().error.code).toBe('MODEL_CONTEXT_LIMIT');
+    expect(long.payload).not.toContain('private diagnostic');
     const streamed = await call('private-stream-error', true);
     expect(streamed.statusCode).toBe(200);
     expect(streamed.payload).toContain('MODEL_RESPONSE_FAILED');
@@ -490,7 +506,7 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
         expect(catalog?.lastError).toMatch(mode === 'trial' ? /no active subscription/ : /no valid model IDs/);
         const models = await app.inject({ method: 'GET', url: '/v1/models', headers: auth() });
         expect(models.statusCode).toBe(503);
-        await expect(createOrder({ userId: userIds[2]!, userEmail: `${slug}-2@example.test`, productId, paymentProvider: 'mock' }))
+        await expect(createOrder({ ...offerAcceptance, userId: userIds[2]!, userEmail: `${slug}-2@example.test`, productId, paymentProvider: 'mock' }))
           .rejects.toMatchObject({ code: 'NO_UPSTREAM_CAPACITY' });
       }
     } finally { await updateCatalog('ok'); }
@@ -619,7 +635,7 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
 
     expect((await claude(secondKey)).statusCode).toBe(200);
     const headers = await session(userIds[2]!);
-    const created = await app.inject({ method: 'POST', url: '/api/orders', headers, payload: { productId, paymentProvider: 'mock' } });
+    const created = await app.inject({ method: 'POST', url: '/api/orders', headers, payload: { ...offerAcceptance, productId, paymentProvider: 'mock' } });
     expect(created.statusCode).toBe(201);
     expect((await app.inject({ method: 'POST', url: `/api/payments/mock/${created.json().order.id}/complete`, headers })).statusCode).toBe(200);
     const [third] = await sql<{ encryptedKey: string }[]>`SELECT encrypted_key FROM api_keys WHERE user_id = ${userIds[2]!}`;
@@ -641,7 +657,7 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
     const [original] = keyList.json().keys;
     expect(original).toMatchObject({ expiresAt: null, creditsTotal: '20.00000000', testKey: true, topUpProductIds: [productId] });
 
-    const payload = { productId, paymentProvider: 'mock', topUpKeyId: original.id };
+    const payload = { ...offerAcceptance, productId, paymentProvider: 'mock', topUpKeyId: original.id };
     const foreign = await app.inject({ method: 'POST', url: '/api/orders', headers: await session(userIds[0]!), payload });
     expect(foreign.statusCode).toBe(404);
     const checkout = await app.inject({ method: 'POST', url: '/api/orders', headers: owner, payload });
@@ -672,7 +688,7 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
     const headers = { authorization: `Bearer ${secondKey}` };
     expect((await app.inject({ method: 'GET', url: '/v1/models', headers })).statusCode).toBe(402);
     const checkout = await app.inject({ method: 'POST', url: '/api/orders', headers: owner,
-      payload: { productId, paymentProvider: 'mock', topUpKeyId: target!.id } });
+      payload: { ...offerAcceptance, productId, paymentProvider: 'mock', topUpKeyId: target!.id } });
     expect(checkout.statusCode).toBe(201);
     expect(await sql`SELECT assigned, reserved FROM sellable_upstream_slots WHERE id = ${credentialId}`)
       .toEqual([{ assigned: 1, reserved: 1 }]);
@@ -735,7 +751,7 @@ integration('purchase allocation and OpenAI-compatible proxy', () => {
       await refreshUpstreamCatalog(replacement!.id);
       await sql`UPDATE upstream_credentials SET status = 'EXHAUSTED' WHERE id = ${credentialId}`;
       const checkout = await app.inject({ method: 'POST', url: '/api/orders', headers: owner,
-        payload: { productId, paymentProvider: 'mock', topUpKeyId: target!.id } });
+        payload: { ...offerAcceptance, productId, paymentProvider: 'mock', topUpKeyId: target!.id } });
       expect(checkout.statusCode).toBe(201);
       const { order } = checkout.json();
       expect((await app.inject({ method: 'POST', url: `/api/payments/mock/${order.id}/complete`, headers: owner })).statusCode).toBe(200);

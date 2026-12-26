@@ -14,6 +14,8 @@ x-api: &api
     SESSION_SECRET: ksapi-load-only-session-secret-never-production
     KEY_ENCRYPTION_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
     API_KEY_PREFIX: pk_load_
+    CRYPTO_PAYMENTS_ENABLED: "true"
+    PAYMENT_CURRENCIES: USD,RUB,USDT
     PAYMENT_METHODS: mock,nowpayments
     NOWPAYMENTS_API_KEY: ksapi-load-only-checkout
     NOWPAYMENTS_IPN_SECRET: ksapi-load-only-webhook
@@ -21,10 +23,19 @@ x-api: &api
     ALLOW_MOCK_PAYMENTS: "true"
     SALES_ENABLED: "true"
     UPSTREAM_BASE_URL: http://mock:8081
-    PRICE_RATES_URL: http://mock:8081/rates
-    USDT_RUB_RATE: "100"
+    USD_RATES_URL: http://mock:8081/rates
+    USD_RUB_RATE: "100"
     UPSTREAM_KEY_SLOT_LIMIT: "0"
     PROXY_CONCURRENCY_WAIT_MS: "${KSAPI_LOAD_WAIT_MS:-10000}"
+    PROXY_MAX_ACTIVE_REQUESTS: "${KSAPI_LOAD_MAX_ACTIVE_REQUESTS:-200}"
+    PROXY_ACTIVE_BODY_BYTES: "${KSAPI_LOAD_ACTIVE_BODY_BYTES:-268435456}"
+    PROXY_MAX_QUEUED_REQUESTS: "${KSAPI_LOAD_MAX_QUEUED_REQUESTS:-128}"
+    PROXY_QUEUED_BODY_BYTES: "${KSAPI_LOAD_QUEUED_BODY_BYTES:-33554432}"
+    PROXY_MAX_BODY_BYTES: "${KSAPI_LOAD_MAX_BODY_BYTES:-33554432}"
+    PROXY_REQUESTS_PER_SECOND: "${KSAPI_LOAD_REQUESTS_PER_SECOND:-100}"
+    PROXY_BODY_BYTES_PER_SECOND: "${KSAPI_LOAD_BODY_BYTES_PER_SECOND:-26214400}"
+    PROXY_BODY_TIMEOUT_MS: "${KSAPI_LOAD_BODY_TIMEOUT_MS:-60000}"
+    VIDEO_GENERATION_ENABLED: "${KSAPI_LOAD_VIDEO_GENERATION_ENABLED:-false}"
   logging:
     driver: json-file
     options: { max-size: "100m", max-file: "3" }
@@ -158,6 +169,7 @@ services:
       - ./prometheus.yml:/etc/prometheus/load.yml:ro
       - ./guard.rules.yml:/etc/prometheus/load.rules.yml:ro
       - ../../observability/prometheus/alerts.yml:/etc/prometheus/app.rules.yml:ro
+      - ../../observability/prometheus/recording.yml:/etc/prometheus/recording.yml:ro
       - load_metrics:/prometheus
 
   grafana:

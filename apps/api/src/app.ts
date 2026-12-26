@@ -9,10 +9,12 @@ import { sessionCookieName } from './auth/session.js';
 import { config } from './config.js';
 import { AppError } from './lib/errors.js';
 import { metricsRoutes } from './observability/metrics.js';
+import { installModelIngress } from './proxy/ingress.js';
 import { nativeError } from './proxy/protocols.js';
 import { proxyRoutes } from './proxy/router.js';
 import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
+import { chatRoutes } from './routes/chat.js';
 import { healthRoutes } from './routes/health.js';
 import { storeRoutes } from './routes/store.js';
 import { availablePaymentMethods } from './services/payment-options.js';
@@ -20,12 +22,14 @@ import { webhookRoutes } from './routes/webhooks.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
-    logger: { level: config.LOG_LEVEL, redact: ['req.headers.authorization', 'req.headers.cookie', 'req.headers["x-api-key"]', 'req.headers["x-goog-api-key"]', 'body.password', 'body.apiKey'] },
+    logger: { level: config.LOG_LEVEL, redact: ['req.headers.authorization', 'req.headers.sign', 'req.headers.cookie', 'req.headers["x-api-key"]', 'req.headers["x-goog-api-key"]', 'body.password', 'body.apiKey', 'body.token'] },
     trustProxy: config.TRUST_PROXY,
     requestTimeout: 60_000,
     bodyLimit: 2 * 1024 * 1024,
   });
 
+  await app.register(rawBody, { field: 'rawBody', global: false, encoding: false, runFirst: true });
+  installModelIngress(app);
   await app.register(cookie);
   await app.register(cors, {
     origin: config.browserOrigins,
@@ -36,7 +40,6 @@ export async function buildApp(): Promise<FastifyInstance> {
     crossOriginResourcePolicy: { policy: 'same-site' },
   });
   await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
-  await app.register(rawBody, { field: 'rawBody', global: false, encoding: false, runFirst: true });
 
   app.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
 
@@ -73,6 +76,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await metricsRoutes(app);
   await healthRoutes(app);
   await authRoutes(app);
+  await chatRoutes(app);
   await storeRoutes(app);
   await webhookRoutes(app);
   await app.register(async (adminScope) => adminRoutes(adminScope));

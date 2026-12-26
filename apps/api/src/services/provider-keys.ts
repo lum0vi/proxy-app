@@ -35,8 +35,14 @@ export async function recordProviderKeys(accountId: number, keys: CeInventoryKey
           key_hint = EXCLUDED.key_hint, key_fingerprint = EXCLUDED.key_fingerprint, status = EXCLUDED.status,
           quota_usd = EXCLUDED.quota_usd, quota_used_usd = EXCLUDED.quota_used_usd,
           expires_at = EXCLUDED.expires_at, last_used_at = EXCLUDED.last_used_at,
-          present = true, checked_at = EXCLUDED.checked_at`;
+          present = true, checked_at = EXCLUDED.checked_at, local_spend_at_sync = NULL`;
     }
+    // Compare future spend with this baseline, not the credential's lifetime
+    // total, which is already reflected in the provider's quota reading.
+    await tx`UPDATE provider_key_inventory k SET local_spend_at_sync = uc.spend_used
+      FROM upstream_credentials uc JOIN upstream_pools p ON p.id = uc.pool_id
+      WHERE k.provider = ${ceKeyProvider} AND k.account_id = ${accountId} AND k.present
+        AND k.key_fingerprint = uc.key_fingerprint AND p.base_url = 'https://codex-everywhere.com'`;
     await tx`UPDATE provider_key_sync SET account_id = ${accountId}, checked_at = ${startedAt}, last_error = NULL,
       refresh_requested_at = CASE WHEN refresh_requested_at <= ${startedAt} THEN NULL ELSE refresh_requested_at END
       WHERE provider = ${ceKeyProvider}`;
@@ -73,7 +79,7 @@ export async function listProviderKeys(options: { activeOnly: boolean; page: num
       CASE WHEN k.quota_usd IS NOT NULL THEN GREATEST(0, k.quota_usd - k.quota_used_usd)::text END AS remaining_usd,
       k.expires_at, k.last_used_at, k.checked_at, uc.id AS credential_id, uc.label AS credential_label,
       COALESCE((SELECT jsonb_agg(jsonb_build_object('keyId', ak.id, 'keyHint', ak.key_hint, 'label', ak.label,
-          'userId', u.id, 'email', u.email, 'remainingUsdt', GREATEST(0, ak.credits_total - ak.credits_used)::text)
+          'userId', u.id, 'email', u.email, 'remainingUsd', GREATEST(0, ak.credits_total - ak.credits_used)::text)
           ORDER BY u.email, ak.id)
         FROM customer_key_upstreams link JOIN api_keys ak ON ak.id = link.api_key_id JOIN users u ON u.id = ak.user_id
         WHERE link.upstream_credential_id = uc.id AND ak.status = 'ACTIVE' AND ak.credits_used < ak.credits_total
@@ -101,7 +107,7 @@ export async function listUserKeys(userId: string, options: { activeOnly: boolea
   const keys = await sql<Record<string, unknown>[]>`
     SELECT ak.id, ak.label, ak.key_hint, ak.status, (${active}) AS active, ak.credits_total::text, ak.credits_used::text,
       EXISTS (SELECT 1 FROM orders o WHERE o.id = ak.order_id AND o.payment_provider = 'admin_grant') AS trial_key,
-      GREATEST(0, ak.credits_total - ak.credits_used)::text AS remaining_usdt, ak.currency, ak.expires_at, ak.last_used_at,
+      GREATEST(0, ak.credits_total - ak.credits_used)::text AS remaining_usd, ak.currency, ak.expires_at, ak.last_used_at,
       COALESCE((SELECT jsonb_agg(jsonb_build_object(
         'id', uc.id, 'label', uc.label, 'keyHint', uc.key_hint, 'status', uc.status, 'providerName', p.name,
         'localRemainingUsd', CASE WHEN uc.spend_limit IS NOT NULL THEN GREATEST(0, uc.spend_limit - uc.spend_used)::text END,

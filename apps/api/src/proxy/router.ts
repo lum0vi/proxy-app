@@ -1,26 +1,29 @@
 import { once } from 'node:events';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { config } from '../config.js';
-import { sql } from '../db/index.js';
-import { decryptSecret } from '../lib/crypto.js';
+import { config, MAX_PROXY_BODY_BYTES } from '../config.js';
+import type { Database } from '../db/index.js';
 import { AppError } from '../lib/errors.js';
-import { activeProxyRequests, proxyAccountingAnomalies, proxyDuration, proxyRequests, upstreamTimeToFirstByte } from '../observability/metrics.js';
-import { enabledEndpoint, nativeHeaders, prepareInference, upstreamHeaders } from './request.js';
+import { proxyAccountingAnomalies } from '../observability/metrics.js';
+import { enabledEndpoint, prepareInference } from './request.js';
 import type { Protocol } from './protocols.js';
 import { PublicEventStream } from './public-stream.js';
+import { publicModelProblem } from './model-errors.js';
+import { isJsonMediaType, mediaType } from './response-type.js';
+import { withModelDatabase } from './database.js';
 import { StreamUsageTracker, extractUsage } from './usage.js';
-import { emptyUsage, finalizeUsage, keyHash, resolveKey, unavailable, type CredentialContext, type LeaseContext } from './accounting.js';
-import { acquireLeaseWithWait } from './admission.js';
+import { acquireLease, emptyUsage, finalizeUsage, keyHash, resolveKey, unavailable, type LeaseContext } from './accounting.js';
 import { prepareMedia } from './media.js';
 import { videoRoutes } from './videos.js';
+import { RouteScope } from './routing.js';
+import { enterKeyQueue } from './key-queue.js';
+import { readBody, retryAfterSeconds, UpstreamDispatch } from './dispatch.js';
 
-const bearerBlocked = new Set([401, 402, 403]);
-
-async function listModels(hash: string, gemini: boolean, anthropic = false) {
+async function listModels(sql: Database, hash: string, gemini: boolean, anthropic = false) {
   const key = await resolveKey(sql, hash);
   const rows = await sql<{ model: string; protocol: Protocol }[]>`
     SELECT model, protocol FROM key_model_catalog(ARRAY[${key.id}::uuid])
-    WHERE (${!gemini} OR protocol = 'GEMINI') AND (${!anthropic} OR protocol = 'ANTHROPIC') ORDER BY model
+    WHERE (${!gemini} OR protocol = 'GEMINI') AND (${!anthropic} OR protocol = 'ANTHROPIC')
+      AND (${config.VIDEO_GENERATION_ENABLED} OR protocol <> 'VIDEOS') ORDER BY model
   `;
   if (gemini) return { models: rows.map(({ model }) => ({
     name: `models/${model}`, displayName: model, supportedGenerationMethods: ['generateContent', 'streamGenerateContent', 'countTokens'],
@@ -28,7 +31,7 @@ async function listModels(hash: string, gemini: boolean, anthropic = false) {
   if (anthropic) return { data: rows.map(({ model }) => ({ id: model, type: 'model', display_name: model, created_at: '1970-01-01T00:00:00Z' })),
     has_more: false, first_id: rows[0]?.model ?? null, last_id: rows.at(-1)?.model ?? null };
   if (!rows.length && !(await sql`SELECT 1 FROM pool_channels JOIN sellable_upstream_slots USING (pool_id)
-    WHERE root_pool_id = ${key.poolId} LIMIT 1`).length) throw unavailable();
+    WHERE root_pool_id = ANY(ARRAY(SELECT model_pool_scope(${key.poolId}, ${key.paymentProvider === 'admin_grant'}))) LIMIT 1`).length) throw unavailable();
   const models = new Map<string, Protocol[]>();
   for (const row of rows) {
     const protocols = models.get(row.model) ?? [];
@@ -38,49 +41,22 @@ async function listModels(hash: string, gemini: boolean, anthropic = false) {
   return { object: 'list', data: [...models].map(([id, protocols]) => ({ id, object: 'model', created: 0, owned_by: 'unknown', protocols })) };
 }
 
-async function markDegraded(credential: CredentialContext, reason: string): Promise<void> {
-  await sql`
-    UPDATE upstream_credentials SET status = 'DEGRADED', catalog_valid_until = NULL,
-      last_error = ${reason}, updated_at = now()
-    WHERE id = ${credential.id} AND status = 'ACTIVE' AND encrypted_key = ${credential.encryptedKey}
-  `;
-}
-
-function updateClientHeaders(response: Response, reply: FastifyReply, requestId: string) {
-  for (const name of ['content-type', 'retry-after']) {
-    const value = response.headers.get(name);
-    if (value) reply.header(name, value);
-  }
+function updateClientHeaders(response: Response, reply: FastifyReply) {
+  const retryAfter = retryAfterSeconds(response.headers);
+  if (retryAfter) reply.header('retry-after', String(retryAfter));
   reply.header('cache-control', 'no-store');
-  reply.header('x-proxy-request-id', requestId);
-}
-
-async function readBody(response: Response, limit: number, onFirstByte?: () => void): Promise<Buffer> {
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  if (!response.body) return Buffer.alloc(0);
-  const reader = response.body.getReader();
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return Buffer.concat(chunks, size);
-      if (size === 0 && value.byteLength > 0) onFirstByte?.();
-      size += value.byteLength;
-      if (size > limit) throw new Error('Upstream response exceeds the gateway body limit');
-      chunks.push(value);
-    }
-  } finally { await reader.cancel().catch(() => undefined); }
 }
 
 export async function proxyRoutes(app: FastifyInstance): Promise<void> {
   await videoRoutes(app);
-  for (const prefix of ['/v1/*', '/v1beta/*']) app.all(prefix, { bodyLimit: 32 * 1024 * 1024 }, async (request, reply) => {
+  for (const prefix of ['/v1/*', '/v1beta/*']) app.all(prefix, { bodyLimit: MAX_PROXY_BODY_BYTES }, async (request, reply) => {
     const endpoint = enabledEndpoint(request);
     const hash = keyHash(request);
     if (endpoint === '/v1/models' || endpoint === '/v1beta/models' || endpoint.endsWith('/models/:model')) {
       reply.header('cache-control', 'no-store');
       const gemini = endpoint.startsWith('/v1beta/');
-      const catalog = await listModels(hash, gemini, !gemini && !!(request.headers['anthropic-version'] || request.headers['x-api-key']));
+      const catalog = await withModelDatabase(db =>
+        listModels(db, hash, gemini, !gemini && !!(request.headers['anthropic-version'] || request.headers['x-api-key'])));
       const items = 'models' in catalog ? catalog.models! : catalog.data!;
       if (endpoint.endsWith('/:model')) {
         const id = request.url.split('?', 1)[0]!.split('/').at(-1);
@@ -101,77 +77,73 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
         last_id: (page.at(-1) as { id: string } | undefined)?.id ?? null }) };
     }
 
-    const key = await resolveKey(sql, hash);
+    const key = await withModelDatabase(db => resolveKey(db, hash));
     const body = endpoint.startsWith('/v1/images/') ? await prepareMedia(request) : prepareInference(request, endpoint, key.id);
     let clientClosed = false;
     const disconnect = new AbortController();
     const close = () => { clientClosed = true; disconnect.abort(); };
     reply.raw.once('close', close);
     if (reply.raw.destroyed) close();
-    let lease: LeaseContext;
-    try { lease = await acquireLeaseWithWait(hash, endpoint, body, disconnect.signal); }
+    const scope = new RouteScope();
+    let initial: LeaseContext;
+    let releaseKey: (() => void) | undefined;
+    try {
+      releaseKey = await enterKeyQueue(key.id, key.concurrencyLimit, body.buffer.length, disconnect.signal);
+      disconnect.signal.throwIfAborted();
+      initial = await withModelDatabase(db => {
+        disconnect.signal.throwIfAborted();
+        return acquireLease(hash, endpoint, body, db, scope);
+      });
+    }
     catch (error) {
+      releaseKey?.();
       reply.raw.off('close', close);
       if (clientClosed) return;
       throw error;
     }
-    const { credential } = lease;
-    const provider = credential.providerSlug;
-    const started = performance.now();
+    const dispatch = new UpstreamDispatch(initial, scope, request, hash, endpoint, body);
+    reply.header('x-proxy-request-id', initial.requestId);
     let statusLabel = '502';
-    let upstreamStatus: number | undefined;
-    let bytesSeen = false;
     let tracker: StreamUsageTracker | undefined;
     let finalized = false;
     let streamOpened = false;
-    let shouldDegrade: string | undefined;
-    let upstreamAttempted = false;
-    const timeout = AbortSignal.timeout(config.UPSTREAM_REQUEST_TIMEOUT_MS);
+    const timeout = AbortSignal.timeout(scope.timeoutMs);
     const signal = AbortSignal.any([timeout, disconnect.signal]);
-    activeProxyRequests.inc({ provider });
-
+    let settlement: Parameters<typeof finalizeUsage>[2] | undefined;
     const finalize = async (result: Parameters<typeof finalizeUsage>[2]) => {
-      await finalizeUsage(lease, body.model, result);
+      const intended = settlement ??= result;
+      await withModelDatabase(db => finalizeUsage(dispatch.lease, body.model, intended, db));
       finalized = true;
+      if (intended.status === 'SUCCEEDED' && !intended.errorCode) await dispatch.recordSpeed();
     };
     try {
-      signal.throwIfAborted();
-      const upstreamSecret = decryptSecret(credential.encryptedKey);
-      const headers = nativeHeaders(upstreamHeaders(request, lease.key.id, upstreamSecret, lease.requestId), request, endpoint, upstreamSecret);
-      headers.set('content-type', body.contentType);
-      upstreamAttempted = true;
-      const response = await fetch(`${credential.baseUrl.replace(/\/+$/, '')}${body.upstreamPath}`, {
-        method: 'POST', headers,
-        body: new Uint8Array(body.buffer), redirect: 'manual', signal,
-      });
-      upstreamStatus = response.status;
-      statusLabel = String(upstreamStatus);
-      const observeFirstByte = () => {
-        if (bytesSeen) return;
-        bytesSeen = true;
-        upstreamTimeToFirstByte.observe({ provider, endpoint }, (performance.now() - started) / 1000);
-      };
-      const contentType = response.headers.get('content-type') ?? '';
+      const response = await dispatch.send(signal);
+      const { lease } = dispatch;
+      statusLabel = String(response.status);
+      const contentType = mediaType(response.headers.get('content-type'));
       if (!response.ok) {
-        if (bearerBlocked.has(response.status)) shouldDegrade = `Inference returned HTTP ${response.status}`;
-        await response.body?.cancel().catch(() => undefined);
-        await finalize({ usage: null, status: 'FAILED', httpStatus: response.status, errorCode: 'UPSTREAM_HTTP_ERROR' });
-        updateClientHeaders(response, reply, lease.requestId);
+        const problem = dispatch.rejected?.problem;
+        await finalize({ usage: null, status: 'FAILED', httpStatus: response.status,
+          errorCode: dispatch.rejected?.uncertain ? 'UPSTREAM_HTTP_USAGE_UNCONFIRMED' : problem?.code ?? 'UPSTREAM_HTTP_ERROR' });
+        updateClientHeaders(response, reply);
         reply.type('application/json');
-        if (shouldDegrade) {
+        if (dispatch.rejected?.failure === 'credential' || response.status === 403 && !problem) {
           statusLabel = '503';
           throw unavailable();
         }
         const status = response.status >= 400 ? response.status : 502;
         statusLabel = String(status);
         if (status === 429) throw new AppError(429, 'MODEL_BUSY', 'The model is busy. Retry shortly');
+        if (problem) throw new AppError(status, problem.code, problem.message);
         if (status < 500) throw new AppError(status, 'MODEL_REQUEST_REJECTED', 'The model rejected the request. Check the request fields and model');
         throw new AppError(status, 'MODEL_UNAVAILABLE', 'The model is temporarily unavailable');
       }
 
-      updateClientHeaders(response, reply, lease.requestId);
+      if (lease.servedModel && lease.servedModel !== body.model) reply.header('x-ksapi-fallback-model', lease.servedModel);
+      updateClientHeaders(response, reply);
       reply.code(response.status);
-      if (!body.countOnly && contentType.includes('text/event-stream') && response.body) {
+      if (!body.countOnly && contentType === 'text/event-stream' && response.body) {
+        reply.type('text/event-stream; charset=utf-8');
         tracker = new StreamUsageTracker(lease.rate.protocol);
         reply.hijack();
         streamOpened = true;
@@ -180,23 +152,35 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
           if (value !== undefined) reply.raw.setHeader(name, value);
         }
         const reader = response.body.getReader();
-        const events = new PublicEventStream(lease.rate.protocol);
+        const events = new PublicEventStream(lease.rate.protocol, frame => {
+          for (let offset = 0; offset < frame.length; offset += 64 * 1024) {
+            tracker!.push(frame.subarray(offset, offset + 64 * 1024));
+          }
+        });
+        // A slow client draining the socket is not a slow model provider.
+        let downstreamWaitMs = 0;
+        const drain = async () => {
+          const start = performance.now();
+          await once(reply.raw, 'drain', { signal });
+          downstreamWaitMs += performance.now() - start;
+        };
         reply.raw.flushHeaders();
         try {
           for (;;) {
             const { done, value } = await reader.read();
             if (done) break;
-            observeFirstByte();
-            tracker.push(value);
+            dispatch.observe(value.byteLength, downstreamWaitMs);
             for (const event of events.push(value)) {
-              if (!reply.raw.write(event)) await once(reply.raw, 'drain', { signal });
+              if (!reply.raw.write(event)) await drain();
             }
           }
+          for (const event of events.finish()) {
+            if (!reply.raw.write(event)) await drain();
+          }
         } finally {
+          events.close();
           await reader.cancel().catch(() => undefined);
         }
-        const tail = events.finish();
-        if (tail && !reply.raw.write(tail)) await once(reply.raw, 'drain', { signal });
         if (!tracker.terminal || tracker.terminal === 'failed') statusLabel = '502';
         const ok = statusLabel !== '502';
         const hasUsage = tracker.observedUsage();
@@ -212,11 +196,12 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
         return;
       }
 
-      if (!contentType.includes('json')) {
+      if (!isJsonMediaType(contentType)) {
         await response.body?.cancel();
         throw new AppError(502, 'UPSTREAM_INVALID_RESPONSE', 'Expected a JSON or event-stream response');
       }
-      const payload = await readBody(response, 32 * 1024 * 1024, observeFirstByte);
+      reply.type('application/json; charset=utf-8');
+      const payload = await readBody(response, 32 * 1024 * 1024, dispatch.observe);
       let parsed: { status?: string; error?: unknown; data?: unknown[]; input_tokens?: unknown; totalTokens?: unknown };
       try { parsed = JSON.parse(payload.toString('utf8')); } catch { throw new AppError(502, 'UPSTREAM_INVALID_RESPONSE', 'Provider returned invalid JSON'); }
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new AppError(502, 'UPSTREAM_INVALID_RESPONSE', 'Provider returned invalid JSON');
@@ -242,7 +227,10 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
       await finalize({ usage: measured,
         status: ok ? 'SUCCEEDED' : 'FAILED', httpStatus: response.status,
         errorCode: !measured && !body.images ? 'USAGE_UNCONFIRMED' : ok ? undefined : 'UPSTREAM_RESPONSE_FAILED' });
-      if (!ok) throw new AppError(502, 'MODEL_RESPONSE_FAILED', 'The model could not complete the request');
+      if (!ok) {
+        const problem = publicModelProblem(parsed);
+        throw new AppError(502, problem?.code ?? 'MODEL_RESPONSE_FAILED', problem?.message ?? 'The model could not complete the request');
+      }
       return reply.send(payload);
     } catch (error) {
       if (finalized) throw error;
@@ -251,13 +239,14 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
       try {
         const known = tracker?.observedUsage() ?? null;
         const partialStream = streamOpened && tracker?.terminal !== 'completed' && tracker?.terminal !== 'incomplete';
-        const unconfirmed = upstreamAttempted && (!known || partialStream)
+        const upstreamStatus = dispatch.status;
+        const unconfirmed = dispatch.attempted && (!known || partialStream)
           && (upstreamStatus === undefined || (upstreamStatus >= 200 && upstreamStatus < 300));
         await finalize({ usage: known, status: clientClosed ? 'CANCELLED' : 'FAILED', httpStatus: upstreamStatus,
           errorCode: unconfirmed ? `${code}_USAGE_UNCONFIRMED` : code });
       } catch {
-        request.log.error({ requestId: lease.requestId }, 'Could not settle usage; lease left for expiry and reconciliation');
-        proxyAccountingAnomalies.inc({ provider, kind: 'settlement_failed' });
+        request.log.error({ requestId: initial.requestId }, 'Could not settle usage; lease left for expiry and reconciliation');
+        proxyAccountingAnomalies.inc({ provider: dispatch.lease.credential.providerSlug, kind: 'settlement_failed' });
       }
       if (streamOpened) reply.raw.destroy();
       else if (!clientClosed) {
@@ -266,13 +255,9 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
         throw new AppError(timeout.aborted ? 504 : 502, code, 'Upstream request did not complete');
       }
     } finally {
+      releaseKey?.();
       reply.raw.off('close', close);
-      if (shouldDegrade) await markDegraded(credential, shouldDegrade).catch(() => {
-        request.log.error({ requestId: lease.requestId }, 'Could not update upstream credential health');
-      });
-      activeProxyRequests.dec({ provider });
-      proxyRequests.inc({ provider, endpoint, status: statusLabel });
-      proxyDuration.observe({ provider, endpoint, status: statusLabel }, (performance.now() - started) / 1000);
+      dispatch.finish(statusLabel);
     }
   });
 }

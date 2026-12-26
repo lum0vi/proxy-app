@@ -52,7 +52,7 @@ tar -czf "$work_dir/release.tar.gz" -C "$work_dir/bundle" .
 # Expand the validated runner values locally to form the remote command.
 # shellcheck disable=SC2029
 ssh "${ssh_args[@]}" "$destination" \
-  "set -eu; umask 077; mkdir -p '$remote_dir'; tar --no-same-owner -xzf - -C '$remote_dir'" < "$work_dir/release.tar.gz"
+  "set -eu; umask 077; mkdir -p '$remote_dir'; tar --no-same-owner --same-permissions -xzf - -C '$remote_dir'" < "$work_dir/release.tar.gz"
 # shellcheck disable=SC2029
 printf '%s\n' "$GHCR_TOKEN" | ssh "${ssh_args[@]}" "$destination" \
   "bash '$remote_dir/deploy/server.sh' '${DEPLOY_PATH%/}' '$DEPLOY_PROJECT_NAME' '$GHCR_USERNAME' '$DEPLOY_HEALTH_URL'"

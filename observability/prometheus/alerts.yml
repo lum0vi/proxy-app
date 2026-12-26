@@ -17,6 +17,44 @@ groups:
           summary: PostgreSQL is unavailable
           description: Orders, authentication, and proxy accounting cannot proceed.
 
+      - alert: HostMetricsDown
+        expr: up{job="host"} == 0
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: Server CPU and RAM metrics are unavailable
+          description: Check node-exporter and the read-only host mounts.
+
+      - alert: HostCpuHigh
+        expr: ksapi:host_cpu_used:percent > 85
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: Server CPU usage is above 85%
+
+      - alert: HostMemoryHigh
+        expr: ksapi:host_memory_used:percent > 90
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: Server RAM usage is above 90%
+          description: Available memory includes reclaimable cache. Check the API heap, queues and other processes.
+
+      - alert: HostDiskAlmostFull
+        expr: |
+          ksapi:host_filesystem_used:percent > 90
+          and on (instance, device, mountpoint, fstype) (node_filesystem_readonly{job="host"} == 0)
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: Less than 10% disk space available at {{ $labels.mountpoint }}
+
+      - alert: HostOutOfMemoryKill
+        expr: increase(node_vmstat_oom_kill{job="host"}[5m]) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: Linux killed a process because the server ran out of memory
+
       - alert: HighProxyErrorRate
         expr: |
           sum(rate(proxiapp_proxy_requests_total{status=~"5..|UPSTREAM_.*"}[5m]))

@@ -1,92 +1,154 @@
-/* The animated diagram illustrates compatibility, never real request traffic. */
-.api-gateway { position: relative; width: 100%; max-width: 560px; margin-left: auto; border: 1px solid var(--line-strong); border-radius: 20px; background: radial-gradient(ellipse at 40% 45%, color-mix(in srgb, var(--hero-accent) 14%, transparent), transparent 62%), var(--bg-elevated); box-shadow: var(--shadow); overflow: hidden; }
-.gateway-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
-.gateway-heading > span { display: flex; gap: 9px; align-items: center; color: var(--text-soft); font: 500 10px 'IBM Plex Mono', monospace; letter-spacing: .1em; }
-.gateway-explore:focus-visible { outline: 2px solid var(--hero-accent); outline-offset: -4px; }
-.gateway-map { position: relative; aspect-ratio: 500 / 280; margin: 0 12px; }
-.gateway-wires { position: absolute; inset: 0; width: 100%; height: 100%; }
-.gateway-wire { stroke: color-mix(in srgb, var(--hero-accent) 38%, var(--line)); stroke-width: 1; }
-.gateway-packet { stroke: var(--hero-accent); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 7 93; animation: gateway-flow 4s linear infinite; filter: drop-shadow(0 0 3px var(--hero-accent)); }
-.gateway-packet.packet-two { animation-delay: -1.3s; }
-.gateway-packet.packet-three { animation-delay: -2.6s; }
-.gateway-client { position: absolute; left: 3%; top: 50%; transform: translateY(-50%); display: grid; place-items: center; gap: 9px; padding: 15px 8px; border: 1px solid var(--line-strong); border-radius: 13px; background: var(--bg-soft); color: var(--text-soft); }
-.gateway-client small { font: 500 10px 'IBM Plex Mono', monospace; white-space: nowrap; }
-.gateway-map :is(.gateway-client, .gateway-core, .gateway-targets > div) {
-  --bg-soft: #20395f;
-  --bg-elevated: #264570;
-  --text: #f4f7ff;
-  --text-soft: #d0dff4;
-  --line-strong: #48678f;
-  --hero-accent: #a1c8ff;
+@property --glow {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #475eff;
 }
-.gateway-core { position: absolute; left: 40%; top: 50%; transform: translate(-50%, -50%); display: grid; place-items: center; gap: 6px; width: 95px; height: 106px; border: 1px solid color-mix(in srgb, var(--hero-accent) 60%, var(--line-strong)); border-radius: 21px; background: linear-gradient(145deg, color-mix(in srgb, var(--hero-accent) 24%, var(--bg-elevated)), var(--bg-soft)); box-shadow: 0 0 32px color-mix(in srgb, var(--hero-accent) 18%, transparent); color: var(--hero-accent); }
-.gateway-core strong { font-size: 23px; line-height: 1; letter-spacing: -.06em; color: var(--text); }
-.gateway-core small { font-size: 10px; color: var(--text); }
-.gateway-orbit { position: absolute; inset: -11px; border: 1px solid color-mix(in srgb, var(--hero-accent) 25%, transparent); border-radius: 29px; animation: gateway-pulse 4s ease-in-out infinite; pointer-events: none; }
-.gateway-targets { position: absolute; inset: 0 0 0 auto; width: 34%; display: flex; flex-direction: column; justify-content: space-around; }
-.gateway-targets > div { display: flex; align-items: center; gap: 9px; padding: 13px 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--bg-soft); }
-.gateway-targets svg { flex: none; color: var(--hero-accent); }
-.gateway-targets span { display: grid; gap: 5px; min-width: 0; }
-.gateway-targets strong { font-size: 13px; color: var(--text); }
-.gateway-targets small { color: var(--text-soft); font-size: 9px; white-space: nowrap; }
-.gateway-formats { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px 18px; padding: 0 14px 20px; color: var(--text-soft); font-size: 11px; }
-.gateway-formats > span { display: flex; align-items: center; gap: 6px; }
-.gateway-formats svg { color: var(--hero-accent); }
-.gateway-explore { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 15px 20px; border-top: 1px solid var(--line); color: var(--hero-accent); background: var(--bg-soft); font-size: 12px; font-weight: 600; }
-.gateway-explore:hover { background: var(--hero-tint); }
-.store-hero-layout { column-gap: 36px; }
-.store-hero-visual { display: flex; align-items: center; padding-bottom: 32px; }
-.store-api-panel { z-index: 1; inset: auto 0 -14px auto; font-size: 11px; }
-.public-header .public-nav { gap: clamp(12px, 1.8vw, 24px); }
+.store-hero { --hero-play: var(--motion-state, paused); }
+.store-hero .flow-lines {
+  color: #7488ff;
+  opacity: .16;
+  mask-image: linear-gradient(90deg, #0007, transparent 22%, transparent 36%, #0006 54%, #000 93%);
+}
+.api-gateway {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+.chip-stage {
+  width: min(110%, 620px);
+  margin: -4% -5% -1%;
+  position: relative;
+}
+.chip-scene {
+  display: block;
+  width: 100%;
+  color: color-mix(in srgb, var(--glow) 56%, var(--line));
+  mask-image: radial-gradient(ellipse 52% 55% at 50% 50%, black 57%, transparent);
+  pointer-events: none;
+}
+.chip-trail { stroke-dasharray: 11 109; opacity: .75; }
+.chip-pulse { stroke-dasharray: .7 119.3; color: color-mix(in srgb, var(--glow) 80%, #101346); }
+[data-theme="dark"] .chip-pulse { color: color-mix(in srgb, var(--glow) 25%, white); }
+.gateway-controls {
+  padding: 5px;
+  max-width: 100%;
+  border-radius: 17px;
+  background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 12px 28px -12px #20348e24;
+}
+.gateway-selector {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  position: relative;
+  isolation: isolate;
+}
+.gateway-selector::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 auto 0 0;
+  width: calc(100% / 3);
+  border-radius: 11px;
+  background: var(--text);
+  transform: translateX(calc(100% * var(--format)));
+}
+.gateway-controls button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: var(--text-soft);
+  background: none;
+  border: 0;
+  padding: 0 clamp(10px, 1.15vw, 18px);
+  font-size: 14px;
+  font-weight: 570;
+  border-radius: 11px;
+  height: 40px;
+}
+.gateway-selector button:nth-child(2) svg { color: #ef8056; }
+.gateway-controls button:hover { color: var(--text); background: var(--bg-soft); }
+.gateway-selector button[aria-pressed=true] { background: transparent; color: var(--bg-elevated); }
+.gateway-endpoint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  min-height: 22px;
+  color: var(--text-soft);
+  font-size: 12px;
+  max-width: 100%;
+}
+.gateway-endpoint b, .gateway-endpoint:hover { color: var(--primary-strong); }
+.gateway-endpoint svg { flex: none; }
+.gateway-endpoint code { display: flex; gap: .6em; min-width: 0; }
+.gateway-endpoint code span { overflow-wrap: anywhere; min-width: 0; }
+@keyframes chip-float { from { translate: 0 -7px; } to { translate: 0 7px; } }
+@keyframes chip-travel { from { stroke-dashoffset: 12; } to { stroke-dashoffset: -108; } }
+@keyframes chip-breathe { from { opacity: .38; } to { opacity: .9; } }
+@keyframes chip-sweep { to { transform: translateX(600px); } }
+@keyframes chip-reveal {
+  from { opacity: 0; transform: translateY(9px) scale(.8); }
+  65% { opacity: 1; transform: translateY(-2px) scale(1.035); }
+  to { transform: none; }
+}
+@keyframes gateway-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes gateway-path { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes gateway-wave { from { transform: translateY(-1.5%); } to { transform: translateY(3%); } }
+@media (prefers-reduced-motion: no-preference) {
+  .store-hero .flow-lines { animation: gateway-wave 8s ease-in-out infinite alternate var(--hero-play); }
+  .api-gateway { transition: --glow .52s ease; }
+  .chip-packets path { animation: chip-travel 4.1s var(--delay) linear infinite var(--hero-play); }
+  .chip-out path { animation-direction: reverse; }
+  .chip-in .chip-pulse { animation-delay: calc(var(--delay) - .35s); }
+  .chip-core { animation: chip-float 2.8s ease-in-out infinite alternate-reverse var(--hero-play); }
+  .chip-top { animation: chip-float 2.8s ease-in-out infinite alternate var(--hero-play); }
+  .chip-aura { animation: chip-breathe 2.8s ease-in-out infinite alternate var(--hero-play); }
+  .chip-change { animation: chip-reveal .52s var(--motion-ease); }
+  .chip-sheen { animation: chip-sweep 1.05s .2s ease-out; }
+  .gateway-selector::before { transition: transform .42s var(--motion-ease); }
+  .gateway-progress {
+    position: absolute;
+    height: 3px;
+    inset: auto 10px 0;
+    border-radius: 2px;
+    background: var(--glow);
+    transform-origin: left;
+    animation: gateway-progress 6.4s linear both var(--hero-play);
+  }
+  .gateway-controls:has(.gateway-selector :focus-visible) .gateway-progress,
+  .api-gateway:has(.gateway-endpoint:focus-visible) .gateway-progress { animation-play-state: paused; }
+  .gateway-endpoint code span { animation: gateway-path .64s steps(var(--chars)) .1s backwards; }
 
-@keyframes gateway-flow { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
-@keyframes gateway-pulse { 0%, 100% { transform: scale(.97); opacity: .4; } 50% { transform: scale(1.04); opacity: 1; } }
-
-@media (max-width: 1050px) {
-  .store-hero-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 22px; }
-  .gateway-core { width: 77px; height: 93px; }
-  .gateway-targets > div { gap: 6px; padding: 11px 8px; }
-  .gateway-targets svg { width: 15px; }
-  .gateway-targets strong { font-size: 12px; }
-  .gateway-targets small { font-size: 8px; }
-  .gateway-client { padding-inline: 5px; }
-  .gateway-client small { font-size: 9px; }
+  @media (hover: hover) and (pointer: fine) {
+    .api-gateway:has(.gateway-selector:hover, .gateway-endpoint:hover) .gateway-progress { animation-play-state: paused; }
+    .chip-scene { transition: transform .5s var(--motion-ease); }
+    .chip-stage:hover .chip-scene {
+      transform: perspective(860px) rotateX(calc(var(--tilt-y, 0) * -12deg)) rotateY(calc(var(--tilt-x, 0) * 15deg));
+    }
+  }
 }
 @media (max-width: 850px) {
-  .store-hero-layout { grid-template-columns: minmax(0, 1fr); gap: 34px; padding-block: 46px 52px; }
-  .store-hero-copy > p { max-width: 620px; }
-  .store-hero-visual { width: 100%; max-width: 560px; padding-bottom: 34px; margin-inline: auto; }
-  .gateway-core { width: 95px; height: 106px; }
-  .gateway-targets > div { padding: 13px 12px; }
-  .gateway-targets strong { font-size: 13px; }
-  .gateway-targets small { font-size: 9px; }
+  .api-gateway { width: min(100%, 460px); margin: auto; }
+  .chip-stage { width: 100%; }
+  .store-hero .flow-lines { mask-image: linear-gradient(transparent, black 68%); }
 }
-@media (max-width: 640px) {
-  .store-hero-layout { display: grid; padding-block: 35px 42px; }
-  .store-hero-visual { height: auto; }
-  .store-api-panel { inset: auto 0 -10px 0; }
-  .gateway-heading { padding: 12px 15px; }
-  .gateway-map { margin-inline: 7px; }
-  .gateway-core { width: 72px; height: 86px; border-radius: 16px; gap: 4px; }
-  .gateway-core > svg { width: 19px; }
-  .gateway-core strong { font-size: 20px; }
-  .gateway-core small { font-size: 9px; }
-  .gateway-orbit { border-radius: 24px; inset: -8px; }
-  .gateway-targets { width: 35%; }
-  .gateway-targets > div { padding: 10px 7px; gap: 6px; }
-  .gateway-targets strong { font-size: 11px; }
-  .gateway-targets small { font-size: 8px; }
-  .gateway-targets svg { width: 14px; }
-  .gateway-client { left: 1%; padding: 12px 7px; }
-  .gateway-client > svg { width: 18px; }
-  .gateway-client small { font-size: 8px; }
-  .gateway-formats { gap: 10px 13px; padding-bottom: 15px; font-size: 10px; }
-  .gateway-explore { padding: 14px 15px; font-size: 11px; }
+@media (max-width: 460px) {
+  .gateway-controls { padding: 4px; }
+  .gateway-selector button { font-size: 12px; gap: 5px; padding-inline: 8px; }
+  .gateway-selector svg { width: 16px; }
+  .gateway-endpoint { font-size: clamp(9px, 2.5vw, 11px); }
 }
-@media (max-width: 360px) {
-  .gateway-targets > div { gap: 4px; padding-inline: 6px; }
-  .gateway-targets svg { display: none; }
+@media (max-width: 300px) {
+  .gateway-selector svg { display: none; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .gateway-packet, .gateway-orbit { animation: none; }
+@media (forced-colors: active) {
+  .gateway-selector button[aria-pressed=true] { outline: 2px solid Highlight; }
+  .gateway-progress { background: Highlight; }
 }

@@ -1,0 +1,21 @@
+# Optional instrumentation for the body-budget experiment.
+services:
+  api:
+    command: ["node", "--import", "/load/body-loader.mjs", "apps/api/dist/server.js"]
+    environment:
+      KSAPI_LOAD_BODY_SPOOL: "${KSAPI_LOAD_BODY_SPOOL:-0}"
+    volumes:
+      - load_body_spool:/load-body-spool:ro
+  mock:
+    volumes:
+      - /proc/meminfo:/load-host-meminfo:ro
+      - /proc/stat:/load-host-stat:ro
+  nginx:
+    environment:
+      KSAPI_LOAD_BODY_SPOOL: "${KSAPI_LOAD_BODY_SPOOL:-0}"
+    volumes:
+      - load_body_spool:/load-body-spool
+      - ./body-nginx.conf:/load/body-nginx.conf:ro
+
+volumes:
+  load_body_spool: {}

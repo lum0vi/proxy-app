@@ -7,8 +7,8 @@ import { sendMail } from '../services/mailer.js';
 
 vi.mock('../services/mailer.js', () => ({ sendMail: vi.fn(async () => undefined) }));
 vi.mock('../config.js', async importOriginal => {
-  const { config } = await importOriginal<typeof import('../config.js')>();
-  return { config: { ...config, SMTP_HOST: 'smtp.example.test' } };
+  const original = await importOriginal<typeof import('../config.js')>();
+  return { ...original, config: { ...original.config, SMTP_HOST: 'smtp.example.test' } };
 });
 
 const integration = process.env.RUN_INTEGRATION_TESTS === 'true' ? describe : describe.skip;

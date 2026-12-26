@@ -1,4 +1,4 @@
-import { createHmac, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import Stripe from 'stripe';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
@@ -7,7 +7,6 @@ import { config } from '../config.js';
 import { sql } from '../db/index.js';
 import { encryptSecret, upstreamKeyFingerprint } from '../lib/crypto.js';
 import { fulfillPaidOrder, retryPaidOrders } from '../services/orders.js';
-import { canonicalWebhookPayload } from '../services/payments.js';
 
 const integration = process.env.RUN_INTEGRATION_TESTS === 'true' ? describe : describe.skip;
 
@@ -31,7 +30,7 @@ integration('signed payment confirmation and recoverable fulfillment', () => {
   }
 
   async function makeOrder(options: {
-    provider: 'stripe' | 'nowpayments'; externalId: string | null; expired?: boolean; assigned?: boolean;
+    provider: 'stripe'; externalId: string | null; expired?: boolean; assigned?: boolean;
     durationDays?: number | null; topUpKeyId?: string;
   }) {
     const [order] = await sql<{ id: string }[]>`
@@ -44,18 +43,11 @@ integration('signed payment confirmation and recoverable fulfillment', () => {
         ${options.expired ? 'EXPIRED' : 'PENDING'}, 'USD', 20, 2, 10,
         ${new Date(Date.now() + (options.expired ? -60_000 : 3_600_000))}, ${options.externalId}, ${poolId},
         'Purchased terms', ${options.durationDays === undefined ? 7 : options.durationDays}, 1,
-        ${sql.json({ payAmount: 10, payCurrency: 'ton' })}, ${options.topUpKeyId ?? null}, 20
+        '{}'::jsonb, ${options.topUpKeyId ?? null}, 20
       ) RETURNING id
     `;
     orderIds.push(order!.id);
     return order!.id;
-  }
-
-  function deliverTon(externalId: string, orderId: string, actuallyPaid: number, currency: string) {
-    const payload = { payment_id: externalId, payment_status: 'finished', order_id: orderId,
-      price_amount: 20, price_currency: 'usd', actually_paid: actuallyPaid, pay_currency: currency };
-    const signature = createHmac('sha512', config.NOWPAYMENTS_IPN_SECRET).update(canonicalWebhookPayload(payload)).digest('hex');
-    return app.inject({ method: 'POST', url: '/api/webhooks/nowpayments', payload, headers: { 'x-nowpayments-sig': signature } });
   }
 
   beforeAll(async () => {
@@ -137,33 +129,5 @@ integration('signed payment confirmation and recoverable fulfillment', () => {
     expect(keys).toMatchObject([{ label: 'Purchased terms', creditsTotal: '20.00000000', concurrencyLimit: 1, upstreamCredentialId: replacement, duration: 7 }]);
     const [finished] = await sql<{ status: string }[]>`SELECT status FROM orders WHERE id = ${orderId}`;
     expect(finished?.status).toBe('FULFILLED');
-  });
-
-  it('still reconciles full signed payments for legacy USD/Toncoin orders and top-ups', async () => {
-    const externalId = Date.now().toString();
-    const orderId = await makeOrder({ provider: 'nowpayments', externalId, durationDays: null });
-    eventIds.push(`${externalId}:finished`);
-    const deliver = (actuallyPaid: number, currency: string) => deliverTon(externalId, orderId, actuallyPaid, currency);
-    expect((await deliver(9, 'ton')).statusCode).toBe(400);
-    expect((await deliver(10, 'usdtton')).statusCode).toBe(400);
-    const [before] = await sql<{ status: string }[]>`SELECT status FROM orders WHERE id = ${orderId}`;
-    expect(before?.status).toBe('PENDING');
-    await makeCredential('Crypto order capacity');
-    expect((await deliver(10, 'ton')).statusCode).toBe(200);
-    expect((await deliver(10, 'ton')).json().duplicate).toBe(true);
-    const [after] = await sql<{ status: string; keyCount: number }[]>`
-      SELECT status, (SELECT count(*)::int FROM api_keys WHERE order_id = ${orderId}) AS key_count FROM orders WHERE id = ${orderId}
-    `;
-    expect(after).toEqual({ status: 'FULFILLED', keyCount: 1 });
-
-    const [key] = await sql<{ id: string }[]>`SELECT id FROM api_keys WHERE order_id = ${orderId}`;
-    const depositId = (BigInt(externalId) + 1n).toString();
-    const deposit = await makeOrder({ provider: 'nowpayments', externalId: depositId, topUpKeyId: key!.id, durationDays: null });
-    eventIds.push(`${depositId}:finished`);
-    expect((await deliverTon(depositId, deposit, 9, 'ton')).statusCode).toBe(400);
-    expect((await deliverTon(depositId, deposit, 10, 'ton')).statusCode).toBe(200);
-    expect((await deliverTon(depositId, deposit, 10, 'ton')).json().duplicate).toBe(true);
-    expect(await sql`SELECT id, credits_total::text FROM api_keys WHERE order_id IN (${orderId}, ${deposit})`)
-      .toEqual([{ id: key!.id, creditsTotal: '40.00000000' }]);
   });
 });

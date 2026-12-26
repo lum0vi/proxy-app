@@ -1,0 +1,11 @@
+groups:
+  - name: ksapi-host
+    rules:
+      - record: ksapi:host_cpu_used:percent
+        expr: 100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{job="host",mode="idle"}[5m])))
+      - record: ksapi:host_memory_used:percent
+        expr: 100 * (1 - node_memory_MemAvailable_bytes{job="host"} / node_memory_MemTotal_bytes{job="host"})
+      - record: ksapi:host_filesystem_used:percent
+        expr: |
+          100 * (1 - node_filesystem_avail_bytes{job="host",fstype!~"tmpfs|devtmpfs|overlay|squashfs"}
+            / node_filesystem_size_bytes{job="host",fstype!~"tmpfs|devtmpfs|overlay|squashfs"})

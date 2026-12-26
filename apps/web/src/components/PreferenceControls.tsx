@@ -1,4 +1,4 @@
-import { Menu } from 'lucide-react';
+import { SlidersHorizontal } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { usePreferences } from '../lib/preferences';
 
@@ -33,7 +33,7 @@ export function PreferenceControls() {
   }}>
     <button type="button" className="icon-button" ref={trigger} aria-label={t('siteSettings')} title={t('siteSettings')}
       aria-controls={panelId} aria-expanded={open} onClick={() => setOpen(value => !value)}>
-      <Menu size={19} aria-hidden="true"/>
+      <SlidersHorizontal size={17} aria-hidden="true"/>
     </button>
     <div id={panelId} className="preference-panel" hidden={!open}>
       <div role="group" aria-label={t('language')}>

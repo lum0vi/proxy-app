@@ -18,6 +18,8 @@ export interface ModelRate extends ModelOption {
   mediaOptions: Record<string, (string | number | boolean)[]>;
   longContextThreshold: number | null;
   longContextMultiplier: string;
+  longOutputMultiplier?: string;
+  responsesOnly?: boolean;
   peakMultiplier: string;
 }
 
@@ -36,23 +38,26 @@ export interface Product {
   unpricedModels: ModelOption[];
 }
 
-export type PaymentMethod = 'prodamus' | 'nowpayments' | 'ton' | 'mock';
-export type PaymentCurrency = 'RUB' | 'USDT';
+export type PaymentMethod = 'prodamus' | 'mock';
+export type PaymentCurrency = 'RUB' | 'USD';
+
+export interface BalanceLimits { min: string; max: string; default: string; step: string; currency: 'USD' }
 
 export interface StoreCatalog {
+  balancePurchase: BalanceLimits;
+  purchaseProductId: string | null;
+  videoGenerationEnabled?: boolean;
   products: Product[];
   paymentMethods: PaymentMethod[];
   testPaymentMethods?: PaymentMethod[];
   paymentCurrencies: PaymentCurrency[];
-  cryptoCurrency: string | null;
-  cryptoNetwork: string | null;
-  currency: 'USDT';
+  currency: 'USD';
 }
 
 export interface PriceRates {
-  usdtToRub: string;
+  usdToRub: string;
   checkedAt: string;
-  source: 'coingecko' | 'configured';
+  source: 'cbr' | 'configured';
 }
 
 export interface CustomerKeySummary {
@@ -63,7 +68,7 @@ export interface CustomerKeySummary {
   creditsTotal: string;
   creditsUsed: string;
   reservedCredits: string;
-  currency: 'USDT';
+  currency: 'USD';
   concurrencyLimit: number;
   expiresAt: string | null;
   testKey: boolean;
@@ -74,20 +79,29 @@ export interface CustomerKeySummary {
 }
 
 export interface CustomerKey extends CustomerKeySummary {
+  modelFallbacks?: { from: string; to: string }[];
   models: string[];
   modelOptions: ModelOption[];
 }
 
-export function money(value: string | number, locale: Locale, currency = 'USDT', maximumFractionDigits = 2) {
-  if (currency === 'USDT') return `${new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits }).format(Number(value))} USDT`;
-  return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits }).format(Number(value));
+// A single catalog can display hundreds of prices with the same formatter.
+const priceFormats = new Map<string, Intl.NumberFormat>();
+export function money(value: string | number, locale: Locale, currency = 'USD', maximumFractionDigits = 2) {
+  const key = `${locale}/${currency}/${maximumFractionDigits}`;
+  let format = priceFormats.get(key);
+  if (!format) {
+    format = new Intl.NumberFormat(locale, currency === 'USD'
+      ? { minimumFractionDigits: 2, maximumFractionDigits }
+      : { style: 'currency', currency, maximumFractionDigits });
+    priceFormats.set(key, format);
+  }
+  return currency === 'USD' ? `${format.format(Number(value))} USD` : format.format(Number(value));
 }
 
 export function paymentMethodLabel(method: string, locale: Locale) {
   if (method === 'admin_grant') return locale === 'ru' ? 'Бесплатный пробный ключ' : 'Free trial key';
-  if (method === 'robokassa') return 'Robokassa';
-  if (method === 'prodamus') return locale === 'ru' ? 'СБП · Prodamus' : 'SBP · Prodamus';
-  if (['nowpayments', 'ton'].includes(method)) return 'USDT · TON';
+  if (method === 'prodamus') return locale === 'ru' ? 'СБП' : 'SBP';
+  if (method === 'archived') return locale === 'ru' ? 'Архивный заказ' : 'Archived order';
   return method;
 }
 

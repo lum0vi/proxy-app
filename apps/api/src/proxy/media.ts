@@ -86,6 +86,9 @@ export async function prepareMedia(request: FastifyRequest, video = false): Prom
 
 export function validateMediaRate(body: PreparedInference, options: MediaOptions) {
   if (!body.media) return;
+  if (body.images && options.n && !options.n.includes(body.images)) {
+    throw new AppError(400, 'UNPRICED_MEDIA_OPTION', 'This image count is not configured for this model');
+  }
   if (body.upstreamPath === '/v1/images/edits' && !options.operations?.includes('edit')) {
     throw new AppError(400, 'UNPRICED_MEDIA_OPTION', 'Image editing is not enabled at this model price');
   }

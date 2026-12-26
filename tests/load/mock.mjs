@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { statfs } from 'node:fs/promises';
+import { readFile, statfs } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -9,6 +9,41 @@ const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwM
 const accounting = { active: 0, started_total: 0, completed_total: 0, cancelled_total: 0, failed_total: 0 };
 const jobs = new Map();
 const outputWord = ' test';
+const ssePadding = Buffer.alloc(64 * 1024, 97);
+
+async function holdSse(reply, gradual) {
+  const controller = new AbortController();
+  const close = () => controller.abort();
+  reply.once('close', close);
+  accounting.started_total++;
+  accounting.active++;
+  const mib = 1024 * 1024;
+  try {
+    reply.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+    const write = async bytes => {
+      if (!reply.write(bytes)) await once(reply, 'drain', { signal: controller.signal });
+    };
+    const pad = async size => {
+      for (let offset = 0; offset < size; offset += ssePadding.length) {
+        await write(ssePadding.subarray(0, Math.min(size - offset, ssePadding.length)));
+      }
+    };
+    await write('data: ');
+    await pad((gradual ? 15 : 16) * mib - 6);
+    if (gradual) {
+      await sleep(34_000, undefined, { signal: controller.signal });
+      await pad(mib);
+    }
+    // Keep the frame incomplete. No synthetic large response accumulates in k6.
+    await once(controller.signal, 'abort', { signal: controller.signal });
+  } catch (error) {
+    if (!controller.signal.aborted) { accounting.failed_total++; reply.destroy(error); }
+  } finally {
+    if (controller.signal.aborted) accounting.cancelled_total++;
+    accounting.active--;
+    reply.off('close', close);
+  }
+}
 
 function json(reply, body, status = 200) {
   reply.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
@@ -30,13 +65,24 @@ async function read(request) {
   return JSON.parse(buffer.toString('utf8'));
 }
 
+async function drainSyntheticBody(request) {
+  let bytes = 0;
+  for await (const chunk of request) {
+    bytes += chunk.length;
+    if (bytes > 33 * 1024 * 1024) throw new Error('Synthetic request exceeds the mock buffer');
+  }
+  if (bytes !== Number(request.headers['content-length'])) throw new Error('Incomplete synthetic upload');
+  return { model: models.OPENAI, stream: true, max_output_tokens: 32, bodyProbeBytes: bytes };
+}
+
 function workload(userAgent, body) {
   const match = /\bksapi-load\/(\d{1,6})\/(\d{1,6})\/(\d{1,3})\/(\d{1,4})\b/.exec(userAgent ?? '');
   const [, duration = '1500', first = '100', count = '8', width = '8'] = match ?? [];
   // The fixture uses exactly one " test" unit per synthetic input token.
   const text = body.input?.[0]?.content ?? body.messages?.[0]?.content
     ?? body.contents?.[0]?.parts?.[0]?.text ?? body.generateContentRequest?.contents?.[0]?.parts?.[0]?.text ?? '';
-  const input = typeof text === 'string' ? Math.ceil(text.length / outputWord.length) : 1;
+  const input = body.bodyProbeBytes ? Math.ceil(body.bodyProbeBytes / outputWord.length)
+    : typeof text === 'string' ? Math.ceil(text.length / outputWord.length) : 1;
   const frames = Math.min(256, Math.max(2, Number(count)));
   const outputLimit = body.max_output_tokens ?? body.max_completion_tokens ?? body.max_tokens
     ?? body.generationConfig?.maxOutputTokens ?? 4096;
@@ -129,8 +175,22 @@ async function generate(request, reply, body, protocol, model, streaming) {
 async function handle(request, reply) {
   const { pathname, searchParams } = new URL(request.url, 'http://mock');
   if (pathname === '/identity') return json(reply, { service: identity, keyCount });
+  if (pathname === '/body-safety') {
+    try {
+      const [memory, cpu] = await Promise.all([readFile('/load-host-meminfo', 'utf8'), readFile('/load-host-stat', 'utf8')]);
+      const total = Number(/^MemTotal:\s+(\d+)/m.exec(memory)?.[1]) * 1024;
+      const available = Number(/^MemAvailable:\s+(\d+)/m.exec(memory)?.[1]) * 1024;
+      const ticks = cpu.split('\n', 1)[0].trim().split(/\s+/).slice(1, 9).map(Number);
+      if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(available) || ticks.length !== 8) throw new Error('Invalid proc sample');
+      return json(reply, { total, available, floor: Math.max(2 * 1024 ** 3, total / 4),
+        cpuTotal: ticks.reduce((sum, tick) => sum + tick, 0), cpuIdle: ticks[3] + ticks[4] });
+    } catch {
+      return json(reply, { error: 'Body-profile host metrics unavailable' }, 503);
+    }
+  }
   if (pathname === '/metrics') {
     const metrics = Object.entries(accounting).map(([name, value]) => `ksapi_load_mock_${name} ${value}\n`);
+    metrics.push(`ksapi_load_body_mock_rss_bytes ${process.memoryUsage.rss()}\n`);
     const disk = await statfs('/');
     metrics.push(`ksapi_load_docker_available_bytes ${disk.bavail * disk.bsize}\n`,
       `ksapi_load_docker_total_bytes ${disk.blocks * disk.bsize}\n`);
@@ -164,7 +224,8 @@ async function handle(request, reply) {
     return json(reply, { ...job, status: now >= job.ready ? 'completed' : 'in_progress' });
   }
   if (request.method !== 'POST') return json(reply, {}, 404);
-  const body = await read(request);
+  const body = pathname === '/v1/responses' && request.headers['user-agent']?.endsWith(' ksapi-load-body')
+    ? await drainSyntheticBody(request) : await read(request);
   if (pathname === '/v1/images/generations' || pathname === '/v1/images/edits') {
     await sleep(workload(request.headers['user-agent'], body).duration);
     return json(reply, { created: Math.floor(Date.now() / 1000), data: Array.from({ length: body.n ?? 1 }, () => ({ b64_json: png })) });
@@ -193,6 +254,8 @@ async function handle(request, reply) {
     '/v1/messages': 'ANTHROPIC', '/v1/chat/completions': 'OPENAI_CHAT', '/v1/responses': 'OPENAI',
   }[pathname];
   if (!protocol || (gemini?.[1] ?? body.model) !== models[protocol]) return json(reply, {}, 404);
+  const sseBudget = /^ksapi-sse-budget\/(fill|top-up)$/.exec(request.headers['user-agent'] ?? '');
+  if (pathname === '/v1/responses' && body.stream === true && sseBudget) return holdSse(reply, sseBudget[1] === 'top-up');
   await generate(request, reply, body, protocol, models[protocol], gemini ? gemini[2] === 'streamGenerateContent' : body.stream === true);
 }
 

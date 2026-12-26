@@ -5,6 +5,9 @@ node_modules
 **/dist
 coverage
 tests/load/results
+*.zip
+*.tar.gz
+*.bundle
 .env
 .env.*
 *.log

@@ -104,7 +104,7 @@ integration('CE PayGo key provisioning', () => {
     `;
     poolId = pool!.id;
     await sql`INSERT INTO products (pool_id, name, slug, wholesale_credits, currency, concurrency_limit)
-      VALUES (${poolId}, 'Provisioning test', ${slug}, 25, 'USDT', 2)`;
+      VALUES (${poolId}, 'Provisioning test', ${slug}, 25, 'USD', 2)`;
     await sql`INSERT INTO model_rates (pool_id, model, input_per_million, output_per_million)
       VALUES (${poolId}, 'priced-ce-model', 1, 1)`;
   });
@@ -181,7 +181,11 @@ integration('CE PayGo key provisioning', () => {
     expect(requests).toBe(1);
 
     const delivered: { to: string; subject: string; text: string }[] = [];
-    const deliver = async (email: typeof delivered[number]) => { delivered.push(email); };
+    const deliver = async (email: typeof delivered[number]) => {
+      // The gateway can still reserve this account while SMTP is waiting.
+      await sql`SELECT provider FROM provider_balances WHERE provider = ${ceBalanceProvider} FOR NO KEY UPDATE NOWAIT`;
+      delivered.push(email);
+    };
     await processProviderBalanceAlerts(deliver, false);
     expect(delivered).toHaveLength(0);
     expect(await reads()).toEqual([{ status: 'PENDING', lastError: 'SMTP_NOT_CONFIGURED' }]);

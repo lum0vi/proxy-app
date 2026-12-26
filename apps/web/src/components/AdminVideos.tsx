@@ -36,7 +36,7 @@ export function AdminVideos() {
         <td>{item.email}<small className="catalog-status">{item.keyHint}</small></td>
         <td><code>{item.model}</code><small className="catalog-status">{item.seconds} s · video_{item.id}</small></td>
         <td>{states[item.state] ?? item.state}<small className="catalog-status">{item.lastError}</small></td>
-        <td>{money(item.reservedCost ?? '0', locale, 'USDT', 8)}</td>
+        <td>{money(item.reservedCost ?? '0', locale, 'USD', 8)}</td>
         <td>{!['COMPLETED', 'FAILED'].includes(item.state) && <button type="button" className="button ghost small" onClick={() => { setSelected(item.id); setError(''); }}>{ru ? 'Проверить' : 'Review'}</button>}</td>
       </tr>)}</tbody></table></div>
     {!remote.loading && !remote.error && !remote.data?.jobs.length && <p>{ru ? 'Задач пока нет.' : 'No video jobs yet.'}</p>}

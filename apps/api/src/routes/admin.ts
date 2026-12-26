@@ -1,3 +1,4 @@
+import { visibleOrder } from '../services/payment-options.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { TransactionSql } from 'postgres';
 import { z } from 'zod';
@@ -7,33 +8,35 @@ import { config } from '../config.js';
 import { sql } from '../db/index.js';
 import { encryptSecret, keyHint, upstreamKeyFingerprint } from '../lib/crypto.js';
 import { AppError, assertFound } from '../lib/errors.js';
+import { upstreamOrigin } from '../lib/upstream-url.js';
 import { protocols } from '../proxy/protocols.js';
 import { adminVideoRoutes } from '../proxy/videos.js';
 import { isDuplicateUpstreamKey, refreshUpstreamCatalog } from '../services/upstream-catalog.js';
 import { updateUserAccess } from '../services/user-access.js';
 import { providerBalanceStatus } from '../services/provider-balances.js';
+import { balanceSourceSchema } from '../services/balance-api.js';
+import { connectBalance, disconnectBalance, pollBalances } from '../services/balance-sources.js';
 import { listProviderKeys, listUserKeys, requestProviderKeyRefresh } from '../services/provider-keys.js';
 import type { AuthenticatedRequest } from '../types.js';
-import { inspectTonTransaction, reviewTonPayment, tonPaymentOverview } from '../services/ton-payments.js';
 import { createTrialKey, revokeTrialKey, trialKeySchema } from '../services/trial-keys.js';
+import { changesSchema } from '../services/setting-definitions.js';
+import { adminSettings } from '../services/settings.js';
 
 const poolSchema = z.object({
   name: z.string().trim().min(2).max(100),
   slug: z.string().regex(/^[a-z0-9-]+$/).max(80),
-  baseUrl: z.string().url().refine((value) => {
-    try {
-      const url = new URL(value);
-      return (url.protocol === 'https:' || (config.NODE_ENV !== 'production' && url.protocol === 'http:'))
-        && !url.username && !url.password && !url.search && !url.hash;
-    } catch { return false; }
-  }, 'Use a plain HTTPS API base URL (HTTP is allowed in development)')
+  baseUrl: z.string().url().refine(value => !!upstreamOrigin(value), 'Use a plain HTTPS API base URL (HTTP is allowed in development)')
     .transform((value) => value.replace(/\/+$/, '').replace(/\/v1(?:beta)?$/, '')),
-  credentialCapacity: z.number().int().min(1).max(1000).default(config.USERS_PER_UPSTREAM_KEY),
+  credentialCapacity: z.number().int().min(1).max(1000).default(() => config.USERS_PER_UPSTREAM_KEY),
   protocol: z.enum(protocols).default('OPENAI'),
   parentPoolId: z.string().uuid().nullable().default(null),
   routingPriority: z.number().int().min(0).max(10_000).default(0),
   active: z.boolean().default(true),
 });
+
+const allowedModels = z.array(z.string().trim().min(1).max(200).regex(/^[^\x00-\x1f*]+$/))
+  .min(1).max(1000).refine(ids => new Set(ids).size === ids.length, 'Choose each model only once')
+  .nullable().optional();
 
 const credentialSchema = z.object({
   label: z.string().trim().min(2).max(100),
@@ -42,7 +45,41 @@ const credentialSchema = z.object({
   maxConcurrency: z.number().int().min(1).max(1000).default(8),
   spendLimit: z.string().regex(/^\d+(?:\.\d+)?$/).nullable().optional(),
   testOnly: z.boolean().default(false),
+  allowedModels,
 });
+
+async function validateSelection(tx: TransactionSql, poolId: string, models: string[], previous: string[] | null = null) {
+  // An old selection may contain a retired model. Keeping or removing it is
+  // safe, but new choices must be priced on this exact provider channel.
+  const existing = new Set(previous);
+  const added = models.filter(id => !existing.has(id));
+  if (!added.length) return;
+  const priced = await tx`
+    SELECT model FROM model_rates WHERE pool_id = ${poolId} AND model = ANY(${tx.array(added)}::text[])
+      AND active AND GREATEST(input_per_million, output_per_million, cached_input_per_million, per_request, per_second) > 0
+    FOR SHARE
+  `;
+  if (priced.length !== added.length) {
+    throw new AppError(400, 'INVALID_MODEL_SELECTION', 'Choose models with active rates for this provider');
+  }
+}
+// Call while holding the credential row lock. Pending generations and video
+// downloads must keep using the exact secret on which they were accepted.
+async function assertCredentialIdle(tx: TransactionSql, id: string) {
+  const [blocked] = await tx`
+    SELECT 1 WHERE EXISTS (
+      SELECT 1 FROM request_leases WHERE upstream_credential_id = ${id} AND expires_at > now()
+    ) OR EXISTS (
+      SELECT 1 FROM video_jobs WHERE upstream_credential_id = ${id} AND (
+        state NOT IN ('COMPLETED', 'FAILED') OR (state = 'COMPLETED' AND (expires_at IS NULL OR expires_at > now()))
+      )
+    ) OR EXISTS (
+      SELECT 1 FROM ce_key_provisioning_jobs WHERE credential_id = ${id}
+    )
+  `;
+  if (blocked) throw new AppError(409, 'CREDENTIAL_IN_USE', 'The key is still needed for active requests, accessible videos, or CE provisioning.');
+}
+
 const keyListQuery = z.object({
   activeOnly: z.enum(['true', 'false']).default('true').transform(value => value === 'true'),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
@@ -55,7 +92,7 @@ const productSchema = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/).max(80),
   description: z.string().max(1000).default(''),
   wholesaleCredits: z.string().regex(/^\d+(?:\.\d+)?$/),
-  currency: z.string().transform((value) => value.toUpperCase()).pipe(z.literal('USDT')),
+  currency: z.string().transform((value) => value.toUpperCase()).pipe(z.literal('USD')),
   durationDays: z.number().int().positive().nullable().optional(),
   concurrencyLimit: z.number().int().min(1).max(1000),
   active: z.boolean().default(true),
@@ -69,10 +106,11 @@ const rateSchema = z.object({
   cachedInputPerMillion: z.string().regex(/^\d+(?:\.\d+)?$/),
   perRequest: z.string().regex(/^\d+(?:\.\d+)?$/).default('0'),
   perSecond: z.string().regex(/^\d+(?:\.\d+)?$/).default('0'),
-  mediaOptions: z.record(z.string().regex(/^(seconds|size|quality|background|input_fidelity|resolution|aspect_ratio|audio|operations)$/),
+  mediaOptions: z.record(z.string().regex(/^(n|seconds|size|quality|background|input_fidelity|resolution|aspect_ratio|audio|operations)$/),
     z.array(z.union([z.string().min(1).max(100), z.number().finite(), z.boolean()])).min(1).max(30)).default({}),
   longContextThreshold: z.number().int().positive().nullable().default(null),
   longContextMultiplier: z.string().regex(/^\d+(?:\.\d+)?$/).default('1'),
+  longOutputMultiplier: z.string().regex(/^\d{1,5}(?:\.\d{1,4})?$/).refine(v => Number(v) >= 1).nullable().optional(),
   peakMultiplier: z.number().min(1).max(10).optional(),
   active: z.boolean().default(true),
 });
@@ -90,19 +128,15 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', requireAdmin);
   await adminVideoRoutes(app);
 
-  app.get('/api/admin/payments/ton', tonPaymentOverview);
-  app.post('/api/admin/payments/ton/inspect', async request => {
-    const body = z.object({ orderId: z.string().uuid(), transactionHash: z.string().trim().min(43).max(64) }).parse(request.body);
-    await inspectTonTransaction(body.orderId, body.transactionHash);
-    await audit(request, 'INSPECT_PAYMENT', 'ORDER', body.orderId);
-    return { verified: true };
+  app.get('/api/admin/settings', async (_request, reply) => {
+    reply.header('cache-control', 'private, no-store');
+    return adminSettings();
   });
-  app.post('/api/admin/payments/ton/:id/review', async request => {
-    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
-    const body = z.object({ decision: z.enum(['approve', 'reject']), orderId: z.string().uuid().optional(),
-      note: z.string().trim().min(10).max(1000) }).parse(request.body);
-    await reviewTonPayment({ ...body, id, actorId: (request as AuthenticatedRequest).authUser.id });
-    return { reviewed: true };
+
+  app.patch('/api/admin/settings', { bodyLimit: 512 * 1024 }, async (request, reply) => {
+    reply.header('cache-control', 'private, no-store');
+    return adminSettings({ actorId: (request as AuthenticatedRequest).authUser.id, ip: request.ip,
+      input: changesSchema.parse(request.body) });
   });
 
   app.get('/api/admin/provider-keys', request => listProviderKeys(keyListQuery.parse(request.query)));
@@ -131,11 +165,29 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(204).send();
   });
 
-  app.get('/api/admin/provider-balances', async () => ({
+  app.get('/api/admin/provider-balances', async (_request, reply) => reply.header('cache-control', 'private, no-store').send({
     monitoring: { ceEnabled: config.ceBalanceMonitorEnabled, intervalMs: config.PROVIDER_BALANCE_CHECK_INTERVAL_MS,
       smtpConfigured: Boolean(config.SMTP_HOST), lowThresholdUsd: config.PROVIDER_BALANCE_LOW_USD },
     balances: await providerBalanceStatus(),
   }));
+
+  app.post('/api/admin/provider-balances', { bodyLimit: 16_384, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const body = balanceSourceSchema.parse(request.body);
+    const result = await connectBalance(body);
+    await audit(request, 'CONNECT', 'PROVIDER_BALANCE', result.id, { adapter: body.adapter, poolIds: body.poolIds });
+    return reply.code(201).send(result);
+  });
+  app.post('/api/admin/provider-balances/:id/refresh', async request => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    await pollBalances(id);
+    return { ok: true };
+  });
+  app.delete('/api/admin/provider-balances/:id', async request => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    await disconnectBalance(id);
+    await audit(request, 'DISCONNECT', 'PROVIDER_BALANCE', id);
+    return { ok: true };
+  });
 
   app.get('/api/admin/stats', async () => {
     const [stats] = await sql<Record<string, unknown>[]>`
@@ -156,9 +208,9 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         (SELECT count(*)::int FROM orders WHERE status = 'PAID') AS paid_orders
     `;
     const usageRevenue = new Decimal(String(stats?.usageRevenue ?? 0));
-    const wholesaleUsdt = new Decimal(String(stats?.wholesaleCost ?? 0)).mul(config.BILLING_USDT_PER_USD);
+    const wholesaleUsd = new Decimal(String(stats?.wholesaleCost ?? 0));
     const markup = new Decimal(config.PRICE_MARKUP);
-    return { stats: { ...stats, usageGrossProfit: usageRevenue.sub(wholesaleUsdt).toFixed(8) },
+    return { stats: { ...stats, usageGrossProfit: usageRevenue.sub(wholesaleUsd).toFixed(8) },
       economics: { markup: markup.toString(), grossMarginPercent: new Decimal(1).sub(new Decimal(1).div(markup)).mul(100).toFixed(2),
         exampleRevenue: '20', exampleCost: new Decimal(20).div(markup).toFixed(2),
         exampleGrossProfit: new Decimal(20).sub(new Decimal(20).div(markup)).toFixed(2) } };
@@ -174,7 +226,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       FROM upstream_pools up
       ORDER BY up.created_at ASC
     `;
-    return { pools };
+    return { pools, defaultCapacity: config.USERS_PER_UPSTREAM_KEY };
   });
 
   app.post('/api/admin/pools', async (request, reply) => {
@@ -200,6 +252,9 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       const [current] = await transaction<{ baseUrl: string }[]>`SELECT base_url FROM upstream_pools WHERE id = ${params.id} FOR UPDATE`;
       const pool = assertFound(current, 'POOL_NOT_FOUND', 'Provider pool not found');
       if (body.baseUrl && body.baseUrl !== pool.baseUrl) {
+        if ((await transaction`SELECT 1 FROM upstream_pools WHERE id = ${params.id} AND balance_provider IS NOT NULL`).length) {
+          throw new AppError(409, 'BALANCE_IN_USE', 'Disconnect the balance monitor before changing the API URL');
+        }
         const [credential] = await transaction`SELECT id FROM upstream_credentials WHERE pool_id = ${params.id} AND deleted_at IS NULL LIMIT 1`;
         if (credential) throw new AppError(409, 'POOL_HAS_CREDENTIALS', 'Create a separate pool for a different API base URL');
       }
@@ -221,8 +276,14 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const credentials = await sql<Record<string, unknown>[]>`
       SELECT uc.id, uc.pool_id, up.name AS pool_name, uc.label, uc.key_hint, uc.status, uc.priority, uc.test_only,
         uc.max_concurrency, uc.spend_limit::text, uc.spend_used::text, uc.last_health_at,
-        uc.available_models, uc.catalog_valid_until,
-        uc.last_used_at, uc.last_error, uc.created_at,
+        uc.available_models, uc.allowed_models, uc.provider_models, uc.catalog_valid_until,
+        uc.last_used_at, uc.last_error, uc.created_at, uc.routing_retry_at,
+        (SELECT count(*)::int FROM request_leases l WHERE l.upstream_credential_id = uc.id
+          AND l.in_flight AND l.expires_at > now()) AS in_flight,
+        (SELECT jsonb_build_object('model', r.model, 'endpoint', r.endpoint, 'firstByteMs', r.first_byte_ms,
+           'bytesPerSecond', r.bytes_per_second, 'measuredAt', r.measured_at)
+         FROM upstream_route_stats r WHERE r.upstream_credential_id = uc.id AND r.measured_at > now() - interval '30 minutes'
+         ORDER BY r.measured_at DESC LIMIT 1) AS recent_speed,
         COALESCE(s.assigned, 0) AS assigned_keys, COALESCE(load.active_users, 0) AS assigned_users
       FROM upstream_credentials uc
       JOIN upstream_pools up ON up.id = uc.pool_id
@@ -242,27 +303,31 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         uc.priority DESC, COALESCE(load.active_users, 0) ASC,
         uc.last_used_at ASC NULLS FIRST, up.name, uc.created_at, uc.id
     `;
-    return { credentials };
+    return { credentials, priceTolerancePercent: config.ROUTING_PRICE_TOLERANCE_PERCENT, maxAttempts: config.ROUTING_MAX_ATTEMPTS };
   });
 
   app.post('/api/admin/pools/:poolId/credentials', async (request, reply) => {
     const params = z.object({ poolId: z.string().uuid() }).parse(request.params);
     const body = credentialSchema.parse(request.body);
-    const [credential] = await sql<{ id: string }[]>`
-      INSERT INTO upstream_credentials (
-        pool_id, label, encrypted_key, key_hint, key_fingerprint, priority, max_concurrency, spend_limit, test_only
-      ) SELECT id, ${body.label}, ${encryptSecret(body.apiKey)}, ${keyHint(body.apiKey)}, ${upstreamKeyFingerprint(body.apiKey)},
-        ${body.priority}, ${body.maxConcurrency}, ${body.spendLimit ?? null}, ${body.testOnly}
-      FROM upstream_pools WHERE id = ${params.poolId}
-      ON CONFLICT (key_fingerprint) WHERE key_fingerprint IS NOT NULL DO NOTHING
-      RETURNING id
-    `;
-    if (!credential) {
-      const [pool] = await sql`SELECT id FROM upstream_pools WHERE id = ${params.poolId}`;
-      if (pool) throw new AppError(409, 'UPSTREAM_KEY_DUPLICATE', 'This provider key is already registered');
-    }
-    const created = assertFound(credential, 'POOL_NOT_FOUND', 'Provider pool not found');
-    await audit(request, 'CREATE', 'UPSTREAM_CREDENTIAL', created.id, { poolId: params.poolId, label: body.label, testOnly: body.testOnly });
+    const created = await sql.begin(async tx => {
+      const [pool] = await tx`SELECT id FROM upstream_pools WHERE id = ${params.poolId} FOR SHARE`;
+      assertFound(pool, 'POOL_NOT_FOUND', 'Provider pool not found');
+      if (body.allowedModels) await validateSelection(tx, params.poolId, body.allowedModels);
+      const [credential] = await tx<{ id: string }[]>`
+        INSERT INTO upstream_credentials (
+          pool_id, label, encrypted_key, key_hint, key_fingerprint, priority, max_concurrency, spend_limit, test_only, allowed_models
+        ) VALUES (${params.poolId}, ${body.label}, ${encryptSecret(body.apiKey)}, ${keyHint(body.apiKey)}, ${upstreamKeyFingerprint(body.apiKey)},
+          ${body.priority}, ${body.maxConcurrency}, ${body.spendLimit ?? null}, ${body.testOnly},
+          ${body.allowedModels ? tx.array(body.allowedModels) : null}::text[])
+        ON CONFLICT (key_fingerprint) WHERE key_fingerprint IS NOT NULL DO NOTHING
+        RETURNING id
+      `;
+      if (!credential) throw new AppError(409, 'UPSTREAM_KEY_DUPLICATE', 'This provider key is already registered');
+      await audit(request, 'CREATE', 'UPSTREAM_CREDENTIAL', credential.id, {
+        poolId: params.poolId, label: body.label, testOnly: body.testOnly, allowedModels: body.allowedModels ?? null,
+      }, tx);
+      return credential;
+    });
     await checkCatalogForAdmin(request, created.id);
     return reply.code(201).send({ id: created.id });
   });
@@ -277,31 +342,46 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       spendLimit: z.string().regex(/^\d+(?:\.\d+)?$/).nullable().optional(),
       testOnly: z.boolean().optional(),
       apiKey: z.string().trim().min(8).max(2000).optional(),
+      allowedModels,
     }).parse(request.body);
     const recheck = Boolean(body.apiKey) || body.status === 'ACTIVE' || body.testOnly !== undefined;
-    const rows = await sql<{ id: string }[]>`
-      UPDATE upstream_credentials SET
-        label = COALESCE(${body.label ?? null}, label),
-        status = CASE WHEN ${body.status === 'DISABLED' || body.status === 'EXHAUSTED'} THEN ${body.status ?? null}::text
-                      WHEN ${recheck} AND (status <> 'DISABLED' OR ${body.status === 'ACTIVE'}) THEN 'DEGRADED'
-                      ELSE COALESCE(${body.status ?? null}, status) END,
-        priority = COALESCE(${body.priority ?? null}, priority),
-        max_concurrency = COALESCE(${body.maxConcurrency ?? null}, max_concurrency),
-        test_only = COALESCE(${body.testOnly ?? null}, test_only),
-        spend_limit = CASE WHEN ${body.spendLimit === null} THEN NULL ELSE COALESCE(${body.spendLimit ?? null}, spend_limit) END,
-        encrypted_key = CASE WHEN ${Boolean(body.apiKey)} THEN ${body.apiKey ? encryptSecret(body.apiKey) : ''} ELSE encrypted_key END,
-        key_fingerprint = COALESCE(${body.apiKey ? upstreamKeyFingerprint(body.apiKey) : null}, key_fingerprint),
-        key_hint = CASE WHEN ${Boolean(body.apiKey)} THEN ${body.apiKey ? keyHint(body.apiKey) : ''} ELSE key_hint END,
-        available_models = CASE WHEN ${recheck} THEN ARRAY[]::text[] ELSE available_models END,
-        catalog_valid_until = CASE WHEN ${recheck} THEN NULL ELSE catalog_valid_until END,
-        updated_at = now()
-      WHERE id = ${params.id} AND deleted_at IS NULL RETURNING id
-    `.catch((error: unknown) => {
-      if (isDuplicateUpstreamKey(error)) throw new AppError(409, 'UPSTREAM_KEY_DUPLICATE', 'This provider key is already registered');
-      throw error;
+    await sql.begin(async tx => {
+      if (body.apiKey || body.allowedModels) {
+        const [current] = await tx<{ poolId: string; allowedModels: string[] | null }[]>`
+          SELECT pool_id, allowed_models FROM upstream_credentials WHERE id = ${params.id} AND deleted_at IS NULL FOR UPDATE`;
+        const credential = assertFound(current, 'CREDENTIAL_NOT_FOUND', 'Upstream key not found');
+        if (body.allowedModels) await validateSelection(tx, credential.poolId, body.allowedModels, credential.allowedModels);
+      }
+      if (body.apiKey) {
+        await assertCredentialIdle(tx, params.id);
+        await tx`DELETE FROM upstream_route_stats WHERE upstream_credential_id = ${params.id}`;
+      }
+      const rows = await tx<{ id: string }[]>`
+        UPDATE upstream_credentials SET
+          label = COALESCE(${body.label ?? null}, label),
+          status = CASE WHEN ${body.status === 'DISABLED' || body.status === 'EXHAUSTED'} THEN ${body.status ?? null}::text
+                        WHEN ${recheck} AND (status <> 'DISABLED' OR ${body.status === 'ACTIVE'}) THEN 'DEGRADED'
+                        ELSE COALESCE(${body.status ?? null}, status) END,
+          priority = COALESCE(${body.priority ?? null}, priority),
+          max_concurrency = COALESCE(${body.maxConcurrency ?? null}, max_concurrency),
+          test_only = COALESCE(${body.testOnly ?? null}, test_only),
+          spend_limit = CASE WHEN ${body.spendLimit === null} THEN NULL ELSE COALESCE(${body.spendLimit ?? null}, spend_limit) END,
+          encrypted_key = CASE WHEN ${Boolean(body.apiKey)} THEN ${body.apiKey ? encryptSecret(body.apiKey) : ''} ELSE encrypted_key END,
+          key_fingerprint = COALESCE(${body.apiKey ? upstreamKeyFingerprint(body.apiKey) : null}, key_fingerprint),
+          key_hint = CASE WHEN ${Boolean(body.apiKey)} THEN ${body.apiKey ? keyHint(body.apiKey) : ''} ELSE key_hint END,
+          routing_retry_at = CASE WHEN ${Boolean(body.apiKey)} THEN NULL ELSE routing_retry_at END,
+          ${body.allowedModels === undefined ? tx`` : tx`allowed_models = ${body.allowedModels ? tx.array(body.allowedModels) : null}::text[],`}
+          ${recheck ? tx`provider_models = ARRAY[]::text[],` : tx``}
+          catalog_valid_until = CASE WHEN ${recheck} THEN NULL ELSE catalog_valid_until END,
+          updated_at = now()
+        WHERE id = ${params.id} AND deleted_at IS NULL RETURNING id
+      `.catch((error: unknown) => {
+        if (isDuplicateUpstreamKey(error)) throw new AppError(409, 'UPSTREAM_KEY_DUPLICATE', 'This provider key is already registered');
+        throw error;
+      });
+      assertFound(rows[0], 'CREDENTIAL_NOT_FOUND', 'Upstream key not found');
+      await audit(request, 'UPDATE', 'UPSTREAM_CREDENTIAL', params.id, { ...body, apiKey: body.apiKey ? '[REDACTED]' : undefined }, tx);
     });
-    assertFound(rows[0], 'CREDENTIAL_NOT_FOUND', 'Upstream key not found');
-    await audit(request, 'UPDATE', 'UPSTREAM_CREDENTIAL', params.id, { ...body, apiKey: body.apiKey ? '[REDACTED]' : undefined });
     if (recheck) await checkCatalogForAdmin(request, params.id);
     return { ok: true };
   });
@@ -315,18 +395,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       const current = assertFound(credential, 'CREDENTIAL_NOT_FOUND', 'Upstream key not found');
       if (current.deletedAt) return;
 
-      const [blocked] = await tx`
-        SELECT 1 WHERE EXISTS (
-          SELECT 1 FROM request_leases WHERE upstream_credential_id = ${id} AND expires_at > now()
-        ) OR EXISTS (
-          SELECT 1 FROM video_jobs WHERE upstream_credential_id = ${id} AND (
-            state NOT IN ('COMPLETED', 'FAILED') OR (state = 'COMPLETED' AND (expires_at IS NULL OR expires_at > now()))
-          )
-        ) OR EXISTS (
-          SELECT 1 FROM ce_key_provisioning_jobs WHERE credential_id = ${id}
-        )
-      `;
-      if (blocked) throw new AppError(409, 'CREDENTIAL_IN_USE', 'The key is still needed for active requests, accessible videos, or CE provisioning.');
+      await assertCredentialIdle(tx, id);
 
       // Retain the row for orders, usage history, and automatic reassignment of client keys.
       await tx`UPDATE upstream_credentials SET status = 'DISABLED', encrypted_key = '', key_fingerprint = NULL,
@@ -343,7 +412,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       FROM products p JOIN upstream_pools up ON up.id = p.pool_id
       ORDER BY p.created_at
     `;
-    return { products, priceMarkup: config.PRICE_MARKUP, billingUsdtPerUsd: config.BILLING_USDT_PER_USD };
+    return { products, priceMarkup: config.PRICE_MARKUP };
   });
 
   app.post('/api/admin/products', async (request, reply) => {
@@ -386,7 +455,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const rates = await sql<Record<string, unknown>[]>`
       SELECT mr.id, mr.pool_id, up.name AS provider_name, mr.model, mr.input_per_million::text,
         mr.output_per_million::text, mr.cached_input_per_million::text, mr.per_request::text, mr.per_second::text, mr.media_options,
-        mr.long_context_threshold::int, mr.long_context_multiplier::text, mr.peak_multiplier::text,
+        mr.long_context_threshold::int, mr.long_context_multiplier::text, mr.long_output_multiplier::text, mr.responses_only, mr.peak_multiplier::text,
         mr.active, mr.updated_at
       FROM model_rates mr JOIN upstream_pools up ON up.id = mr.pool_id
       ORDER BY up.name, mr.model
@@ -397,6 +466,10 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/admin/rates', async (request) => {
     const body = rateSchema.parse(request.body);
     const [pool] = await sql<{ protocol: string }[]>`SELECT protocol FROM upstream_pools WHERE id = ${body.poolId}`;
+    if (body.mediaOptions.n && (pool?.protocol !== 'IMAGES' ||
+      body.mediaOptions.n.some(n => typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 10))) {
+      throw new AppError(400, 'INVALID_IMAGE_RATE', 'Image counts must be integers between 1 and 10');
+    }
     if (pool?.protocol === 'VIDEOS' && body.active && (Number(body.perSecond) <= 0 || !body.mediaOptions.seconds?.length
       || body.mediaOptions.seconds.some(value => typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 120)
       || [body.inputPerMillion, body.outputPerMillion, body.cachedInputPerMillion, body.perRequest].some(value => Number(value) !== 0))) {
@@ -406,11 +479,11 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const [rate] = await sql<{ id: string }[]>`
       INSERT INTO model_rates (
         pool_id, model, input_per_million, output_per_million, cached_input_per_million, per_request,
-        long_context_threshold, long_context_multiplier, peak_multiplier, active, per_second, media_options
+        long_context_threshold, long_context_multiplier, long_output_multiplier, peak_multiplier, active, per_second, media_options
       ) VALUES (
         ${body.poolId}, ${body.model}, ${body.inputPerMillion}, ${body.outputPerMillion},
         ${body.cachedInputPerMillion}, ${body.perRequest}, ${body.longContextThreshold},
-        ${body.longContextMultiplier}, ${body.peakMultiplier ?? 1}, ${body.active}, ${body.perSecond}, ${sql.json(body.mediaOptions)}
+        ${body.longContextMultiplier}, ${body.longOutputMultiplier ?? null}, ${body.peakMultiplier ?? 1}, ${body.active}, ${body.perSecond}, ${sql.json(body.mediaOptions)}
       ) ON CONFLICT (pool_id, model) DO UPDATE SET
         input_per_million = EXCLUDED.input_per_million,
         output_per_million = EXCLUDED.output_per_million,
@@ -420,6 +493,8 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         media_options = EXCLUDED.media_options,
         long_context_threshold = EXCLUDED.long_context_threshold,
         long_context_multiplier = EXCLUDED.long_context_multiplier,
+        long_output_multiplier = CASE WHEN ${body.longOutputMultiplier !== undefined}
+          THEN EXCLUDED.long_output_multiplier ELSE model_rates.long_output_multiplier END,
         peak_multiplier = COALESCE(${body.peakMultiplier ?? null}, model_rates.peak_multiplier),
         active = EXCLUDED.active,
         listed_without_rate = false,
@@ -432,7 +507,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/api/admin/users', async () => {
     const users = await sql<Record<string, unknown>[]>`
-      SELECT u.id, u.email::text, u.name, u.role, u.status, u.wallet_network, u.wallet_address,
+      SELECT u.id, u.email::text, u.name, u.role, u.status,
         u.created_at,
         (SELECT count(*)::int FROM api_keys ak WHERE ak.user_id = u.id) AS key_count,
         (SELECT COALESCE(sum(o.credit_amount), 0)::text FROM orders o
@@ -464,7 +539,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       JOIN upstream_pools up ON up.id = o.pool_id
       ORDER BY o.created_at DESC LIMIT 500
     `;
-    return { orders };
+    return { orders: orders.map(visibleOrder) };
   });
 }
 

@@ -14,7 +14,8 @@ function Extra({ title, children }: { title: string; children: ReactNode }) {
   return <details className="setup-details"><summary>{title}<ChevronDown size={16} aria-hidden="true"/></summary>{children}</details>;
 }
 
-export function SetupSteps({ client, clientName, docs, system, model, origin, download }: {
+export function SetupSteps({ client, clientName, docs, system, model, origin, download, only }: {
+  only?: number | null;
   client: SetupClient; clientName: string; docs: string; system: SetupSystem; model: ModelOption; origin: string; download: ReactNode;
 }) {
   const { locale } = usePreferences();
@@ -22,6 +23,7 @@ export function SetupSteps({ client, clientName, docs, system, model, origin, do
   const isAgent = ['codex', 'claude', 'opencode'].includes(client);
   const file = configFile(client, system);
   function step(number: number, title: string, children: ReactNode) {
+    if (only && only !== number) return null;
     const id = `setup-${client}-${number}`;
     return <section className="setup-step" id={id} data-setup-step={number} aria-labelledby={`${id}-title`}>
       <header><span className="setup-step-number" aria-hidden="true">{String(number).padStart(2, '0')}</span><h3 id={`${id}-title`}>{title}</h3></header>

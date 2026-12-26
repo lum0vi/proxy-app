@@ -3,7 +3,7 @@ info:
   title: Ksapi API
   version: 0.1.0
   description: |
-    Store API and inference gateway for prepaid API keys. The selected package amount becomes the key's USDT balance. Pay in RUB through Prodamus or in USDT on TON through NOWPayments.
+    Store API and inference gateway for prepaid API keys. The selected USD amount becomes the key's USD balance. Pay in RUB via SBP.
     OpenAI-compatible, Anthropic Messages, and Gemini requests draw from this shared balance.
     The gateway does not store prompt or response bodies and accepts stateless requests.
     Synchronous inference briefly waits for a concurrency slot (10 seconds by default).
@@ -92,16 +92,34 @@ paths:
                   appName: { type: string }
                   paymentCurrencies:
                     type: array
-                    items: { enum: [USDT, RUB] }
+                    items: { enum: [RUB] }
                     description: Enabled checkout currencies; a method also needs complete provider credentials.
                   paymentMethods:
                     type: array
-                    items: { enum: [prodamus, nowpayments, ton, mock] }
+                    items: { enum: [prodamus] }
+  /api/auth/register/code:
+    post:
+      tags: [Authentication]
+      summary: Send a registration code after separate agreement and personal data consent
+      operationId: requestRegistrationCode
+      description: Requires separate unchecked-by-default controls for /consent and /terms. Display each document before collecting acceptance. Stale or missing acceptance is rejected before storing an email or sending mail.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegistrationCodeRequest' }
+      responses:
+        '204': { description: Verification code sent; expires after 10 minutes }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /api/auth/register:
     post:
       tags: [Authentication]
       summary: Create a customer account and session
       operationId: register
+      description: Requires an email verification code and separate explicit acceptance of the current /consent and /terms documents. Persists each version, server-side SHA-256, acceptance time and request IP atomically with the account. Existing accounts are not backfilled with acceptance. Neither checkbox constitutes acceptance of /offer.
       requestBody:
         required: true
         content:
@@ -115,7 +133,9 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/UserEnvelope' }
+        '400': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /api/auth/login:
     post:
       tags: [Authentication]
@@ -158,7 +178,7 @@ paths:
   /api/profile:
     patch:
       tags: [Authentication]
-      summary: Update profile, locale, theme, and optional public wallet address
+      summary: Update profile, locale and theme
       operationId: updateProfile
       security: [{ sessionCookie: [] }]
       requestBody:
@@ -188,28 +208,33 @@ paths:
                 type: object
                 required: [products, paymentMethods, paymentCurrencies]
                 properties:
+                  purchaseProductId: { type: [string, "null"], format: uuid, description: Use as productId for a new key. }
+                  balancePurchase:
+                    type: object
+                    properties:
+                      currency: { const: USD }
+                      min: { type: string, example: '1.00' }
+                      max: { type: string, example: '100.00' }
+                      default: { type: string, example: '10.00' }
+                      step: { type: string, example: '0.01' }
                   products:
                     type: array
                     items: { $ref: '#/components/schemas/Product' }
                   paymentCurrencies:
                     type: array
-                    items: { enum: [USDT, RUB] }
+                    items: { enum: [RUB] }
                   paymentMethods:
                     type: array
-                    items: { enum: [prodamus, nowpayments, ton, mock] }
+                    items: { enum: [prodamus] }
                   testPaymentMethods:
                     type: array
                     items: { enum: [mock, prodamus] }
                     description: Methods currently issuing test keys; test funds cannot top up live keys.
-                  cryptoCurrency:
-                    type: [string, 'null']
-                    description: USDT when crypto checkout is enabled.
-                  cryptoNetwork: { type: [string, 'null'], enum: [TON, null] }
-                  currency: { const: USDT }
+                  currency: { const: USD }
   /api/price-rates:
     get:
       tags: [Store]
-      summary: Get the USDT to RUB exchange rate
+      summary: Get the USD to RUB exchange rate
       operationId: getPriceRates
       responses:
         '200':
@@ -222,19 +247,20 @@ paths:
                 properties:
                   rates:
                     type: [object, 'null']
-                    required: [usdtToRub, checkedAt, source]
+                    required: [usdToRub, checkedAt, source]
                     properties:
-                      usdtToRub: { type: string, example: '82.40000000' }
-                      source: { enum: [coingecko, configured] }
+                      usdToRub: { type: string, example: '82.40000000' }
+                      source: { enum: [cbr, configured] }
                       checkedAt: { type: string, format: date-time }
   /api/products/{id}/estimate:
     parameters:
       - $ref: '#/components/parameters/UuidId'
     get:
       tags: [Store]
-      summary: Estimate the USDT charge for a text or image request at the current retail rate
+      summary: Estimate the USD charge for a text or image request at the current retail rate
       operationId: estimateProductUsage
       parameters:
+        - { name: balanceUsd, in: query, schema: { type: string, example: '12.34' } }
         - { name: model, in: query, required: true, schema: { type: string, maxLength: 200 } }
         - { name: inputTokens, in: query, schema: { type: integer, minimum: 0, maximum: 1100000, default: 0 } }
         - name: cachedInputTokens
@@ -248,16 +274,16 @@ paths:
         - { name: imageCount, in: query, description: Number of images for an image model (defaults to one)., schema: { type: integer, minimum: 1, maximum: 10 } }
       responses:
         '200':
-          description: Estimated charge and number of equivalent requests for the package balance. Charges can be lower when a less expensive channel is selected.
+          description: Estimated charge and number of equivalent requests for the selected balance. Charges can be lower when a less expensive channel is selected.
           content:
             application/json:
               schema:
                 type: object
                 required: [cost, requestsPerKey, longContextApplied, peakApplied]
                 properties:
-                  currency: { const: USDT }
-                  cost: { type: string, description: Estimated USDT charge per request, example: '0.00364000' }
-                  requestsPerKey: { type: [string, 'null'], description: The package price divided by cost and rounded down. Null if cost is zero., example: '5494' }
+                  currency: { const: USD }
+                  cost: { type: string, description: Estimated USD charge per request, example: '0.00364000' }
+                  requestsPerKey: { type: [string, 'null'], description: The selected USD balance divided by cost and rounded down. Null if cost is zero., example: '5494' }
                   longContextApplied: { type: boolean }
                   peakApplied: { type: boolean }
         '400': { $ref: '#/components/responses/Error' }
@@ -285,8 +311,12 @@ paths:
       summary: Create a one-time checkout for a new key or an existing key top-up
       description: >-
         Omit topUpKeyId to buy a new API key. Include the ID of an owned, eligible key
-        to add the selected USDT amount to its balance after payment confirmation. Prodamus charges RUB at a locked exchange rate; NOWPayments charges USDT on TON. Key IDs
+        to add the selected USD amount to its balance after payment confirmation. SBP payments are made in RUB at a locked exchange rate. Key IDs
         are available from GET /api/keys. The key secret and existing usage stay attached to the same key.
+        Requires a separate, initially unchecked acceptance of /offer for each checkout,
+        including top-ups. Registration acceptance does not replace it. The current
+        offer version, server-side document hash, acceptance time and request IP are
+        recorded atomically with the order before a payment invoice is requested.
       operationId: createOrder
       security: [{ sessionCookie: [] }]
       requestBody:
@@ -295,15 +325,19 @@ paths:
           application/json:
             schema:
               type: object
-              required: [productId, paymentProvider]
+              required: [productId, balanceUsd, paymentProvider, offerAccepted, offerVersion]
               properties:
                 productId: { type: string, format: uuid }
-                paymentProvider: { enum: [prodamus, nowpayments, ton, mock] }
+                balanceUsd: { type: string, example: '12.34', description: USD to credit within the published limits. Up to two decimal places. }
+                expectedUsdRubRate: { type: string, example: '87.00000000', description: Reject a changed quote with HTTP 409 before reserving capacity. }
+                paymentProvider: { enum: [prodamus] }
                 paymentCurrency:
                   type: string
-                  enum: [RUB, USDT]
-                  description: Payment currency. Prodamus supports RUB, NOWPayments supports USDT, and local mock payments support both. If omitted, defaults to RUB for Prodamus and USDT otherwise. The server locks the RUB exchange rate when creating the invoice; the key balance is always credited in USDT.
+                  enum: [RUB]
+                  description: Pay in RUB via SBP. The server locks the exchange rate when creating the invoice and credits the key in USD.
                 topUpKeyId: { type: string, format: uuid }
+                offerAccepted: { type: boolean, const: true, description: Explicit acceptance of the public offer for this order. }
+                offerVersion: { type: string, enum: ['2026-12-11.2'], description: Version of /offer shown before checkout. Reload and reconfirm if outdated. }
       responses:
         '201':
           description: Checkout created
@@ -405,6 +439,56 @@ paths:
                 type: object
                 properties:
                   key: { $ref: '#/components/schemas/ApiKey' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/keys/{id}/fallback:
+    parameters:
+      - $ref: '#/components/parameters/UuidId'
+    get:
+      tags: [Keys]
+      operationId: listKeyFallbackModels
+      summary: List eligible fallback models within the current protocol and unit-price ceiling
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, maxLength: 200 } }
+      responses:
+        '200':
+          description: Compatible text model IDs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  models: { type: array, items: { type: string } }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Keys]
+      operationId: setKeyModelFallback
+      summary: Allow one compatible text model as an alternative for a requested model
+      description: Owner only. Up to 16 rules per key. Send null as the target to delete a rule. The original model has priority. On a substitution the inference response includes X-Ksapi-Fallback-Model.
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [from, to]
+              properties:
+                from: { type: string, maxLength: 200 }
+                to: { type: [string, 'null'], maxLength: 200 }
+      responses:
+        '200':
+          description: Updated rules
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  modelFallbacks: { $ref: '#/components/schemas/ModelFallbacks' }
+        '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
   /api/keys/{id}/usage:
@@ -516,6 +600,10 @@ paths:
                       type: object
                       properties:
                         provider: { type: string }
+                        sourceId: { type: [string, 'null'], format: uuid }
+                        adapter: { type: [string, 'null'] }
+                        poolSlugs: { type: array, items: { type: string } }
+                        availableUsd: { type: [string, 'null'], description: Confirmed balance less local debits and active holds. }
                         balanceUsd: { type: [string, 'null'] }
                         lowThresholdUsd: { type: string }
                         checkedAt: { type: [string, 'null'], format: date-time }
@@ -530,6 +618,69 @@ paths:
                         lastNotifiedAt: { type: [string, 'null'], format: date-time }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Admin]
+      operationId: connectProviderBalance
+      summary: Verify and link a provider balance account to pools on its HTTPS origin
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [poolIds, origin, adapter, token]
+              properties:
+                poolIds: { type: array, minItems: 1, maxItems: 64, uniqueItems: true, items: { type: string, format: uuid } }
+                origin: { type: string, format: uri, description: HTTPS origin with no path or trailing slash. }
+                adapter: { type: string, enum: [openrouter, deepseek, sub2api, newapi, json] }
+                token: { type: string, writeOnly: true, minLength: 8, maxLength: 4096 }
+                authType: { type: string, enum: [bearer, x-api-key], default: bearer, description: Custom JSON adapter only. }
+                endpoint: { type: string, description: Absolute path without query for the JSON adapter. }
+                fieldPath: { type: string, description: Dot-separated JSON path to the remaining balance. }
+                remoteUserId: { type: string, description: Required for New API. }
+                unitsPerUsd: { type: string, description: Positive decimal units per USD. Required for New API and optional for JSON. }
+      responses:
+        '201':
+          description: Verified account
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  balanceUsd: { type: string }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/admin/provider-balances/{id}/refresh:
+    parameters:
+      - $ref: '#/components/parameters/UuidId'
+    post:
+      tags: [Admin]
+      operationId: refreshProviderBalance
+      summary: Poll a linked account and record the balance or a diagnostic code
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Check finished. Read the balances resource for the result. }
+        '403': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+  /api/admin/provider-balances/{id}:
+    parameters:
+      - $ref: '#/components/parameters/UuidId'
+    delete:
+      tags: [Admin]
+      operationId: disconnectProviderBalance
+      summary: Remove the monitoring token and unlink the account from all its pools
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Disconnected }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/admin/pools:
     get:
       tags: [Admin]
@@ -569,11 +720,17 @@ paths:
   /api/admin/credentials:
     get:
       tags: [Admin]
-      summary: List encrypted upstream credentials and their health
+      summary: List upstream credential health, live concurrency and recent routing measurements
       operationId: listUpstreamCredentials
       security: [{ sessionCookie: [] }]
       responses:
-        '200': { description: Credential metadata; plaintext is never returned }
+        '200':
+          description: >-
+            Returns priceTolerancePercent, maxAttempts and credentials. Each credential includes inFlight,
+            maxConcurrency, routingRetryAt and recentSpeed (model, endpoint, firstByteMs, bytesPerSecond,
+            measuredAt) or null without fresh samples. allowedModels is the configured list or null for all.
+            availableModels is the intersection with the verified catalog. providerModels holds the full
+            provider list for restricted keys and is null otherwise. No secret or ciphertext is returned.
   /api/admin/pools/{poolId}/credentials:
     parameters:
       - name: poolId
@@ -599,8 +756,11 @@ paths:
                 maxConcurrency: { type: integer, minimum: 1, default: 8 }
                 spendLimit: { type: [string, 'null'], pattern: '^\d+(\.\d+)?$' }
                 testOnly: { type: boolean, default: false, description: Credential may only serve mock orders in the local mock-only environment. }
+                allowedModels: { $ref: '#/components/schemas/AllowedCredentialModels' }
       responses:
         '201': { description: Credential encrypted and stored }
+        '400': { description: Invalid selection or missing active model rate for this provider }
+        '409': { description: The same provider token is already stored }
   /api/admin/credentials/{id}:
     parameters:
       - $ref: '#/components/parameters/UuidId'
@@ -609,8 +769,25 @@ paths:
       summary: Rotate, enable, disable, or limit an upstream credential
       operationId: updateUpstreamCredential
       security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                allowedModels: { $ref: '#/components/schemas/AllowedCredentialModels' }
+                label: { type: string, minLength: 2, maxLength: 100 }
+                status: { type: string, enum: [ACTIVE, DEGRADED, DISABLED, EXHAUSTED] }
+                apiKey: { type: string, minLength: 8, maxLength: 2000, writeOnly: true }
+                priority: { type: integer, minimum: 0, maximum: 10000 }
+                maxConcurrency: { type: integer, minimum: 1, maximum: 1000 }
+                spendLimit: { type: [string, 'null'], pattern: '^\d+(\.\d+)?$' }
+                testOnly: { type: boolean }
       responses:
         '200': { description: Credential updated }
+        '400': { description: Invalid selection or missing active model rate for this provider }
+        '409': { description: Credential in use or duplicate secret }
   /api/admin/products:
     get:
       tags: [Admin]
@@ -888,6 +1065,71 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/OpenAIProxyResponse' }
         default: { description: Gemini error envelope with error.code and error.status }
+  /api/admin/settings:
+    get:
+      tags: [Admin]
+      operationId: getAdminSettings
+      summary: Read editable parameters and server-only configuration status
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200':
+          description: Versioned settings for the administrator. Sensitive environment values are hidden.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminSettings' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Admin]
+      operationId: updateAdminSettings
+      summary: Commit edits, create a custom parameter or delete one
+      description: >-
+        Submit the revision from GET. Values are strings, including true and false.
+        Leave USD_RUB_RATE empty for CBR or UPSTREAM_KEY_SLOT_LIMIT empty for pool limits.
+        Only custom parameters can be removed. Explicit environment values override stored
+        values on API startup. Custom names use the KSAPI_PARAM_ environment prefix.
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision]
+              properties:
+                revision: { type: integer, minimum: 0 }
+                changes:
+                  type: array
+                  maxItems: 150
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [name, value]
+                    properties:
+                      name: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+                      value: { type: string, maxLength: 2048 }
+                create:
+                  type: object
+                  additionalProperties: false
+                  required: [name, value, kind]
+                  properties:
+                    name: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+                    kind: { enum: [boolean, text, number] }
+                    value: { type: string, maxLength: 2048 }
+                    description: { type: string, maxLength: 240 }
+                remove: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+            example: { revision: 1, changes: [{ name: USD_RUB_RATE, value: '90.25' }] }
+      responses:
+        '200':
+          description: Committed settings and new revision
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminSettings' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { description: Stale revision or duplicate parameter name. Reload the current version before retrying. }
   /api/admin/provider-keys:
     get:
       tags: [Admin]
@@ -947,7 +1189,7 @@ paths:
     get:
       tags: [Admin]
       operationId: listAdminUserKeys
-      summary: List a customer's keys, USDT balances and provider assignments
+      summary: List a customer's keys, USD balances and provider assignments
       security: [{ sessionCookie: [] }]
       parameters:
         - { in: query, name: activeOnly, schema: { type: boolean, default: true } }
@@ -983,8 +1225,8 @@ paths:
         key and audit entry are created atomically. Requires an active product and
         a verified provider key with capacity and sufficient balance; test-only
         provider keys cannot be used. Works in production even when sales are closed.
-        The user pays zero; the key's USDT allowance is spent at the product's retail
-        model rates fixed at issuance, while provider usage is a cost to the service.
+        The user pays zero. The key covers all available KSAPI models and uses
+        the retail multiplier set at issuance. The service pays for provider usage.
         Trial keys cannot be topped up. Retry with the same requestId, admin, user and
         parameters to retrieve the existing key without issuing a second grant.
         Reusing requestId with different terms returns IDEMPOTENCY_CONFLICT.
@@ -1038,172 +1280,41 @@ paths:
     post:
       tags: [Store]
       operationId: confirmProdamusPayment
-      summary: Process a signed Prodamus payment notification
+      summary: Confirm a signed Prodamus one-time payment
       description: >-
-        Only a signed success for the original order, form, mode and exact RUB amount can credit the balance.
-        The browser return URL cannot confirm a payment. Duplicate deliveries are idempotent.
+        HMAC-SHA256 Sign header over recursively sorted fields, string values,
+        UTF-8 JSON with escaped slashes. Form bracket notation and JSON submit
+        envelopes are supported; only signed fields are used. order_num identifies
+        the Ksapi order, order_id identifies the Prodamus payment (UUIDv7 or legacy numeric ID). Success requires
+        the saved merchant domain, payment mode, currency and exact invoice amount.
+        A live notification can omit the custom test marker. Demo payments
+        require an explicit test marker and cannot confirm a live order.
+        Set the notification URL in the merchant dashboard when SYS is omitted.
+        Duplicate and concurrent deliveries cannot credit the balance twice.
+        A payment ID cannot be reassigned to another order.
       security: []
       parameters:
         - in: header
           name: Sign
           required: true
-          description: HMAC-SHA256 of the entire canonical Prodamus payload.
           schema: { type: string, pattern: '^[a-fA-F0-9]{64}$' }
       requestBody:
         required: true
         content:
-          application/json:
-            schema: { $ref: '#/components/schemas/ProdamusResult' }
           application/x-www-form-urlencoded:
-            schema: { $ref: '#/components/schemas/ProdamusResult' }
-      responses:
-        '200':
-          description: Acknowledged. Only successful payments are recorded.
-          content:
-            text/plain:
-              schema: { type: string, example: success }
-        '400': { description: Invalid signature, malformed fields or order mismatch. }
-        '503': { description: Payment configuration unavailable. }
-  /api/webhooks/robokassa:
-    post:
-      tags: [Store]
-      operationId: confirmRobokassaPayment
-      summary: Legacy Robokassa ResultURL for outstanding live invoices only
-      description: >-
-        Enabled only for a live merchant with the previous login and callback password configured.
-        SignatureValue uses the configured hash (SHA256 by default) over the exact
-        OutSum string, InvId, Password 2, and alphabetically sorted Shp_* parameters.
-        The saved invoice, RUB amount, order, merchant and test mode must match.
-        Duplicate confirmations return the same plain-text ACK without crediting again.
-        Browser SuccessURL/FailURL redirects never confirm a payment.
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/RobokassaResult'
-      responses:
-        '200':
-          description: Verified payment durably recorded; fulfillment may be retried by the worker.
-          content:
-            text/plain:
-              schema: { type: string, example: OK12345 }
-        '400': { description: Invalid signature, malformed fields or order mismatch. }
-        '503': { description: Payment configuration or database unavailable; retry delivery. }
-    get:
-      tags: [Store]
-      operationId: confirmRobokassaPaymentByGet
-      summary: Alternative GET delivery of the same signed ResultURL notification
-      security: []
-      parameters:
-        - { in: query, name: OutSum, required: true, schema: { type: string, example: '100.000000' } }
-        - { in: query, name: InvId, required: true, schema: { type: string, pattern: '^[1-9][0-9]{0,18}$' } }
-        - { in: query, name: SignatureValue, required: true, schema: { type: string } }
-        - { in: query, name: Shp_order, required: true, schema: { type: string, format: uuid } }
-        - { in: query, name: Shp_test, required: true, schema: { type: string, enum: ['0'] } }
-      responses:
-        '200':
-          description: Same idempotent ACK as POST; additional Shp_* parameters must also be signed.
-          content:
-            text/plain:
-              schema: { type: string, example: OK12345 }
-        '400': { description: Invalid confirmation. }
-        '503': { description: Configuration or database unavailable; retry delivery. }
-  /api/orders/{id}/payment-claim:
-    post:
-      tags: [Store]
-      summary: Submit a TON transaction hash for manual review; does not credit a payment
-      security: [{ sessionCookie: [] }]
-      parameters:
-        - in: path
-          name: id
-          required: true
-          schema: { type: string, format: uuid }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [transactionHash]
-              properties:
-                transactionHash: { type: string, minLength: 43, maxLength: 64 }
-      responses:
-        '200': { description: Review request saved for the authenticated order owner }
-        '404': { description: Unpaid TON order not found }
-  /api/admin/payments/ton:
-    get:
-      tags: [Admin]
-      summary: TON wallet configuration, scan health, verified receipts and customer review requests
-      security: [{ sessionCookie: [] }]
-      responses:
-        '200': { description: Up to 200 latest receipts and open orders; requires ADMIN }
-  /api/admin/payments/ton/inspect:
-    post:
-      tags: [Admin]
-      summary: Fetch and verify finalized USDT actions by transaction hash from TON Center
-      security: [{ sessionCookie: [] }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [orderId, transactionHash]
-              properties:
-                orderId: { type: string, format: uuid }
-                transactionHash: { type: string, minLength: 43, maxLength: 64 }
-      responses:
-        '200': { description: Verified receipts saved; exact invoice matches may be credited automatically }
-        '409': { description: No finalized USDT transfer to the invoice wallet }
-        '503': { description: Indexer unavailable; no unverified payment credited }
-  /api/admin/payments/ton/{id}/review:
-    post:
-      tags: [Admin]
-      summary: Approve or reject an indexed TON receipt with an audited reason
-      description: Approval requires a full payment to the invoice wallet after order creation. A transfer cannot be reused. Rejecting does not initiate an on-chain refund.
-      security: [{ sessionCookie: [] }]
-      parameters:
-        - in: path
-          name: id
-          required: true
-          schema: { type: string, format: uuid }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [decision, note]
-              properties:
-                decision: { enum: [approve, reject] }
-                orderId: { type: string, format: uuid, description: Required when the receipt has no matched invoice }
-                note: { type: string, minLength: 10, maxLength: 1000 }
-      responses:
-        '200': { description: Decision committed atomically with order payment and audit log }
-        '409': { description: Underpaid, reused, mismatched or already settled payment }
-  /api/webhooks/nowpayments:
-    post:
-      tags: [Store]
-      operationId: confirmNowPaymentsPayment
-      summary: Verify the signed IPN and reconcile a full USDT-on-TON payment
-      security: []
-      parameters:
-        - in: header
-          name: x-nowpayments-sig
-          required: true
-          schema: { type: string, pattern: '^[a-fA-F0-9]{128}$' }
-      requestBody:
-        required: true
-        content:
+            schema: { type: object, additionalProperties: true }
+          multipart/form-data:
+            schema: { type: object, additionalProperties: { type: string } }
           application/json:
             schema: { type: object, additionalProperties: true }
       responses:
-        '200': { description: Signed notification accepted; repeats are idempotent. }
-        '400': { description: Invalid signature, coin, amount or payment ID. }
-        '503': { description: Checkout not saved yet; retry delivery. }
-
+        '200':
+          description: Verified delivery recorded or non-payment notification ignored.
+          content:
+            text/plain:
+              schema: { type: string, example: success }
+        '400': { description: Invalid signature, demo/live mismatch or invoice mismatch. }
+        '503': { description: Configuration or database unavailable; retry delivery. }
   /v1/models/{model}:
     parameters: [{ $ref: '#/components/parameters/GeminiModel' }]
     get:
@@ -1303,7 +1414,7 @@ paths:
       tags: [Videos]
       operationId: createVideo
       summary: Create a video job and reserve its quoted price
-      description: Compatible job lifecycle for providers implementing these routes; not a promise that a particular provider/model is available. Select an available VIDEOS model. No stored upstream file IDs. Completed jobs are charged once per confirmed second; failed jobs release the hold. Ambiguous submissions return a job with billing_status=review_required; keep its ID and contact support. Do not retry creation with a new idempotency key.
+      description: New jobs require VIDEO_GENERATION_ENABLED. Existing jobs can still be checked and downloaded while creation is disabled. Select an available VIDEOS model. No stored upstream file IDs. Completed jobs are charged once per confirmed second; failed jobs release the hold. Ambiguous submissions return a job with billing_status=review_required; keep its ID and contact support. Do not retry creation with a new idempotency key.
       security: [{ downstreamKey: [] }]
       parameters:
         - { name: Idempotency-Key, in: header, description: Recommended; reuse only for the same request. Scoped to this customer key., schema: { type: string, minLength: 1, maxLength: 200 } }
@@ -1323,6 +1434,7 @@ paths:
         '402': { $ref: '#/components/responses/OpenAIError' }
         '409': { $ref: '#/components/responses/OpenAIError' }
         '429': { $ref: '#/components/responses/OpenAIError' }
+        '503': { $ref: '#/components/responses/OpenAIError' }
     get:
       tags: [Videos]
       operationId: listVideos
@@ -1481,26 +1593,16 @@ components:
         text/event-stream:
           schema: { type: string }
   schemas:
-    ProdamusResult:
-      type: object
-      required: [order_id, order_num, payment_status, sum, currency]
-      properties:
-        order_id: { type: [string, integer], description: Prodamus payment ID. }
-        order_num: { type: string, format: uuid, description: Original Ksapi order ID. }
-        payment_status: { type: string, example: success }
-        sum: { type: [string, number], example: '100.50' }
-        currency: { type: string, example: rub }
-        domain: { type: string, example: shop.payform.ru }
-        demo_mode: { type: [string, integer, boolean] }
-    RobokassaResult:
-      type: object
-      required: [OutSum, InvId, SignatureValue, Shp_order, Shp_test]
-      properties:
-        OutSum: { type: string, pattern: '^[0-9]+(\.[0-9]{1,6})?$', example: '100.000000' }
-        InvId: { type: string, pattern: '^[1-9][0-9]{0,18}$', description: Positive signed 64-bit invoice number stored before checkout. }
-        SignatureValue: { type: string, description: Hex hash using Password 2 and the merchant hash algorithm. }
-        Shp_order: { type: string, format: uuid }
-        Shp_test: { type: string, enum: ['0'] }
+    AllowedCredentialModels:
+      type: [array, 'null']
+      description: >-
+        Exact model IDs with active positive rates on this channel. Null allows all confirmed models.
+        Omitting this field retains the current selection on update and allows all on creation.
+        Selecting a model cannot override provider support, pricing or customer access rules.
+      minItems: 1
+      maxItems: 1000
+      uniqueItems: true
+      items: { type: string, minLength: 1, maxLength: 200 }
     VideoCreate:
       type: object
       required: [model, prompt, seconds]
@@ -1555,7 +1657,41 @@ components:
               label: { type: string }
               userId: { type: string, format: uuid }
               email: { type: string }
-              remainingUsdt: { type: string }
+              remainingUsd: { type: string }
+    AdminSettings:
+      type: object
+      required: [revision, items, environment]
+      properties:
+        revision: { type: integer }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              value: { type: string }
+              description: { type: string }
+              kind: { enum: [boolean, text, number] }
+              group: { enum: [pricing, routing, providers, notifications, proxy, app, custom] }
+              source: { enum: [default, env, admin] }
+              updatedAt: { type: string, format: date-time }
+              envName: { type: string }
+              envDefined: { type: boolean }
+        environment:
+          type: array
+          items:
+            type: object
+            required: [name, group, source, configured, value]
+            properties:
+              name: { type: string }
+              group: { enum: [server, access, database, upstream, worker, payments, mail, monitoring, inactive] }
+              source: { enum: [env, default, worker, PRODAMUS_FORM_URL, null] }
+              configured:
+                type: [boolean, 'null']
+                description: Whether a value exists. Null means the worker has not reported in the last five minutes.
+              value:
+                type: [string, 'null']
+                description: Only approved display values. Credentials and unset values always return null.
     AdminCustomerKey:
       type: object
       properties:
@@ -1565,11 +1701,11 @@ components:
         status: { type: string }
         active: { type: boolean }
         trialKey: { type: boolean, description: Free production trial issued by an administrator. }
-        currency: { const: USDT }
+        currency: { const: USD }
         creditsTotal: { type: string }
         creditsUsed: { type: string }
         reservedCredits: { type: string, description: Balance held for unfinished requests and video jobs. }
-        remainingUsdt: { type: string }
+        remainingUsd: { type: string }
         expiresAt: { type: [string, 'null'], format: date-time }
         lastUsedAt: { type: [string, 'null'], format: date-time }
         upstreams:
@@ -1623,20 +1759,29 @@ components:
       properties:
         email: { type: string, format: email }
         password: { type: string, minLength: 8, writeOnly: true }
-    RegisterRequest:
+    RegistrationCodeRequest:
       allOf:
         - $ref: '#/components/schemas/LoginRequest'
         - type: object
-          required: [name]
+          required: [name, consentAccepted, consentVersion, agreementAccepted, agreementVersion]
           properties:
             name: { type: string, minLength: 2, maxLength: 100 }
+            consentAccepted: { type: boolean, const: true, description: Explicit acceptance of /consent; must not be preselected or inferred. }
+            consentVersion: { type: string, enum: ['2026-12-10'], description: Version displayed to the user. Reload /consent and reconfirm if the version changes. }
+            agreementAccepted: { type: boolean, const: true, description: Separate explicit acceptance of /terms; must not be inferred from privacy consent. }
+            agreementVersion: { type: string, enum: ['2026-12-10'], description: Version of /terms displayed to the user. }
+    RegisterRequest:
+      allOf:
+        - $ref: '#/components/schemas/RegistrationCodeRequest'
+        - type: object
+          required: [code]
+          properties:
+            code: { type: string, pattern: '^[0-9]{6}$', description: Single-use email verification code. }
     ProfileRequest:
       type: object
       required: [name]
       properties:
         name: { type: string, minLength: 2, maxLength: 100 }
-        walletNetwork: { type: [string, 'null'], maxLength: 50 }
-        walletAddress: { type: [string, 'null'], maxLength: 256, description: Public address only }
         locale: { enum: [ru, en] }
         theme: { enum: [SYSTEM, LIGHT, DARK] }
     User:
@@ -1647,8 +1792,6 @@ components:
         email: { type: string, format: email }
         name: { type: [string, 'null'] }
         role: { enum: [ADMIN, USER] }
-        walletNetwork: { type: [string, 'null'] }
-        walletAddress: { type: [string, 'null'] }
         locale: { enum: [ru, en] }
         theme: { enum: [SYSTEM, LIGHT, DARK] }
         createdAt: { type: string, format: date-time }
@@ -1665,9 +1808,9 @@ components:
         name: { type: string }
         slug: { type: string }
         description: { type: string }
-        usageAllowance: { type: string, description: Prepaid USDT balance equal to the selected package amount. }
+        usageAllowance: { type: string, description: Reference USD allowance. Use balanceUsd for custom orders. }
         retailPrice: { type: string }
-        currency: { const: USDT }
+        currency: { const: USD }
         durationDays: { type: [integer, 'null'] }
         concurrencyLimit: { type: integer }
         inventory: { type: integer, minimum: 0 }
@@ -1691,12 +1834,12 @@ components:
       properties:
         model: { type: string }
         protocol: { enum: [OPENAI, OPENAI_CHAT, ANTHROPIC, GEMINI, IMAGES, VIDEOS] }
-        available: { type: boolean, description: The model appeared in a currently verified catalog for the package. }
+        available: { type: boolean, description: The model appeared in a currently verified catalog for this product. }
         inputPerMillion: { type: string }
         cachedInputPerMillion: { type: string }
         outputPerMillion: { type: string }
         perRequest: { type: string }
-        perSecond: { type: string, description: Price per completed video second in USDT. }
+        perSecond: { type: string, description: Price per completed video second in USD. }
         mediaOptions:
           type: object
           additionalProperties: { type: array, items: { type: [string, number, boolean] } }
@@ -1712,7 +1855,7 @@ components:
         requestId: { type: string, format: uuid, description: Client-generated idempotency ID; reuse for retries of the same grant. }
         productId: { type: string, format: uuid, description: Active product defining the provider pool and retail usage rates. }
         label: { type: string, minLength: 2, maxLength: 100, default: Trial key }
-        credits: { type: string, pattern: '^\d{1,4}(?:\.\d{1,2})?$', default: '1', description: 'USDT allowance from 0.01 to 1000 inclusive, with at most two decimal places. This is not a payment.' }
+        credits: { type: string, pattern: '^\d{1,4}(?:\.\d{1,2})?$', default: '1', description: 'USD allowance from 0.01 to 1000 inclusive, with at most two decimal places. This is not a payment.' }
         durationDays: { type: integer, minimum: 1, maximum: 365, default: 7 }
         concurrencyLimit: { type: integer, minimum: 1, maximum: 1000, default: 1 }
     TrialKeyGrant:
@@ -1730,7 +1873,7 @@ components:
             label: { type: string }
             keyHint: { type: string }
             status: { enum: [ACTIVE, PAUSED, EXHAUSTED, EXPIRED, REVOKED] }
-            creditsTotal: { type: string, description: Free USDT usage allowance. }
+            creditsTotal: { type: string, description: Free USD usage allowance. }
             expiresAt: { type: string, format: date-time }
             concurrencyLimit: { type: integer }
             trialKey: { const: true }
@@ -1740,21 +1883,16 @@ components:
       properties:
         id: { type: string, format: uuid }
         status: { enum: [PENDING, PAID, FULFILLED, FAILED, EXPIRED, REFUNDED] }
-        paymentProvider: { enum: [prodamus, robokassa, nowpayments, ton, mock, stripe, yookassa, admin_grant], description: 'admin_grant is an administrator-issued free trial and is never accepted at checkout. Robokassa, Stripe and YooKassa are historical providers.' }
-        amount: { type: string, description: Amount charged in the payment currency; zero for admin_grant. }
-        currency: { type: string, description: RUB or USDT for new orders; original currency for historical orders. }
-        creditAmount: { type: string, description: USDT credited exactly once after payment confirmation or administrative grant. }
-        usdtRubRate: { type: [string, 'null'], description: RUB per USDT locked when a RUB invoice is created. }
+        paymentProvider: { enum: [prodamus, archived, mock, stripe, yookassa, admin_grant], description: 'admin_grant is an administrator-issued free trial and is never accepted at checkout. Stripe and YooKassa are historical providers.' }
+        amount: { type: [string, 'null'], description: Amount charged in the payment currency; zero for admin_grant. }
+        currency: { type: [string, 'null'], description: RUB for new payments. Archived payment details may be omitted. }
+        creditAmount: { type: string, description: USD credited exactly once after payment confirmation or administrative grant. }
+        usdRubRate: { type: [string, 'null'], description: RUB per USD locked when a RUB invoice is created. }
         exchangeRateAt: { type: [string, 'null'], format: date-time }
         metadata:
           type: object
           additionalProperties: true
           properties:
-            asset: { const: USDT }
-            network: { const: TON }
-            payAmount: { type: [string, number] }
-            payAddress: { type: string }
-            payinExtraId: { type: [string, 'null'] }
             testPayment: { type: boolean, description: Test-mode payment; never usable for production inference. }
             freeTrial: { type: boolean, description: An administrator-issued grant that permits production inference. }
         checkoutUrl: { type: [string, 'null'], format: uri }
@@ -1768,17 +1906,17 @@ components:
         label: { type: string }
         keyHint: { type: string }
         status: { enum: [ACTIVE, PAUSED, EXHAUSTED, EXPIRED, REVOKED] }
-        currency: { const: USDT }
-        creditsTotal: { type: string, description: Total USDT credited by the purchase and confirmed top-ups, or the free trial allowance. }
-        creditsUsed: { type: string, description: Total USDT charged to the key. }
-        reservedCredits: { type: string, description: Total USDT held by unexpired reservations. }
+        currency: { const: USD }
+        creditsTotal: { type: string, description: Total USD credited by the purchase and confirmed top-ups, or the free trial allowance. }
+        creditsUsed: { type: string, description: Total USD charged to the key. }
+        reservedCredits: { type: string, description: Total USD held by unexpired reservations. }
         concurrencyLimit: { type: integer }
         expiresAt: { type: [string, 'null'], format: date-time, description: Null for a key that does not expire. }
         testKey: { type: boolean, description: Payment testing key; blocked for production inference. }
         trialKey: { type: boolean, description: Free expiring key issued by an administrator; usable in production and cannot be topped up. }
         topUpProductIds:
           type: array
-          description: Package IDs that are compatible with this key.
+          description: Product IDs that are compatible with this key.
           items: { type: string, format: uuid }
     ApiKey:
       allOf:
@@ -1789,9 +1927,19 @@ components:
               type: array
               description: Currently verified and priced models with a compatible channel available to this key.
               items: { type: string }
+            modelFallbacks: { $ref: '#/components/schemas/ModelFallbacks' }
             modelOptions:
               type: array
               items: { $ref: '#/components/schemas/ModelOption' }
+    ModelFallbacks:
+      type: array
+      maxItems: 16
+      items:
+        type: object
+        required: [from, to]
+        properties:
+          from: { type: string }
+          to: { type: string }
     UsageRecord:
       type: object
       required: [id, requestId, endpoint, inputTokens, outputTokens, cachedInputTokens, cost, status, startedAt]
@@ -1800,6 +1948,8 @@ components:
         requestId: { type: string }
         endpoint: { type: string }
         model: { type: [string, 'null'] }
+        requestedModel: { type: [string, 'null'] }
+        routeAttempts: { type: integer, minimum: 1 }
         inputTokens: { type: string }
         outputTokens: { type: string }
         cachedInputTokens: { type: string }
@@ -1807,7 +1957,7 @@ components:
         cacheWrite1hTokens: { type: string }
         imageCount: { type: integer }
         videoSeconds: { type: integer }
-        cost: { type: string, description: USDT charged from the key's allowance. }
+        cost: { type: string, description: USD charged from the key's allowance. }
         status: { enum: [STARTED, SUCCEEDED, FAILED, CANCELLED] }
         httpStatus: { type: [integer, 'null'] }
         errorCode: { type: [string, 'null'] }
@@ -1821,7 +1971,7 @@ components:
         slug: { type: string, pattern: '^[a-z0-9-]+$' }
         baseUrl: { type: string, format: uri, description: A trailing /v1 or /v1beta is normalized automatically. }
         credentialCapacity: { type: integer, minimum: 1, description: Sold customer keys per upstream credential }
-        parentPoolId: { type: [string, 'null'], format: uuid, description: Optional standalone pool that shares this channel with its packages. }
+        parentPoolId: { type: [string, 'null'], format: uuid, description: Optional standalone pool that shares this channel with its products. }
         protocol: { enum: [OPENAI, OPENAI_CHAT, ANTHROPIC, GEMINI, IMAGES, VIDEOS], default: OPENAI }
         routingPriority: { type: integer, minimum: 0, maximum: 10000, default: 0 }
         active: { type: boolean, default: true }

@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 export type Locale = 'ru' | 'en';
@@ -20,17 +21,17 @@ const dictionaries: Record<Locale, Dictionary> = {
     featureProxy: 'Нативный API', featureProxyText: 'Responses, Chat Completions, tool calls и SSE проходят без изменения формата.',
     featureSecurity: 'Ключи защищены', featureSecurityText: 'Секреты зашифрованы AES-256-GCM, пароли — scrypt, выдача платежа идемпотентна.',
     featureControl: 'Лимиты под контролем', featureControlText: 'Баланс, срок, concurrency и история запросов доступны в кабинете.',
-    howTitle: 'От оплаты до первого запроса', howText: 'Создайте аккаунт, один раз оплатите prepaid-ключ и вставьте готовую конфигурацию. Никаких обязательных месячных платежей.', step1: 'Выберите пакет', step1Text: 'Цена и лимит фиксируются при создании заказа.', step2: 'Оплатите один раз', step2Text: 'СБП в рублях или USDT в сети TON — доступные способы указаны при покупке.', step3: 'Подключите', step3Text: 'Скопируйте Base URL и персональный ключ.',
+    howTitle: 'От оплаты до первого запроса', howText: 'Создайте аккаунт, один раз оплатите prepaid-ключ и вставьте готовую конфигурацию. Никаких обязательных месячных платежей.', step1: 'Выберите баланс', step1Text: 'Цена и лимит фиксируются при создании заказа.', step2: 'Оплатите один раз', step2Text: 'Оплатите счёт в рублях через СБП.', step3: 'Подключите', step3Text: 'Скопируйте Base URL и персональный ключ.',
     pricing: 'Доступные ключи', wholesaleCredit: 'лимит использования', days: 'дней', noExpiry: 'Без срока действия', concurrency: 'параллельных запросов', available: 'доступно', soldOut: 'нет мест', buy: 'Купить ключ',
     email: 'Почта', password: 'Пароль', name: 'Имя', haveAccount: 'Уже есть аккаунт?', noAccount: 'Нет аккаунта?',
     overview: 'Обзор', activeKeys: 'Активные ключи', remainingCredit: 'Баланс', recentOrders: 'Последние заказы',
     reveal: 'Показать', rotate: 'Перевыпустить', revoke: 'Отозвать', expires: 'Истекает', never: 'Никогда', used: 'Использовано',
     concurrentModelRequests: 'Запросы к моделям одновременно',
     concurrentRequestHelp: 'Лимит действует на один API-ключ. Если все места заняты, новый запрос вернёт ошибку 429. Повторите его после завершения одного из текущих.',
-    paymentMethod: 'Способ оплаты', card: 'Карта', crypto: 'Криптовалюта', testPayment: 'Тестовая оплата', continuePayment: 'Перейти к оплате',
+    paymentMethod: 'Способ оплаты', testPayment: 'Тестовая оплата', continuePayment: 'Перейти к оплате',
     order: 'Заказ', status: 'Статус', amount: 'Сумма', created: 'Создан', payAddress: 'Адрес оплаты', payAmount: 'Сумма к переводу', completeMock: 'Подтвердить тестовую оплату',
-    wallet: 'Платёжный кошелёк', walletHint: 'Храним только публичный адрес. Никогда не вводите seed-фразу или приватный ключ.', network: 'Сеть', walletAddress: 'Публичный адрес', save: 'Сохранить', language: 'Язык', theme: 'Тема', system: 'Системная', light: 'Светлая', dark: 'Тёмная',
-    providers: 'Провайдеры', products: 'Товары', users: 'Пользователи', monitoring: 'Мониторинг',
+    save: 'Сохранить', language: 'Язык', theme: 'Тема', system: 'Системная', light: 'Светлая', dark: 'Тёмная',
+    providers: 'Провайдеры', products: 'Товары', users: 'Пользователи', monitoring: 'Мониторинг', parameters: 'Параметры',
     addProvider: 'Добавить провайдера', providerName: 'Название', slug: 'Slug', baseUrl: 'Base URL', usersPerKey: 'Пользователей на upstream-ключ', add: 'Добавить',
     addCredential: 'Добавить upstream-ключ', provider: 'Провайдер', label: 'Метка', apiKey: 'API-ключ', maxConcurrency: 'Макс. concurrency',
     upstreamCredentials: 'Ключи провайдера', spendLimit: 'Лимит расходов ключа провайдера, USD', catalogModels: 'Модели в каталоге', lastHealthCheck: 'Последняя проверка', providerIssue: 'Причина недоступности', refreshCatalog: 'Проверить каталог',
@@ -56,17 +57,17 @@ const dictionaries: Record<Locale, Dictionary> = {
     featureProxy: 'Native API', featureProxyText: 'Responses, Chat Completions, tool calls, and SSE keep their original format.',
     featureSecurity: 'Protected keys', featureSecurityText: 'Secrets use AES-256-GCM, passwords use scrypt, and payment fulfillment is idempotent.',
     featureControl: 'Limits in control', featureControlText: 'Balance, expiration, concurrency, and request history stay visible.',
-    howTitle: 'From payment to first request', howText: 'Create an account, pay once for a prepaid key, and paste the ready configuration. There are no required monthly charges.', step1: 'Choose a package', step1Text: 'The price and allowance are locked when the order is created.', step2: 'Pay once', step2Text: 'SBP in RUB or USDT on TON — see available methods at checkout.', step3: 'Connect', step3Text: 'Copy the Base URL and your personal key.',
+    howTitle: 'From payment to first request', howText: 'Create an account, pay once for a prepaid key, and paste the ready configuration. There are no required monthly charges.', step1: 'Choose a balance', step1Text: 'The price and allowance are locked when the order is created.', step2: 'Pay once', step2Text: 'Pay in rubles via SBP.', step3: 'Connect', step3Text: 'Copy the Base URL and your personal key.',
     pricing: 'Available keys', wholesaleCredit: 'usage allowance', days: 'days', noExpiry: 'No expiration', concurrency: 'concurrent requests', available: 'available', soldOut: 'sold out', buy: 'Buy key',
     email: 'Email', password: 'Password', name: 'Name', haveAccount: 'Already have an account?', noAccount: 'No account yet?',
     overview: 'Overview', activeKeys: 'Active keys', remainingCredit: 'Credits remaining', recentOrders: 'Recent orders',
     reveal: 'Reveal', rotate: 'Rotate', revoke: 'Revoke', expires: 'Expires', never: 'Never', used: 'Used',
     concurrentModelRequests: 'Model requests at once',
     concurrentRequestHelp: 'The limit applies to each API key. A new request returns a 429 error when the limit is reached. Retry after a running request finishes.',
-    paymentMethod: 'Payment method', card: 'Card', crypto: 'Crypto', testPayment: 'Test payment', continuePayment: 'Continue to payment',
+    paymentMethod: 'Payment method', testPayment: 'Test payment', continuePayment: 'Continue to payment',
     order: 'Order', status: 'Status', amount: 'Amount', created: 'Created', payAddress: 'Payment address', payAmount: 'Amount to send', completeMock: 'Complete test payment',
-    wallet: 'Payment wallet', walletHint: 'Only a public address is stored. Never enter a seed phrase or private key.', network: 'Network', walletAddress: 'Public address', save: 'Save', language: 'Language', theme: 'Theme', system: 'System', light: 'Light', dark: 'Dark',
-    providers: 'Providers', products: 'Products', users: 'Users', monitoring: 'Monitoring',
+    save: 'Save', language: 'Language', theme: 'Theme', system: 'System', light: 'Light', dark: 'Dark',
+    providers: 'Providers', products: 'Products', users: 'Users', monitoring: 'Monitoring', parameters: 'Parameters',
     addProvider: 'Add provider', providerName: 'Name', slug: 'Slug', baseUrl: 'Base URL', usersPerKey: 'Users per upstream key', add: 'Add',
     addCredential: 'Add upstream key', provider: 'Provider', label: 'Label', apiKey: 'API key', maxConcurrency: 'Max concurrency',
     upstreamCredentials: 'Provider keys', spendLimit: 'Provider key spend limit, USD', catalogModels: 'Catalog models', lastHealthCheck: 'Last check', providerIssue: 'Availability issue', refreshCatalog: 'Check catalog',
@@ -95,14 +96,27 @@ function applyTheme(theme: Theme) {
     ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
     : theme.toLowerCase();
   document.documentElement.dataset.theme = resolved;
-  document.documentElement.style.colorScheme = resolved;
+  const browserColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (browserColor) browserColor.content = resolved === 'dark' ? '#090f1d' : '#f8faff';
 }
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>(() => (localStorage.getItem('locale') as Locale) || (navigator.language.startsWith('ru') ? 'ru' : 'en'));
-  const [theme, setThemeState] = useState<Theme>(() => (localStorage.getItem('theme') as Theme) || 'SYSTEM');
+  const [locale, setLocaleState] = useState<Locale>('ru');
+  const [theme, setThemeState] = useState<Theme>();
 
   useEffect(() => {
+    let initialTheme: Theme = 'SYSTEM';
+    try {
+      const savedLocale = localStorage.getItem('locale');
+      const savedTheme = localStorage.getItem('theme');
+      if (savedLocale === 'ru' || savedLocale === 'en') setLocaleState(savedLocale);
+      if (savedTheme === 'SYSTEM' || savedTheme === 'LIGHT' || savedTheme === 'DARK') initialTheme = savedTheme;
+    } catch { /* Preferences still work when browser storage is unavailable. */ }
+    setThemeState(initialTheme);
+  }, []);
+
+  useEffect(() => {
+    if (!theme) return;
     applyTheme(theme);
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const listener = () => theme === 'SYSTEM' && applyTheme(theme);
@@ -113,9 +127,17 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<PreferencesValue>(() => ({
     locale,
-    setLocale: (next) => { localStorage.setItem('locale', next); setLocaleState(next); },
-    theme,
-    setTheme: (next) => { localStorage.setItem('theme', next); setThemeState(next); },
+    setLocale: (next) => { try { localStorage.setItem('locale', next); } catch { /* Private browsing. */ } setLocaleState(next); },
+    theme: theme ?? 'SYSTEM',
+    setTheme: (next) => {
+      if (theme === next) return;
+      try { localStorage.setItem('theme', next); } catch { /* Private browsing. */ }
+      if (document.startViewTransition && window.matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+        document.startViewTransition(() => flushSync(() => setThemeState(next)));
+      } else {
+        setThemeState(next);
+      }
+    },
     t: (key) => dictionaries[locale][key] ?? key,
   }), [locale, theme]);
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;

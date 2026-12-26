@@ -10,3 +10,9 @@ test-results/
 *.tsbuildinfo
 .deploy/
 /tools/db-cleaner/build/
+/.env
+/.env.*
+!/.env.example
+/*.zip
+/*.tar.gz
+/*.bundle

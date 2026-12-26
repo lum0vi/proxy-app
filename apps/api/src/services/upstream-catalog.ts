@@ -1,6 +1,7 @@
 import { config } from '../config.js';
 import { sql } from '../db/index.js';
 import { decryptSecret, upstreamKeyFingerprint } from '../lib/crypto.js';
+import { upstreamOrigin } from '../lib/upstream-url.js';
 import { catalogHeaders, type Protocol } from '../proxy/protocols.js';
 
 interface CredentialToCheck {
@@ -69,7 +70,7 @@ export async function refreshUpstreamCatalog(id: string, request: typeof fetch =
   let fingerprint: string | null = null;
   const signal = AbortSignal.timeout(15_000);
   try {
-    if (config.NODE_ENV === 'production' && new URL(credential.baseUrl).protocol !== 'https:') throw new Error('Insecure upstream URL');
+    if (!upstreamOrigin(credential.baseUrl)) throw new Error('Invalid upstream URL');
     const secret = decryptSecret(credential.encryptedKey);
     fingerprint = upstreamKeyFingerprint(secret);
     const fetchCatalog = (path: string, protocol: Protocol) => request(`${credential.baseUrl.replace(/\/+$/, '')}${path}`, {
@@ -97,7 +98,7 @@ export async function refreshUpstreamCatalog(id: string, request: typeof fetch =
   try {
     await sql`
       UPDATE upstream_credentials uc SET status = ${failure ? 'DEGRADED' : 'ACTIVE'},
-        available_models = ${sql.array(models)}::text[], catalog_valid_until = ${failure ? null : validUntil},
+        provider_models = ${sql.array(models)}::text[], catalog_valid_until = ${failure ? null : validUntil},
         key_fingerprint = COALESCE(key_fingerprint, ${fingerprint}),
         last_health_at = now(), last_error = ${failure}, updated_at = now()
       FROM upstream_pools up
@@ -109,7 +110,7 @@ export async function refreshUpstreamCatalog(id: string, request: typeof fetch =
   } catch (error) {
     if (!isDuplicateUpstreamKey(error)) throw error;
     await sql`
-      UPDATE upstream_credentials SET status = 'DEGRADED', available_models = '{}', catalog_valid_until = NULL,
+      UPDATE upstream_credentials SET status = 'DEGRADED', provider_models = '{}', catalog_valid_until = NULL,
         last_health_at = now(), last_error = 'Duplicate upstream key; the existing entry owns the capacity', updated_at = now()
       WHERE id = ${credential.id} AND encrypted_key = ${credential.encryptedKey} AND status IN ('ACTIVE', 'DEGRADED')
     `;

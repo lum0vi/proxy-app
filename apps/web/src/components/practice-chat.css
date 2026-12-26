@@ -1,0 +1,61 @@
+.practice-chat .model-chat-header { gap: 10px; }
+.practice-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 12px;
+  color: var(--primary-strong);
+  background: var(--bg-soft);
+  font-size: 12px;
+  font-weight: 650;
+}
+.practice-chat .model-chat-welcome { animation: none; }
+.practice-chat .model-chat-key span { display: inline; }
+.practice-families, .practice-exchange {
+  width: min(390px, 100% - 32px);
+  margin: calc(var(--chat-toolbar-height) + 18px) auto 0;
+  flex: none;
+  border-radius: 18px;
+  background: var(--bg-elevated);
+}
+.practice-exchange { gap: 17px; padding: 16px; }
+.practice-chat .model-chat-composer textarea { resize: none; }
+.practice-clip { margin-inline: 8px auto; color: var(--text-soft); }
+.practice-chat .model-chat-select:disabled { opacity: 1; }
+.practice-chat .model-chat-send:enabled { box-shadow: 0 0 0 4px var(--bg-elevated), 0 0 0 6px var(--primary); }
+
+/* The model list opens in a Radix portal and temporarily owns keyboard focus. */
+body:has(.practice-chat .model-chat-select[data-state="open"]) .tour-layer { visibility: hidden; }
+
+@media (min-width: 1000px) and (min-height: 501px) {
+  .practice-families, .practice-exchange { margin-block: auto; margin-inline: auto max(16px, (100% - 774px) / 2); }
+}
+@media (max-width: 420px) {
+  .practice-chat .model-chat-header { gap: 5px; }
+  .practice-chat .model-chat-header > svg, .practice-badge svg { display: none; }
+  .practice-badge { font-size: 11px; }
+}
+@media (max-width: 999px) and (max-height: 740px) {
+  .practice-families { padding: 14px; }
+  .practice-families .model-chat-family-options { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .practice-families .model-chat-family-options button { gap: 5px; padding: 6px; font-size: 13px; }
+  .practice-families .model-chat-family-options button > svg { display: none; }
+}
+@media (max-width: 999px) and (max-height: 640px), (max-height: 500px) {
+  .practice-families, .practice-exchange { margin-top: 12px; }
+  .practice-chat:has(.practice-families, .practice-exchange) .model-chat-header { visibility: hidden; }
+  .practice-exchange { gap: 8px; padding: 10px; }
+  .practice-exchange .model-chat-message { font-size: 13px; line-height: 1.4; }
+  .practice-exchange .model-chat-message.user { max-width: 98%; }
+}
+@media (max-height: 500px) {
+  .practice-chat .model-chat-history { display: none; }
+  .practice-chat .model-chat-layout { grid-template-columns: minmax(0, 1fr); }
+  .practice-chat .model-chat-composer { padding-block: 4px; }
+  .practice-chat .model-chat-composer textarea { min-height: 32px; height: 34px; }
+  .practice-exchange, .practice-families { margin: auto auto auto 12px; width: clamp(190px, 100% - 328px, 360px); }
+  .practice-families .model-chat-family-options { grid-template-columns: 1fr; }
+  .practice-families .model-chat-family-options button { padding: 6px; }
+  .practice-families .model-chat-family-icon { height: 24px; }
+}
