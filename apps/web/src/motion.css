@@ -77,7 +77,9 @@
   .store-hero-copy > p { animation-delay: 80ms; }
   .store-actions { animation-delay: 120ms; }
   .store-hero-benefits { animation-delay: 160ms; }
-  .api-gateway { animation: surface-enter 550ms var(--motion-ease) 75ms backwards; }
+  .planet-stage { animation: surface-enter 550ms var(--motion-ease) 75ms backwards; }
+  .store-hero .flow-lines { animation: hero-wave 8s ease-in-out infinite alternate var(--hero-play); }
+  @keyframes hero-wave { from { transform: translateY(-1.5%); } to { transform: translateY(3%); } }
   .journey-copy { animation: content-enter 360ms var(--motion-ease); }
   .journey-steps [aria-current] svg { animation: surface-enter 360ms var(--motion-ease); }
   .store-protocol i.ready { position: relative; }

@@ -104,6 +104,7 @@
   .public-footer .footer-legal { display: flex; }
 }
 .store-hero {
+  --hero-play: var(--motion-state, paused);
   --hero-accent: var(--primary-strong);
   --hero-tint: color-mix(in srgb, var(--hero-accent) 8%, var(--bg-elevated));
   position: relative;
@@ -125,9 +126,9 @@
   height: 100%;
   pointer-events: none;
   color: #4a87ff;
-  opacity: .24;
+  opacity: .16;
   stroke-width: .8;
-  mask-image: linear-gradient(90deg, #0009, #0001 21%, #0002 32%, #000 65%);
+  mask-image: linear-gradient(90deg, #0007, transparent 22%, transparent 36%, #0006 54%, #000 93%);
 }
 .store-hero-layout {
   position: relative;
@@ -137,7 +138,7 @@
   align-items: center;
   padding-block: clamp(66px, 6vw, 90px) clamp(74px, 6.7vw, 100px);
 }
-.store-hero-copy { container-type: inline-size; }
+.store-hero-copy { container-type: inline-size; z-index: 1; }
 .store-protocol {
   display: inline-flex;
   align-items: center;
@@ -338,7 +339,7 @@
 @media (max-width: 850px) {
   .store-hero-layout { grid-template-columns: minmax(0, 1fr); gap: 38px; max-width: 620px; padding-block: 48px 56px; }
   .store-hero-copy > p { max-width: none; }
-  .flow-lines { top: auto; height: 65%; mask-image: linear-gradient(transparent, black 50%); }
+  .flow-lines { top: auto; height: 65%; mask-image: linear-gradient(transparent, black 68%); }
   .store-section { padding-block: 55px; }
   .store-faq { grid-template-columns: 1fr; gap: 0; }
   .store-support { padding: 26px; gap: 22px; grid-template-columns: 1fr; }

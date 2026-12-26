@@ -12,7 +12,7 @@ import { ModelCatalog, UsageEstimator } from './UsageEstimator';
 import { Capabilities } from './Capabilities';
 import { SupportSection } from './Support';
 import { GettingStarted } from './GettingStarted';
-import { ApiGatewayVisual } from './ApiGatewayVisual';
+import { Planet } from './planet/Planet';
 import { FlowLines } from './FlowLines';
 import { visibleMotion } from '../lib/visibleMotion';
 import { ProviderBenefits } from './ProviderBenefits';
@@ -59,7 +59,7 @@ export function Storefront() {
           </div>
           <div className="store-hero-benefits"><span><KeyRound size={16}/>{ru ? 'Разовая оплата' : 'One-time purchase'}</span><span><BarChart3 size={16}/>{ru ? 'Учёт по запросам' : 'Per-request usage'}</span></div>
         </div>
-        <ApiGatewayVisual/>
+        <Planet ru={ru}/>
       </div>
     </section>
 
