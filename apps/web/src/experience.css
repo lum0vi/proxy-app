@@ -1,35 +1,13 @@
 :root {
-  --bg:#f7f8fc; --bg-soft:#eef0fb; --line:#dfe3f0; --line-strong:#cbd1e7;
-  --text:#161932; --text-soft:#515a77; --text-faint:#636e8c;
-  --primary-strong:#454dd4; --primary:#aebaff;
-  --button-gradient:linear-gradient(165deg,#5966ff,#4248dc);
-  --button-shadow:inset 0 1px 0 #ffffff45,0 3px 4px #232b7b14,0 8px 18px -6px #444cde61;
-  --card-shadow:0 2px 6px #26286704,0 14px 34px -18px #24285f21;
   --radius:20px;
-}
-[data-theme="dark"] {
-  --bg:#0b0d19; --bg-elevated:#121628; --bg-soft:#1c223c;
-  --line:#282f4b; --line-strong:#3c466b; --text:#f2f4ff; --text-soft:#b0b9d5; --text-faint:#919bbd;
-  --primary-strong:#afb6ff; --primary:#b6c1ff;
 }
 .public-header::before { background:var(--bg-elevated) }
 .brand { letter-spacing:-.045em }
 .panel,.stat-card,.capability,.auth-panel { box-shadow:var(--card-shadow) }
 .sidebar-nav a.active { background:color-mix(in srgb,var(--primary-strong) 13%,var(--bg-elevated)); color:var(--primary-strong) }
 .page-title h1 { font-weight:690; letter-spacing:-.045em }
-.store-hero {
-  background:radial-gradient(ellipse 52% 80% at 75% 62%,#dce2ff,transparent),
-    linear-gradient(110deg,#fff 5%,#f3f5ff 75%,#f8faff);
-}
-[data-theme=dark] .store-hero {
-  background:radial-gradient(ellipse 49% 80% at 74% 48%,#3942a343,transparent),linear-gradient(120deg,var(--bg),#13172f);
-}
 .store-hero .store-hero-layout { padding-block:clamp(54px,5vw,84px) }
 .store-hero h1 { font-size:min(12.55cqw,76px); line-height:1.04; letter-spacing:-.061em; font-weight:710 }
-@media (forced-colors:none) {
-  .store-hero h1 span { background-image:linear-gradient(108deg,var(--primary-strong),#6973ff 57%,#288ffc) }
-  [data-theme="dark"] .store-hero h1 span { background-image:linear-gradient(108deg,#c1c5ff,#919bff 52%,#59c7ff) }
-}
 .store-protocol { color:var(--text-soft); letter-spacing:0; font:550 13px 'Inter Variable',sans-serif }
 .store-protocol i { width:8px; height:8px; border-radius:50%; margin-left:4px; background:var(--text-faint) }
 .store-protocol i.ready { background:#13b287; box-shadow:0 0 0 4px #10bd8521 }

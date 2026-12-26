@@ -1,11 +1,10 @@
 @property --glow {
   syntax: '<color>';
   inherits: true;
-  initial-value: #475eff;
+  initial-value: #3c78ff;
 }
 .store-hero { --hero-play: var(--motion-state, paused); }
 .store-hero .flow-lines {
-  color: #7488ff;
   opacity: .16;
   mask-image: linear-gradient(90deg, #0007, transparent 22%, transparent 36%, #0006 54%, #000 93%);
 }
@@ -31,7 +30,7 @@
   pointer-events: none;
 }
 .chip-trail { stroke-dasharray: 11 109; opacity: .75; }
-.chip-pulse { stroke-dasharray: .7 119.3; color: color-mix(in srgb, var(--glow) 80%, #101346); }
+.chip-pulse { stroke-dasharray: .7 119.3; color: color-mix(in srgb, var(--glow) 80%, #102a50); }
 [data-theme="dark"] .chip-pulse { color: color-mix(in srgb, var(--glow) 25%, white); }
 .gateway-controls {
   padding: 5px;
@@ -39,7 +38,7 @@
   border-radius: 17px;
   background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
   border: 1px solid var(--line-strong);
-  box-shadow: 0 12px 28px -12px #20348e24;
+  box-shadow: 0 12px 28px -12px #183e9b24;
 }
 .gateway-selector {
   display: grid;

@@ -13,7 +13,7 @@
 html:has(.tour-layer) { overflow: hidden; scroll-behavior: auto; }
 .app-shell[data-touring] .sidebar, .app-shell[data-touring] .sidebar-backdrop { transition: none; }
 .tour-layer {
-  --tour-shadow: rgb(5 8 30 / .68);
+  --tour-shadow: rgb(5 13 30 / .68);
   position: fixed;
   inset: 0;
   pointer-events: none;
@@ -23,7 +23,7 @@ html:has(.tour-layer) { overflow: hidden; scroll-behavior: auto; }
 .tour-ring {
   position: absolute;
   border-radius: 17px;
-  outline: 2px solid #aeb9ff;
+  outline: 2px solid #a3c8ff;
   box-shadow: 0 0 0 100vmax var(--tour-shadow);
 }
 .tour-ring::after {
@@ -31,7 +31,7 @@ html:has(.tour-layer) { overflow: hidden; scroll-behavior: auto; }
   position: absolute;
   inset: -5px;
   border-radius: 21px;
-  border: 2px solid #8e9bff;
+  border: 2px solid #80aeff;
 }
 .tour-card {
   position: absolute;
@@ -44,7 +44,7 @@ html:has(.tour-layer) { overflow: hidden; scroll-behavior: auto; }
   border: 1px solid color-mix(in srgb, var(--primary) 36%, var(--line));
   background: radial-gradient(ellipse at 0 0, color-mix(in srgb, var(--primary) 19%, transparent), transparent 68%), var(--bg-elevated);
   color: var(--text);
-  box-shadow: 0 18px 56px -15px #03092377, inset 0 1px 0 #ffffff17;
+  box-shadow: 0 18px 56px -15px #030f2377, inset 0 1px 0 #ffffff17;
 }
 .tour-head { color: var(--primary-strong); font-size: 13px; }
 .tour-icon {

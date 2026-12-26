@@ -5,7 +5,7 @@ import { usePreferences } from '../lib/preferences';
 import { ChatGptIcon, ClaudeIcon, GeminiIcon } from './ModelIcons';
 
 const formats = [
-  { label: 'OpenAI', icon: ChatGptIcon, endpoint: '/v1/responses', color: '#475eff', ink: '#1b2147' },
+  { label: 'OpenAI', icon: ChatGptIcon, endpoint: '/v1/responses', color: '#3c78ff', ink: '#111c34' },
   { label: 'Claude', icon: ClaudeIcon, endpoint: '/v1/messages', color: '#ff7952', ink: '#d95632' },
   { label: 'Gemini', icon: GeminiIcon, endpoint: '/v1beta/models/{model}:generateContent', color: '#1897fa', ink: '#2071f5' },
 ] as const;
@@ -44,19 +44,19 @@ const GatewayChip = memo(function GatewayChip({ selected }: { selected: number }
           <stop stopColor="var(--glow)" stopOpacity=".45"/><stop offset="1" stopColor="var(--glow)" stopOpacity="0"/>
         </radialGradient>
         <linearGradient id="chip-edge">
-          <stop stopColor="#747db0"/><stop offset=".08" stopColor="#e4ebff"/><stop offset=".44" stopColor="#b6c0e0"/>
+          <stop stopColor="#748bb0"/><stop offset=".08" stopColor="#e4ebff"/><stop offset=".44" stopColor="#b6c0e0"/>
           <stop offset=".5" stopColor="#f8fbff"/><stop offset=".58" stopColor="#9da9d1"/><stop offset=".91" stopColor="#606c96"/><stop offset="1" stopColor="#ccd6f0"/>
         </linearGradient>
         <linearGradient id="chip-porcelain" x1="0" y1="0" x2=".8" y2="1">
-          <stop stopColor="#cacfea"/><stop offset=".4" stopColor="#f4f6ff"/><stop offset=".79" stopColor="white"/><stop offset="1" stopColor="#d0dbf5"/>
+          <stop stopColor="#cad6ea"/><stop offset=".4" stopColor="#f8faff"/><stop offset=".79" stopColor="white"/><stop offset="1" stopColor="#d0dbf5"/>
         </linearGradient>
         <linearGradient id="chip-glass">
           <stop stopColor="var(--glow)"/><stop offset=".09" stopColor="#fafcff"/><stop offset=".12" stopColor="var(--glow)"/>
           <stop offset=".43" stopColor="var(--glow)"/><stop offset=".51" stopColor="#e8faff"/><stop offset=".6" stopColor="var(--glow)"/>
-          <stop offset=".83" stopColor="#293497"/><stop offset=".98" stopColor="var(--glow)"/><stop offset="1" stopColor="#fff"/>
+          <stop offset=".83" stopColor="#183e9b"/><stop offset=".98" stopColor="var(--glow)"/><stop offset="1" stopColor="#fff"/>
         </linearGradient>
         <linearGradient id="chip-deck" x1=".2" y1="0" x2=".8" y2="1">
-          <stop stopColor="#a0aff5"/><stop offset=".6" stopColor="#44538f"/><stop offset="1" stopColor="#20254c"/>
+          <stop stopColor="#a0bff5"/><stop offset=".6" stopColor="#44608f"/><stop offset="1" stopColor="#20304c"/>
         </linearGradient>
         <pattern id="circuit-dots" width="17" height="17" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="currentColor"/></pattern>
         <filter id="chip-blur" x="-60%" y="-85%" width="220%" height="270%"><feGaussianBlur stdDeviation="13"/></filter>
@@ -81,13 +81,13 @@ const GatewayChip = memo(function GatewayChip({ selected }: { selected: number }
         </g>)}
       </g>)}
       <g transform="translate(280 264)">
-        <use href="#chip-surface" transform="translate(0 28) scale(1.05)" filter="url(#chip-blur)" fill="#1c2057" opacity=".32"/>
+        <use href="#chip-surface" transform="translate(0 28) scale(1.05)" filter="url(#chip-blur)" fill="#162d57" opacity=".32"/>
         <use href="#chip-wall" fill="url(#chip-edge)"/><use href="#chip-surface" fill="url(#chip-deck)" stroke="#d4e4ff" strokeWidth="2"/>
-        <use href="#chip-surface" transform="scale(.91)" fill="#171d4c" stroke="var(--glow)" strokeWidth="3"/>
+        <use href="#chip-surface" transform="scale(.91)" fill="#102a50" stroke="var(--glow)" strokeWidth="3"/>
         <use href="#chip-pins" transform="translate(142 22) scale(-1 1)" stroke="#29345d"/>
         {[0,1,2].map(n => <circle key={n} cx={-50 - n * 10} cy={82 - n * 5.7} r="3" fill="#222c55" stroke="#fff"/>)}
         <circle cx="-50" cy="82" r="2" fill="#37ffca"/>
-        <text transform="matrix(.92 .53 0 1 -136 37)" fill="#333b64" fontSize="12" fontWeight="750" letterSpacing="2">KsApi</text>
+        <text transform="matrix(.92 .53 0 1 -136 37)" fill="#334564" fontSize="12" fontWeight="750" letterSpacing="2">KsApi</text>
       </g>
       <g className="chip-core" transform="translate(280 207)">
         <use href="#chip-surface" transform="translate(0 22)" fill="var(--glow)" filter="url(#chip-blur)"/>
@@ -99,7 +99,7 @@ const GatewayChip = memo(function GatewayChip({ selected }: { selected: number }
       </g>
       <g className="chip-top">
         <g transform="translate(280 133)">
-          <use href="#chip-surface" transform="translate(0 42) scale(.93)" fill="#161c4d" filter="url(#chip-blur)" opacity=".62"/>
+          <use href="#chip-surface" transform="translate(0 42) scale(.93)" fill="#152b56" filter="url(#chip-blur)" opacity=".62"/>
           <use href="#chip-wall" transform="translate(0 4)" fill="url(#chip-glass)" stroke="#ffffff90"/>
           <use href="#chip-wall" fill="url(#chip-edge)" stroke="#7584af"/>
           <use href="#chip-surface" fill="url(#chip-porcelain)" stroke="white" strokeWidth="3"/>

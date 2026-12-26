@@ -456,7 +456,7 @@
 .setup-steps .code-token-key { color: #a8caff; }
 .setup-steps .code-token-string { color: #a9dfca; }
 .setup-steps .code-token-comment { color: #93a2bb; }
-.setup-steps .code-token-section, .setup-steps .code-token-keyword { color: #d5b9ff; }
+.setup-steps .code-token-section, .setup-steps .code-token-keyword { color: #83bcff; }
 .setup-steps .code-token-number { color: #f0c28d; }
 @media (max-width: 1000px) {
   .setup-guide-layout { grid-template-columns: 162px minmax(0, 1fr); gap: 18px; padding: 20px; }

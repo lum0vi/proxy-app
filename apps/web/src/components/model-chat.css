@@ -28,7 +28,7 @@
 [data-family] { --chat-tone: var(--primary-strong); }
 [data-family="grok"] { --chat-tone: var(--text); --chat-accent: #475569; }
 [data-family="deepseek"] { --chat-tone: light-dark(#2358c8, #8cb4ff); --chat-accent: #305cd6; }
-[data-family="kimi"] { --chat-tone: light-dark(#6841b8, #be9fff); --chat-accent: #7047bf; }
+[data-family="kimi"] { --chat-accent: #245be2; }
 [data-family="glm"] { --chat-tone: light-dark(#08746b, #5edaca); --chat-accent: #0b766f; }
 [data-family="minimax"] { --chat-tone: light-dark(#ad3261, #ff9fbd); --chat-accent: #ad3261; }
 [data-family="chatgpt"] { --chat-accent: #121212; --chat-tone: var(--text); }

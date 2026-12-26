@@ -1,4 +1,4 @@
-import { ArrowRight, Bot, Code2, SquareTerminal } from 'lucide-react';
+import { ArrowRight, Bot, BriefcaseBusiness, SquareTerminal } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { usePreferences } from '../lib/preferences';
 import { ChatIcon } from './ChatIcon';
@@ -7,8 +7,8 @@ export function Capabilities() {
   const { locale } = usePreferences();
   const ru = locale === 'ru';
   const cards = [
-    { icon: Code2, title: ru ? 'Разработка приложений' : 'App development',
-      text: ru ? 'Добавьте поиск, перевод или генерацию текста в свой продукт через единый API.' : 'Add search, translation, or text generation to your product through one API.' },
+    { icon: BriefcaseBusiness, title: ru ? 'AI для бизнеса' : 'AI for business',
+      text: ru ? 'Интегрируйте искусственный интеллект в свои продукты и бизнес-процессы через единый API.' : 'Integrate AI into your products and business processes through a single API.' },
     { icon: Bot, title: ru ? 'AI-агенты' : 'AI agents',
       text: ru ? 'Создайте агента, который разбирает обращения, находит нужные данные и готовит ответы.' : 'Build an agent that sorts requests, finds relevant data, and drafts replies.' },
     { icon: SquareTerminal, title: ru ? 'AI-программирование' : 'AI-assisted coding',
