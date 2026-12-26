@@ -78,6 +78,21 @@ function Brand({ compact = false }: { compact?: boolean }) {
   </Link>;
 }
 
+// The navigation wraps on narrow screens. Keep anchor targets and sticky
+// sidebars below the actual header without measuring on every scroll.
+function measurePublicHeader(header: HTMLElement | null) {
+  if (!header) return;
+  const root = header.ownerDocument.documentElement;
+  const update = () => root.style.setProperty('--public-header-height', `${header.offsetHeight}px`);
+  const observer = new ResizeObserver(update);
+  observer.observe(header);
+  update();
+  return () => {
+    observer.disconnect();
+    root.style.removeProperty('--public-header-height');
+  };
+}
+
 function PublicHeader() {
   const { user, loading } = useAuth();
   const { t, locale } = usePreferences();
@@ -87,17 +102,19 @@ function PublicHeader() {
     ['/#how', ru ? 'Как начать' : 'Start'], ['/#models', ru ? 'Модели' : 'Models'], ['/#pricing', ru ? 'Цены' : 'Pricing'],
     ['/#calculator', ru ? 'Калькулятор' : 'Calculator'], ['/setup', ru ? 'Подключение' : 'Setup'], ['/docs', ru ? 'Документация' : 'API docs'],
   ] as const;
-  return <header className="public-header shell-width">
-    <Brand />
-    <nav className="public-nav" aria-label={ru ? 'Разделы сайта' : 'Site sections'}>
-      {links.map(([to, label]) => <Link key={to} to={to} aria-current={pathname === to ? 'page' : undefined}>{label}</Link>)}
-    </nav>
-    <div className="header-actions">
-      <PreferenceControls />
-      <Link ref={visibleMotion} className="button small public-chat-link" to={{ pathname: '/dashboard/chat', search: `?${new URLSearchParams({ from: pathname })}` }} aria-label={t('modelChat')}>
-        <ChatIcon size={18}/>{t('modelChat')}
-      </Link>
-      <Link className="button small" to={user ? '/dashboard' : '/login'}>{user || loading ? t('dashboard') : t('login')} <ArrowRight size={15}/></Link>
+  return <header className="public-header" ref={measurePublicHeader}>
+    <div className="public-header-inner shell-width">
+      <Brand />
+      <nav className="public-nav" aria-label={ru ? 'Разделы сайта' : 'Site sections'}>
+        {links.map(([to, label]) => <Link key={to} to={to} aria-current={pathname === to ? 'page' : undefined}>{label}</Link>)}
+      </nav>
+      <div className="header-actions">
+        <PreferenceControls />
+        <Link ref={visibleMotion} className="button small public-chat-link" to={{ pathname: '/dashboard/chat', search: `?${new URLSearchParams({ from: pathname })}` }} aria-label={t('modelChat')}>
+          <ChatIcon size={18}/>{t('modelChat')}
+        </Link>
+        <Link className="button small" to={user ? '/dashboard' : '/login'}>{user || loading ? t('dashboard') : t('login')} <ArrowRight size={15}/></Link>
+      </div>
     </div>
   </header>;
 }

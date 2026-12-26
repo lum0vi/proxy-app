@@ -1,7 +1,6 @@
 :root {
   --radius:20px;
 }
-.public-header::before { background:var(--bg-elevated) }
 .brand { letter-spacing:-.045em }
 .panel,.stat-card,.capability,.auth-panel { box-shadow:var(--card-shadow) }
 .sidebar-nav a.active { background:color-mix(in srgb,var(--primary-strong) 13%,var(--bg-elevated)); color:var(--primary-strong) }

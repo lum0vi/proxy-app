@@ -1,21 +1,33 @@
 .marketing-page { background: var(--bg); }
 .public-header {
-  position: relative;
+  position: sticky;
+  top: 0;
   z-index: 5;
+}
+.public-header-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   min-height: 76px;
-  height: auto;
   padding-block: 14px;
   gap: 18px;
 }
+/* Fade the backdrop below the links without masking the settings popover. */
 .public-header::before {
   content: '';
   position: absolute;
+  pointer-events: none;
   z-index: -1;
-  inset: 0;
-  background: var(--bg-elevated);
-  box-shadow: 0 0 0 100vmax var(--bg-elevated);
-  clip-path: inset(0 -100vmax);
+  inset: 0 0 -18px;
+  background: color-mix(in srgb, var(--bg-elevated) 90%, transparent);
+  backdrop-filter: blur(16px);
+  mask-image: linear-gradient(to bottom, black calc(100% - 24px), transparent);
 }
+.docs-page .docs-sidebar,
+.marketing-page :is(.purchase-guide-aside, .legal-contents, .setup-progress) {
+  top: calc(var(--public-header-height, 76px) + 24px);
+}
+.setup-page .setup-step { scroll-margin-top: 20px; }
 .public-header .public-nav { gap: clamp(14px, 1.65vw, 26px); font-weight: 540; letter-spacing: -.015em; }
 .public-nav a { position: relative; padding-block: 9px; }
 .public-nav a::after {
@@ -113,7 +125,7 @@
   background:
     radial-gradient(ellipse 52% 85% at 81% 57%, #6699ff38, transparent),
     linear-gradient(120deg, var(--bg-elevated), var(--hero-tint));
-  border-block: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
   overflow: hidden;
 }
 [data-theme="dark"] .store-hero {
@@ -332,7 +344,7 @@
 .usage-pagination { margin-top: 17px; }
 
 @media (max-width: 1100px) {
-  .public-header { flex-wrap: wrap; gap: 6px 16px; padding-block: 12px 6px; }
+  .public-header-inner { flex-wrap: wrap; gap: 6px 16px; padding-block: 12px 6px; }
   .public-header .public-nav { order: 3; flex: 1 0 100%; justify-content: center; gap: 3vw; font-size: 13px; }
 }
 
