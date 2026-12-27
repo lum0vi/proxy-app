@@ -1,0 +1,30 @@
+.spotlight {
+  position: relative;
+  isolation: isolate;
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  /* Tilt is already interpolated in requestAnimationFrame. */
+  .spotlight:not([hidden]) {
+    transition: translate var(--motion-control) var(--motion-ease), box-shadow var(--motion-control) var(--motion-ease), border-color var(--motion-control) var(--motion-ease);
+  }
+  .spotlight:hover { translate: 0 -3px; box-shadow: var(--shadow); }
+  .spotlight::before, .spotlight::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .32s ease;
+    background: radial-gradient(240px circle at var(--spot-x) var(--spot-y), #669aff20, transparent);
+    z-index: -1;
+  }
+  .spotlight::after {
+    inset: -1px;
+    padding: 1.5px;
+    background: radial-gradient(185px circle at var(--spot-x) var(--spot-y), #518dffd9, transparent);
+    mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
+    mask-composite: exclude;
+  }
+  .spotlight[data-lit]::before, .spotlight[data-lit]::after { opacity: 1; }
+}

@@ -239,7 +239,8 @@
 .model-chat-family-options button:hover { background: var(--bg-soft); }
 .model-chat-family-options button > svg { margin-left: auto; color: var(--text-soft); }
 .model-chat-settings a { color: var(--primary-strong); text-decoration: underline; }
-.model-chat-settings .field { margin: 4px 0 0; }
+.model-chat-settings .field { margin: 4px 0 0; min-width: 0; }
+.model-chat-settings select { min-width: 0; width: 100%; text-overflow: ellipsis; }
 .model-chat-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .model-chat-dialog-actions .danger { background: #b12635; color: white; }
 

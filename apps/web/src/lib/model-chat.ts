@@ -17,11 +17,11 @@ export interface ChatModel {
   protocol: ChatProtocol;
 }
 
-export const chatKeyStorage = (userId: string) => `ksapi:model-chat:key:${userId}`;
+export const chatKeyStorage = (userId: string) => `ksapi:model-chat:key-id:${userId}`;
 
-export async function loadChatModels(key: string, signal: AbortSignal): Promise<ChatModel[]> {
+export async function loadChatModels(keyId: string, signal: AbortSignal): Promise<ChatModel[]> {
   const { data } = await api<{ data: { id: string; protocols: Protocol[] }[] }>('/v1/models', {
-    headers: { authorization: `Bearer ${key}` }, credentials: 'omit', redirect: 'error', signal,
+    headers: { 'x-ksapi-chat-key-id': keyId }, credentials: 'same-origin', redirect: 'error', signal,
   });
   const models: ChatModel[] = [];
   for (const { id, protocols } of data) {
@@ -168,16 +168,16 @@ function getText(body: ResponseData, protocol: ChatProtocol) {
 }
 
 export async function streamChat(
-  key: string, request: ReturnType<typeof prepareChatRequest>, signal: AbortSignal, onText: (text: string) => void,
+  keyId: string, request: ReturnType<typeof prepareChatRequest>, signal: AbortSignal, onText: (text: string) => void,
   onFallback?: (model: string) => void,
 ): Promise<'complete' | 'truncated'> {
   const { path, data, protocol, hasFiles } = request;
-  const headers = new Headers({ authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'text/event-stream' });
+  const headers = new Headers({ 'x-ksapi-chat-key-id': keyId, 'content-type': 'application/json', accept: 'text/event-stream' });
   if (protocol === 'ANTHROPIC') headers.set('anthropic-version', '2023-06-01');
   let response: Response;
   try {
     response = await fetch(path, {
-      method: 'POST', headers, body: data, credentials: 'omit', redirect: 'error', signal,
+      method: 'POST', headers, body: data, credentials: 'same-origin', redirect: 'error', signal,
     });
   } catch {
     signal.throwIfAborted();

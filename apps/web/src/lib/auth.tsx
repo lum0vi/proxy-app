@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from './api';
-import { chatKeyStorage } from './model-chat';
 
 export interface User {
   id: string;
@@ -55,7 +54,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     logout: async () => {
       await api('/api/auth/logout', { method: 'POST' });
       if (user) {
-        try { sessionStorage.removeItem(chatKeyStorage(user.id)); } catch { /* Browser storage is disabled. */ }
+        try { sessionStorage.removeItem(`ksapi:model-chat:key:${user.id}`); } catch { /* Browser storage is disabled. */ }
       }
       setUser(null);
     },

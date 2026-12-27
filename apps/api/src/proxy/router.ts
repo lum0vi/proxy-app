@@ -14,6 +14,7 @@ import { StreamUsageTracker, extractUsage } from './usage.js';
 import { acquireLease, emptyUsage, finalizeUsage, keyHash, resolveKey, unavailable, type LeaseContext } from './accounting.js';
 import { prepareMedia } from './media.js';
 import { videoRoutes } from './videos.js';
+import { chatKeyHash } from './chat-key.js';
 import { RouteScope } from './routing.js';
 import { enterKeyQueue } from './key-queue.js';
 import { readBody, retryAfterSeconds, UpstreamDispatch } from './dispatch.js';
@@ -51,7 +52,8 @@ export async function proxyRoutes(app: FastifyInstance): Promise<void> {
   await videoRoutes(app);
   for (const prefix of ['/v1/*', '/v1beta/*']) app.all(prefix, { bodyLimit: MAX_PROXY_BODY_BYTES }, async (request, reply) => {
     const endpoint = enabledEndpoint(request);
-    const hash = keyHash(request);
+    const hash = request.headers['x-ksapi-chat-key-id'] === undefined
+      ? keyHash(request) : await chatKeyHash(request, endpoint);
     if (endpoint === '/v1/models' || endpoint === '/v1beta/models' || endpoint.endsWith('/models/:model')) {
       reply.header('cache-control', 'no-store');
       const gemini = endpoint.startsWith('/v1beta/');

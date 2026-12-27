@@ -1,14 +1,17 @@
 import { memo, useMemo, useState } from 'react';
+import { capabilityTilt } from './capabilityTilt';
 import { BalanceSliders } from './BalanceSliders';
 import { rubPrice } from '../lib/balance';
-import { ArrowRight, BarChart3, ChevronDown, Clock3, KeyRound, Route, Zap } from 'lucide-react';
+import { ArrowRight, BarChart3, Wifi, ChevronDown, Clock3, KeyRound, Route, Zap } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { usePreferences } from '../lib/preferences';
 import { concurrentRequestSummary, money, type PriceRates, type StoreCatalog } from '../lib/store';
 import { useRemote } from '../lib/useRemote';
-import { ModelCatalog, UsageEstimator } from './UsageEstimator';
+import { PlatformBenefits } from './PlatformBenefits';
+import { ModelCatalog } from './ModelCatalog';
+import { UsageEstimator } from './UsageEstimator';
 import { Capabilities } from './Capabilities';
 import { SupportSection } from './Support';
 import { GettingStarted } from './GettingStarted';
@@ -16,7 +19,6 @@ import { Planet } from './planet/Planet';
 import { HeroFlowLines } from './FlowLines';
 import { visibleMotion } from '../lib/visibleMotion';
 import { ProviderBenefits } from './ProviderBenefits';
-import { PurchaseGuideLinks } from './PurchaseGuideLinks';
 
 const RatesTable = memo(ModelCatalog);
 
@@ -43,8 +45,8 @@ export function Storefront() {
   const limits = catalog.data?.balancePurchase;
   const usd = chosen ?? limits?.default ?? '';
   const copy = ru
-    ? { headline: 'Один API-ключ', accent: 'для нейросетей', description: 'Работайте с GPT, Claude и Gemini в AI Chat, Codex или своём приложении. Пополняйте ключ в рублях и платите только за использование.', choose: 'Купить API-ключ', setup: 'Как начать', keyPrice: 'Баланс API-ключа', packages: 'Выберите баланс в долларах или стоимость в рублях. Суммы пересчитываются автоматически.', calculation: 'Сколько стоит запрос?', calcNote: 'Сравните модели на своём контексте и оцените расход баланса.', models: 'Модели и ставки', rates: 'Розничные цены в USD за 1 млн токенов или за изображение. Доступность обновляется автоматически.' }
-    : { headline: 'One API key', accent: 'for AI models', description: 'Use GPT, Claude and Gemini in AI Chat, Codex or your own app. Top up in rubles and pay as you go.', choose: 'Buy an API key', setup: 'Get started', keyPrice: 'API key balance', packages: 'Choose your balance in USD or the price in rubles. Both amounts update together.', calculation: 'What does a request cost?', calcNote: 'Compare models with your own context and estimate your usage.', models: 'Models and rates', rates: 'Retail rates in USD per million tokens or per image. Model availability updates automatically.' };
+    ? { headline: 'Один API-ключ', accent: 'для нейросетей', description: 'Работайте с GPT, Claude и Gemini в AI Chat, Codex или своём приложении. Пополняйте ключ в рублях и платите только за использование.', choose: 'Приобрести API-ключ', setup: 'Как начать', keyPrice: 'Покупка API-ключа', packages: 'Выберите баланс в долларах или стоимость в рублях. Суммы пересчитываются автоматически.', calculation: 'Сколько стоит запрос?', calcNote: 'Сравните модели на своём контексте и оцените расход баланса.' }
+    : { headline: 'One API key', accent: 'for AI models', description: 'Use GPT, Claude and Gemini in AI Chat, Codex or your own app. Top up in rubles and pay as you go.', choose: 'Buy an API key', setup: 'Get started', keyPrice: 'Buy an API key', packages: 'Choose your balance in USD or the price in rubles. Both amounts update together.', calculation: 'What does a request cost?', calcNote: 'Compare models with your own context and estimate your usage.' };
   return <main className="storefront" id="main">
     <section className="store-hero" ref={visibleMotion}>
       <HeroFlowLines/>
@@ -54,19 +56,23 @@ export function Storefront() {
           <h1>{copy.headline}{' '}<span>{copy.accent}</span></h1>
           <p>{copy.description}</p>
           <div className="store-actions">
-            <Link className="button large" to="/#pricing">{copy.choose}<ArrowRight size={24} aria-hidden="true"/></Link>
+            <Link className="button large" to="/#pricing">{ru ? 'Купить API-ключ' : copy.choose}<ArrowRight size={24} aria-hidden="true"/></Link>
             <Link className="button large ghost" to="/#how"><Route size={18}/>{copy.setup}</Link>
           </div>
-          <div className="store-hero-benefits"><span><KeyRound size={16}/>{ru ? 'Разовая оплата' : 'One-time purchase'}</span><span><BarChart3 size={16}/>{ru ? 'Учёт по запросам' : 'Per-request usage'}</span></div>
+          <div className="store-hero-benefits">
+            <span><KeyRound size={16}/>{ru ? 'Разовая оплата' : 'One-time purchase'}</span>
+            <span><BarChart3 size={16}/>{ru ? 'Контроль расходов' : 'Spending control'}</span>
+          </div>
         </div>
         <Planet ru={ru}/>
       </div>
     </section>
 
     <div className="shell-width store-content">
-      <GettingStarted/>
+      <PlatformBenefits/>
       <ProviderBenefits models={product?.models ?? []}/>
       <Capabilities/>
+      <GettingStarted/>
 
       <section className="store-section" id="pricing">
         <div className="store-section-heading"><div><h2>{copy.keyPrice}</h2><p>{copy.packages}</p></div><Link to="/dashboard/usage">{ru ? 'Пополнить ключ' : 'Top up key'} <ArrowRight size={15}/></Link></div>
@@ -74,15 +80,24 @@ export function Storefront() {
           ? <div className="store-notice" role="status"><span>{ru ? 'Не удалось загрузить цены.' : 'Could not load prices.'}</span><button type="button" className="button small ghost" onClick={() => void catalog.reload()}>{ru ? 'Повторить' : 'Retry'}</button></div>
           : product && limits ? <div className="balance-panel">
             <BalanceSliders limits={limits} usd={usd} rate={rates?.usdToRub} onChange={setChosen}/>
-            <aside className="balance-receipt">
-              <span>{ru ? 'К оплате' : 'Total to pay'}</span>
-              <strong aria-live="polite">{rates ? money(rubPrice(usd, rates.usdToRub), locale, 'RUB') : '—'}</strong>
-              <div><span>{ru ? 'На баланс ключа' : 'Key credit'}</span><b>{money(usd, locale)}</b></div>
-              {rates ? <small>1 USD = {money(rates.usdToRub, locale, 'RUB', 8)}</small>
-                : <small role="status">{exchange.loading ? (ru ? 'Загрузка…' : 'Loading…') : (ru ? 'Курс временно недоступен' : 'Exchange rate unavailable')}</small>}
-              {available ? <Link className="button wide" to={"/dashboard/buy?balanceUsd=" + usd}>{copy.choose}<ArrowRight size={18}/></Link>
-                : <button type="button" className="button wide" disabled>{ru ? 'Нет свободных ключей' : 'Sold out'}</button>}
-            </aside>
+            <Link ref={capabilityTilt} className="balance-receipt spotlight" to={'/dashboard/buy?balanceUsd=' + usd}
+              aria-disabled={!available} tabIndex={available ? 0 : -1} onClick={event => { if (!available) event.preventDefault(); }}>
+              <svg className="balance-waves" aria-hidden="true" viewBox="0 0 430 280" preserveAspectRatio="none" fill="none">
+                {Array.from({ length: 19 }, (_, i) => <path key={i} d={`M-12 ${265 + i * 4} C160 ${236 - i * 6} 280 ${285 - i * 7} 454 ${-45 + i * 6}`}/>)}
+              </svg>
+              <div className="balance-brand">
+                <span><KeyRound size={23}/>KsApi</span>
+                <span aria-hidden="true"><i className="balance-chip"/><Wifi size={24}/></span>
+              </div>
+              <div className="balance-total">
+                <span>{ru ? 'К оплате' : 'Total to pay'}</span>
+                <strong aria-live="polite">{rates ? money(rubPrice(usd, rates.usdToRub), locale, 'RUB') : '—'}</strong>
+                <small>{rates ? '1 USD = ' + money(rates.usdToRub, locale, 'RUB', 8)
+                  : exchange.loading ? (ru ? 'Загрузка…' : 'Loading…') : (ru ? 'Курс временно недоступен' : 'Exchange rate unavailable')}</small>
+              </div>
+              <div className="balance-credit"><span>{ru ? 'На баланс ключа' : 'Key credit'}</span><b>{money(usd, locale)}</b></div>
+              <div className="balance-buy">{available ? copy.choose : ru ? 'Нет свободных ключей' : 'Sold out'}{available && <ArrowRight size={18}/>}</div>
+            </Link>
             <div className="balance-features"><span><Clock3 size={16}/>{ru ? 'Без срока действия' : 'No expiry'}</span><span><Zap size={16}/>{concurrentRequestSummary(product.concurrencyLimit, locale)}</span></div>
           </div> : <p className="store-muted">{ru ? 'Продажи пока недоступны.' : 'Sales are unavailable.'}</p>}
       </section>
@@ -93,11 +108,15 @@ export function Storefront() {
       </section>
 
       <section className="store-section" id="models">
-        <div className="store-section-heading centered"><div><h2>{copy.models}</h2><p>{copy.rates}</p></div><Link to="/docs#api">{ru ? 'Описание API' : 'API reference'} <ArrowRight size={15}/></Link></div>
-        {catalog.data && <RatesTable products={rateProducts} exchange={rates}/>}
+        <div className="store-section-heading centered"><div>
+          <h2>{ru ? 'Найдите свою модель.' : 'Find your model.'}</h2>
+          <p>{ru ? 'Ведущие AI-модели для любых задач. Единый API.' : 'Leading AI models for every task. One API.'}</p>
+        </div></div>
+        {catalog.loading ? <p className="store-muted" role="status">{ru ? 'Загрузка моделей…' : 'Loading models…'}</p>
+          : catalog.error ? <button className="button ghost" onClick={() => void catalog.reload()}>{ru ? 'Загрузить модели повторно' : 'Retry loading models'}</button>
+          : <RatesTable products={rateProducts} exchange={rates}/>}
       </section>
 
-      <PurchaseGuideLinks/>
       <section className="store-section store-faq" id="faq">
         <div className="store-section-heading"><h2>{ru ? 'Частые вопросы' : 'Frequently asked questions'}</h2></div>
         <div>{faq.map(([questionRu, answerRu, questionEn, answerEn]) => <details key={questionEn}>

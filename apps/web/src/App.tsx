@@ -1,3 +1,4 @@
+import { scrollReveal } from './lib/scrollReveal';
 import { visibleMotion } from './lib/visibleMotion';
 import { ModelFallbacks } from './components/ModelFallbacks';
 import { DashboardTour, TourKey } from './components/DashboardTour';
@@ -7,7 +8,7 @@ import { CredentialModels } from './components/CredentialModels';
 import type { ModelPool, ModelSelection } from './lib/credential-models';
 import { rubPrice, selectedUsd } from './lib/balance';
 import {
-  Activity, ArrowRight, BarChart3, CircleDollarSign, Clock3, Compass,
+  Activity, ArrowRight, BarChart3, BookMarked, CircleDollarSign, Clock3, Compass,
   CreditCard, Eye, Gauge, KeyRound, LayoutDashboard,
   LockKeyhole, LogOut, Menu, MessageCircle, Package, Plus, RefreshCw, Server,
   ShieldCheck, ShoppingBag, SlidersHorizontal, TerminalSquare, UserRound, Users, Wallet,
@@ -29,6 +30,7 @@ import { PreferenceControls } from './components/PreferenceControls';
 import { MediaDocs } from './components/MediaDocs';
 import { FlowLines } from './components/FlowLines';
 import { Storefront } from './components/Storefront';
+import { families, familyUrl } from './lib/model-pricing';
 import { PriceCurrencies } from './components/PriceCurrencies';
 import { supportTelegram } from './components/Support';
 import { SeoMetadata } from './components/SeoMetadata';
@@ -47,6 +49,7 @@ const ModelChat = lazy(() => import('./components/ModelChat'));
 const PracticeChat = lazy(() => import('./components/PracticeChat'));
 const ClientSetup = lazy(() => import('./components/ClientSetup').then(module => ({ default: module.ClientSetup })));
 const LegalDocument = lazy(() => import('./components/LegalDocument'));
+const ModelPricing = lazy(() => import('./components/ModelPricing'));
 
 type AnyRecord = Record<string, unknown>;
 
@@ -99,14 +102,14 @@ function PublicHeader() {
   const { pathname } = useLocation();
   const ru = locale === 'ru';
   const links = [
-    ['/#how', ru ? 'Как начать' : 'Start'], ['/#models', ru ? 'Модели' : 'Models'], ['/#pricing', ru ? 'Цены' : 'Pricing'],
+    ['/#how', ru ? 'Как начать' : 'Start'], ['/models', ru ? 'Модели' : 'Models'], ['/#pricing', ru ? 'Цены' : 'Pricing'],
     ['/#calculator', ru ? 'Калькулятор' : 'Calculator'], ['/setup', ru ? 'Подключение' : 'Setup'], ['/docs', ru ? 'Документация' : 'API docs'],
   ] as const;
   return <header className="public-header" ref={measurePublicHeader}>
     <div className="public-header-inner shell-width">
       <Brand />
       <nav className="public-nav" aria-label={ru ? 'Разделы сайта' : 'Site sections'}>
-        {links.map(([to, label]) => <Link key={to} to={to} aria-current={pathname === to ? 'page' : undefined}>{label}</Link>)}
+        {links.map(([to, label]) => <Link key={to} to={to} aria-current={pathname === to ? 'page' : to === '/models' && pathname.startsWith('/models/') ? 'location' : undefined}>{label}</Link>)}
       </nav>
       <div className="header-actions">
         <PreferenceControls />
@@ -131,11 +134,17 @@ function PublicFooter() {
 }
 
 function LandingPage() {
-  return <div className="marketing-page"><PublicHeader/><Storefront/><PublicFooter/></div>;
+  return <div className="marketing-page" ref={scrollReveal}><PublicHeader/><Storefront/><PublicFooter/></div>;
+}
+
+function ModelPricingPage() {
+  const { family } = useParams();
+  if (family && !families.some(f => familyUrl(f.name) === '/models/' + family)) return <NotFoundPage/>;
+  return <div className="marketing-page" ref={scrollReveal}><PublicHeader/><Suspense fallback={<Loading/>}><ModelPricing/></Suspense><PublicFooter/></div>;
 }
 
 function GuidePage({ slug }: { slug: 'api-keys' | 'tokens' | 'codex-api' }) {
-  return <div className="marketing-page"><PublicHeader/><Suspense fallback={<Loading/>}><PurchaseGuide slug={slug}/></Suspense><PublicFooter/></div>;
+  return <div className="marketing-page" ref={scrollReveal}><PublicHeader/><Suspense fallback={<Loading/>}><PurchaseGuide slug={slug}/></Suspense><PublicFooter/></div>;
 }
 
 function LegalPage({ document }: { document: 'offer' | 'terms' | 'consent' | 'privacy' }) {
@@ -153,7 +162,7 @@ function SetupPage() {
   const catalog = useRemote(() => api<StoreCatalog>('/api/products'));
   const models = [...new Map<string, ModelOption>(catalog.data?.products.flatMap((product) => product.models.map((rate) => [`${rate.protocol}/${rate.model}`, rate] as const))).values()];
   return <div className="marketing-page"><PublicHeader/>
-    <main className="shell-width setup-page">
+    <main className="shell-width setup-page" ref={scrollReveal}>
       <div className="store-section-heading">
         <div><h1>{ru ? 'Подключение Ksapi' : 'Connect to Ksapi'}</h1><p>{ru ? 'От установки клиента до первого ответа — с командами для вашей системы.' : 'From installing a client to your first response, with commands for your system.'}</p></div>
         <Link to="/docs">{ru ? 'Документация' : 'Documentation'} <ArrowRight size={17}/></Link>
@@ -289,7 +298,7 @@ function DocsPage() {
     [copy.start, [['overview', copy.overview], ['quickstart', copy.quickstart], ['codex', copy.codex]]],
     [copy.platform, [['api', copy.api], ['media', locale === 'ru' ? 'Изображения и видео' : 'Images and videos'], ['billing', copy.billing], ['errors', copy.errors]]],
   ] as const;
-  return <div className="docs-page">
+  return <div className="docs-page" ref={scrollReveal}>
     <PublicHeader />
     <main>
       <section className="docs-hero shell-width">
@@ -662,13 +671,13 @@ function AccountKeys() {
   const { t, locale } = usePreferences();
   const exchange = useRemote(() => api<{ rates: PriceRates | null }>('/api/price-rates'));
   const remote = useRemote(() => api<{ keys: CustomerKeySummary[] }>('/api/keys/summary'), []);
-  const [action, setAction] = useState<{ key: CustomerKeySummary; type: 'reveal' | 'rotate' } | null>(null);
+  const [revealKey, setRevealKey] = useState<CustomerKeySummary | null>(null);
   const [secret, setSecret] = useState('');
   const [keyError, setKeyError] = useState('');
   async function secretAction(password: string) {
-    if (!action) return;
-    const result = await api<{ apiKey: string }>(`/api/keys/${action.key.id}/${action.type}`, { method: 'POST', body: JSON.stringify({ password }) });
-    setSecret(result.apiKey); setAction(null); await remote.reload();
+    if (!revealKey) return;
+    const result = await api<{ apiKey: string }>(`/api/keys/${revealKey.id}/reveal`, { method: 'POST', body: JSON.stringify({ password }) });
+    setSecret(result.apiKey); setRevealKey(null); await remote.reload();
   }
   async function revokeKey(key: CustomerKeySummary) {
     if (!confirm(t('revoke'))) return;
@@ -707,16 +716,15 @@ function AccountKeys() {
           <div><dt>{locale === 'ru' ? 'Запросов одновременно' : 'Concurrent requests'}</dt><dd>{key.concurrencyLimit}</dd></div>
         </dl>
         <div className="key-actions">
-          <Link className="button small" to={`/dashboard/keys/${key.id}/setup`}><TerminalSquare size={15}/>{t('connectKey')}</Link>
+          <button className="icon-button" title={t('reveal')} aria-label={t('reveal')} onClick={() => setRevealKey(key)}><Eye size={16}/></button>
+          <Link className="icon-button" title={t('connectKey')} aria-label={t('connectKey')} to={`/dashboard/keys/${key.id}/setup`}><BookMarked size={16}/></Link>
           <TopUpLink apiKey={key} compact/>
           <Link className="icon-button" title={t('usageHistory')} aria-label={t('usageHistory')} to={`/dashboard/usage?key=${key.id}`}><BarChart3 size={16}/></Link>
-          <button className="icon-button" title={t('reveal')} aria-label={t('reveal')} onClick={() => setAction({ key, type: 'reveal' })}><Eye size={16}/></button>
-          <button className="icon-button" title={t('rotate')} aria-label={t('rotate')} onClick={() => setAction({ key, type: 'rotate' })}><RefreshCw size={16}/></button>
           {key.status !== 'REVOKED' && <button className="icon-button danger" title={t('revoke')} aria-label={t('revoke')} onClick={() => void revokeKey(key)}><X size={16}/></button>}
         </div>
       </article>;
     })}</div>}
-    {action && <PasswordModal title={t(action.type)} close={() => setAction(null)} submit={secretAction}/>}
+    {revealKey && <PasswordModal title={t('reveal')} close={() => setRevealKey(null)} submit={secretAction}/>}
   </>;
 }
 
@@ -1601,6 +1609,7 @@ export function App() {
     <Route path="/api-keys" element={<GuidePage slug="api-keys"/>}/><Route path="/tokens" element={<GuidePage slug="tokens"/>}/><Route path="/codex-api" element={<GuidePage slug="codex-api"/>}/>
     <Route path="/offer" element={<LegalPage document="offer"/>}/><Route path="/terms" element={<LegalPage document="terms"/>}/><Route path="/consent" element={<LegalPage document="consent"/>}/><Route path="/privacy" element={<LegalPage document="privacy"/>}/>
     <Route path="/" element={<LandingPage/>}/><Route path="/setup" element={<SetupPage/>}/><Route path="/docs" element={<DocsPage/>}/><Route path="/login" element={<AuthPage key="login" mode="login"/>}/><Route path="/register" element={<AuthPage key="register" mode="register"/>}/>
+    <Route path="/models/:family?" element={<ModelPricingPage/>}/>
     <Route path="/password-reset" element={<PasswordResetPage/>}/>
     <Route element={<ProtectedRoute/>}>
       <Route path="/dashboard/chat" element={<ChatRoute/>}/>

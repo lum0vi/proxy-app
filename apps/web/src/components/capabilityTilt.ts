@@ -1,3 +1,5 @@
+import './spotlight.css';
+
 // React ref callback. Only animate while the pointer or the surface is moving.
 export function capabilityTilt(element: HTMLElement | null) {
   if (!element || !window.matchMedia) return;

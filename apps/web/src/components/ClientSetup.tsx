@@ -1,5 +1,6 @@
-import { ArrowRight, Braces, Code2, Download, LifeBuoy, MessageSquareCode, Monitor, Terminal } from 'lucide-react';
+import { ArrowRight, Braces, Code2, Download, LifeBuoy, MessageSquare, MessageSquareCode, Monitor, Terminal } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { defaultModel, exampleModels } from '../lib/setup';
 import { acceptsClient, clientConfig, configFile, setupOrigin, shellName, type SetupClient, type SetupSystem } from '../lib/setup-guide';
 import type { ModelOption } from '../lib/store';
@@ -29,17 +30,20 @@ interface ClientSetupProps {
 export function ClientSetup({ models = [], allowExamples = true, onChoose }: ClientSetupProps) {
   const { locale } = usePreferences();
   const t = (ru: string, en: string) => locale === 'ru' ? ru : en;
-  const [active, setActive] = useState<SetupClient>('codex');
+  const [active, setActive] = useState<SetupClient | 'chat'>('codex');
   const [system, setSystem] = useState<SetupSystem>('linux');
   const [selectedModel, setSelectedModel] = useState('');
   const origin = setupOrigin(useAppOrigin());
   useEffect(() => {
-    setActive(clients.find(({ id }) => window.location.hash.startsWith(`#setup-${id}-`))?.id ?? 'codex');
+    setActive(window.location.hash === '#setup-chat-1' ? 'chat' : clients.find(({ id }) => window.location.hash.startsWith(`#setup-${id}-`))?.id ?? 'codex');
+    if (window.location.pathname === '/setup') setSelectedModel(new URLSearchParams(window.location.search).get('model') ?? '');
     setSystem(/Windows/i.test(navigator.userAgent) ? 'windows' : /Mac/i.test(navigator.userAgent) ? 'macos' : 'linux');
   }, []);
   const examples = models.length === 0;
   const modelList = [...new Map((examples && allowExamples ? exampleModels : models).map(model => [optionId(model), model])).values()];
   const availableClients = clients.filter(({ id }) => modelList.some(({ protocol }) => acceptsClient(id, protocol)));
+  const showChat = !onChoose && modelList.some(({ protocol }) => protocol !== 'IMAGES' && protocol !== 'VIDEOS');
+  const chat = active === 'chat' && showChat;
   const client = availableClients.find(({ id }) => active === id) ?? availableClients[0];
   if (!client) return <div className="panel">{t('Для этого ключа сейчас нет моделей для подключения.', 'This key currently has no models available for setup.')}</div>;
   const choices = modelList.filter(({ protocol }) => acceptsClient(client.id, protocol));
@@ -47,10 +51,14 @@ export function ClientSetup({ models = [], allowExamples = true, onChoose }: Cli
 
   return <div className="client-setup">
     <div className="client-pickers" role="group" aria-label={t('Приложение', 'Client')} data-tour-target="client">
-      {availableClients.map(({ id, name, note, icon: Icon }) => <button key={id} type="button" onClick={() => { setActive(id); onChoose?.('client'); }} aria-pressed={id === client.id}>
+      {availableClients.map(({ id, name, note, icon: Icon }) => <button key={id} type="button" onClick={() => { setActive(id); onChoose?.('client'); }} aria-pressed={!chat && id === client.id}>
         <Icon size={20} aria-hidden="true"/><span><strong>{name}</strong><small>{note}</small></span>
       </button>)}
+      {showChat && <button type="button" aria-pressed={chat} onClick={() => setActive('chat')}>
+        <MessageSquare size={20} aria-hidden="true"/><span><strong>AI Chat</strong><small>{t('В браузере', 'In your browser')}</small></span>
+      </button>}
     </div>
+    {chat ? <ChatGuide/> : <>
     <div className="setup-intro">
       <span className="setup-eyebrow">{t('ОТ УСТАНОВКИ ДО ПЕРВОГО ОТВЕТА', 'FROM INSTALL TO YOUR FIRST RESPONSE')}</span>
       <h2>{t('Подключение к ', 'Connect with ')}{client.name}</h2>
@@ -69,7 +77,28 @@ export function ClientSetup({ models = [], allowExamples = true, onChoose }: Cli
       {examples && <p className="setup-notice">{t('Показаны примеры моделей: каталог ещё не загружен или пуст. Перед запросом проверьте доступность модели для своего ключа в кабинете или через /v1/models.', 'These are example models: the catalog is empty or has not loaded. Check your key’s models in the dashboard or through /v1/models before sending a request.')}</p>}
     </div>
     <ConnectionGuide key={client.id} client={client} system={system} model={model} origin={origin}/>
+    </>}
   </div>;
+}
+
+function ChatGuide() {
+  const { locale } = usePreferences();
+  const t = (ru: string, en: string) => locale === 'ru' ? ru : en;
+  useEffect(() => {
+    if (window.location.hash === '#setup-chat-1') document.getElementById('setup-chat-1')?.scrollIntoView({ behavior: 'instant' });
+  }, []);
+  return <section className="setup-intro chat-guide" id="setup-chat-1">
+    <h2>{t('Подключение к AI Chat', 'Connect to AI Chat')}</h2>
+    <ol>
+      <li>{t('Откройте AI Chat. В правом верхнем углу нажмите «Вставить ключ». На телефоне нажмите значок ключа.', 'Open AI Chat. Click “Paste key” at the top right or tap the key icon on mobile.')}</li>
+      <li>{t('Выберите активный ключ из списка и нажмите «Сохранить». Чат запомнит выбор в этом браузере.', 'Choose an active key and click “Save”. Chat will remember it in this browser.')}</li>
+      <li>{t('Создайте новый диалог, выберите семейство и модель, затем отправьте сообщение.', 'Start a new conversation, choose a family and model, then send a message.')}</li>
+    </ol>
+    <figure>
+      <div><img src="/ai-chat-setup.png" width="1920" height="955" alt={t('Кнопка «Вставить ключ» рядом с «Пополнить баланс» вверху AI Chat', 'The Paste key button next to Top up balance in AI Chat')}/></div>
+    </figure>
+    <Link className="button" to="/dashboard/chat?from=%2Fsetup">{t('Открыть AI Chat', 'Open AI Chat')}<ArrowRight size={16}/></Link>
+  </section>;
 }
 
 function ConnectionGuide({ client, system, model, origin }: { client: (typeof clients)[number]; system: SetupSystem; model: ModelOption; origin: string }) {

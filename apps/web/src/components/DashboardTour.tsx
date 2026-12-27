@@ -64,8 +64,8 @@ function lesson(step: TourStep, ru: boolean) {
     };
     case 'chatKey': return {
       icon: KeyRound, title: t('Ключ для чата', 'Add a chat key'),
-      body: t('Здесь вы вставите ключ из раздела «API-ключи». Сейчас достаточно нажать на кнопку, и мы подключим учебный ключ.',
-        'This is where you paste your key from API keys. For now, one click connects a practice key.'),
+      body: t('Здесь вы выберете ключ из списка своих API-ключей. Сейчас достаточно нажать на кнопку, и мы подключим учебный ключ.',
+        'Choose one of your API keys here. For now, one click connects a practice key.'),
       hint: t('Нажмите «Вставить ключ»', 'Click “Paste key”'),
     };
     case 'chatNew': return {
@@ -94,8 +94,8 @@ function lesson(step: TourStep, ru: boolean) {
     };
     case 'done': return {
       icon: Trophy, title: t('Тур пройден!', 'Tour complete!'),
-      body: t('Тренировка бесплатна. Для работы в AI Chat вставьте свой ключ. Запросы оплачиваются с его баланса.',
-        'Practice is free. For a live conversation, add your key to AI Chat. Requests use that key’s balance.'),
+      body: t('Тренировка бесплатна. Для работы в AI Chat выберите свой ключ из списка. Запросы оплачиваются с его баланса.',
+        'Practice is free. For a live conversation, select your key in AI Chat. Requests use that key’s balance.'),
     };
   }
 }

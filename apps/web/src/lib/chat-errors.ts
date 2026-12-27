@@ -7,6 +7,8 @@ export function errorMessage(cause: unknown, ru: boolean) {
       : 'The conversation, files and linked text exceed the model context limit. Remove attachments or start a new conversation.';
     case 'MODEL_CONTENT_FILTER': return ru ? 'Фильтр модели заблокировал запрос или ответ. Измените сообщение.' : 'The model filtered the request or response. Edit the message.';
     case 'MODEL_INVALID_ATTACHMENT': return ru ? 'Модель не смогла прочитать вложение. Проверьте формат и содержимое файла.' : 'The model could not read an attachment. Check the file format and contents.';
+    case 'AUTH_REQUIRED': return ru ? 'Войдите в аккаунт заново, чтобы продолжить диалог.' : 'Sign in again to continue chatting.';
+    case 'API_KEY_INACTIVE': return ru ? 'Ключ недоступен. Выберите другой ключ в настройках чата.' : 'Key unavailable. Select another key in chat settings.';
     case 'API_KEY_EXPIRED': return ru ? 'Срок действия API-ключа истёк. Замените ключ в настройках чата.' : 'The API key expired. Replace it in chat settings.';
     case 'KEY_CONCURRENCY_LIMIT': return ru ? 'По этому ключу уже выполняется максимум запросов. Дождитесь завершения одного из них.' : 'This key has reached its concurrent request limit. Wait for a request to finish.';
     case 'MODEL_BUSY':

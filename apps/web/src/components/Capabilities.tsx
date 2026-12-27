@@ -23,13 +23,13 @@ export function Capabilities() {
       <p>{ru ? 'От повседневных задач до сложных технологических проектов.' : 'From everyday tasks to complex engineering projects.'}</p>
     </div></header>
     <div className="capabilities-grid">
-      {cards.map(({ scene: Scene, title, text }) => <article ref={capabilityTilt} className={Scene === ApiFlow ? 'capability capability-business' : 'capability'} key={title}>
+      {cards.map(({ scene: Scene, title, text }) => <article ref={capabilityTilt} className={Scene === ApiFlow ? 'capability spotlight capability-business' : 'capability spotlight'} key={title}>
         <div className="capability-copy">
           <h3>{title}</h3><p>{text}</p>
         </div>
         <Scene/>
       </article>)}
-      <Link ref={capabilityTilt} className="capability capability-chat" to="/dashboard/chat?from=%2F" aria-labelledby="everyday-ai-title everyday-ai-action">
+      <Link ref={capabilityTilt} className="capability spotlight capability-chat" to="/dashboard/chat?from=%2F" aria-labelledby="everyday-ai-title everyday-ai-action">
         <div className="capability-copy">
           <h3 id="everyday-ai-title">{ru ? 'AI на каждый день' : 'Everyday AI'}</h3>
           <p>{ru ? 'Учитесь и создавайте вместе с AI.' : 'Learn and create with AI.'}</p>

@@ -1,47 +1,65 @@
 import { Link } from 'react-router-dom';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { usePreferences } from '../lib/preferences';
 import { money, type ModelRate } from '../lib/store';
-import { ChatGptIcon, ClaudeIcon, GeminiIcon } from './ModelIcons';
+import { savings, familyUrl, featured, modelName } from '../lib/model-pricing';
+import { FamilyMark } from './FamilyMark';
+import { capabilityTilt } from './capabilityTilt';
 import './provider-benefits.css';
-
-const featuredModels = [
-  { id: 'gpt-6.3-astra', name: 'GPT Astra 6.3', Icon: ChatGptIcon },
-  { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', Icon: ClaudeIcon },
-  { id: 'gemini-4-neon', name: 'Gemini Neon 4', Icon: GeminiIcon },
-];
 
 export function ProviderBenefits({ models }: { models: ModelRate[] }) {
   const { locale } = usePreferences();
   const ru = locale === 'ru';
+  const columns = [
+    { field: 'inputPerMillion', label: ru ? 'Входные токены' : 'Input tokens' },
+    { field: 'outputPerMillion', label: ru ? 'Выходные токены' : 'Output tokens' },
+  ] as const;
   return <section className="store-section provider-benefits" id="benefits" aria-labelledby="provider-benefits-title">
-    <div className="store-section-heading">
-      <div>
-        <h2 id="provider-benefits-title">{ru ? 'Сравните цены на модели' : 'Compare model prices'}</h2>
-        <p>{ru ? 'Цены за 1 млн токенов без кэширования и надбавки за длинный контекст.' :
-          'Prices per 1M tokens without caching or long-context surcharges.'}</p>
-      </div>
-      <Link to="/#calculator">{ru ? 'Рассчитать расход' : 'Estimate cost'}<ArrowUpRight size={16}/></Link>
-    </div>
+    <div className="store-section-heading centered"><div>
+      <h2 id="provider-benefits-title">{ru ? 'Те же модели. Меньше расходов.' : 'Same models. Lower costs.'}</h2>
+      <p>{ru ? 'Сравните тарифы популярных нейросетей и выберите подходящую модель.' :
+        'Compare pricing for popular AI models and find the right fit.'}</p>
+    </div></div>
     <div className="provider-benefits-grid">
-      {featuredModels.map(({ id, name, Icon }) => {
+      {featured.map(({ name, maker, featuredId: id, official }) => {
         const rate = models.find(m => m.model === id && m.available);
-        return <Link to="/#models" className="provider-benefit" key={id}>
-          <div className="provider-name">
-            <Icon size={32}/>
-            <div><h3>{name}</h3><code>{id}</code></div>
+        const saving = rate ? savings(rate, official) : 0;
+        return <Link ref={capabilityTilt} to={familyUrl(name)} className="provider-benefit spotlight" data-family={name} key={id}>
+          <div className="provider-heading">
+            <FamilyMark family={name}/>
+            <div className="provider-name"><h3>{name}</h3><span>{maker}</span></div>
+            <b className="provider-example">{modelName(id)}</b>
+            {saving > 0 && <span className="rate-badge">{ru ? 'Экономия' : 'Save'} {saving}%</span>}
           </div>
-          <div className="provider-price">
-            {ru ? 'Вход' : 'Input'}
-            <strong>{rate ? money(rate.inputPerMillion, locale, 'USD', 6) : '—'}</strong>
+          <div className="provider-prices">
+            {columns.map(({ field, label }) => {
+              const original = official[field];
+              const ratio = rate ? Number(rate[field]) / original : 0;
+              return <div key={field}>
+                <span>{label}</span>
+                <div className="provider-amount">
+                  <strong>{rate ? money(rate[field], locale, 'USD', 8) : '—'}</strong>
+                  {rate && ratio < 1 && <s>{money(original, locale)}</s>}
+                  {rate && ratio >= 1 && <span>{money(original, locale)}</span>}
+                </div>
+                {rate && <>
+                  <div className="provider-meter" aria-hidden="true"><i style={{width: Math.min(1, ratio) * 100 + '%'}}/></div>
+                  <div className="provider-legend"><span>KsApi</span><span>{ru ? 'Официальный API' : 'Official API'}</span></div>
+                </>}
+              </div>;
+            })}
           </div>
-          <div className="provider-price">
-            {ru ? 'Выход' : 'Output'}
-            <strong>{rate ? money(rate.outputPerMillion, locale, 'USD', 6) : '—'}</strong>
+          <div className="provider-bottom">
+            <span>{ru ? 'За 1 млн токенов' : 'Per 1M tokens'}</span>
+            <b>{ru ? 'Все модели ' + name : 'All ' + name + ' models'} <ArrowUpRight size={17}/></b>
           </div>
-          <ArrowUpRight size={19} aria-hidden="true"/>
         </Link>;
       })}
+      <div className="provider-sources">
+        <span>{ru ? 'Базовые тарифы без кэша и длинного контекста на 27.12.2026' : 'Standard uncached rates for short prompts as of Dec 27, 2026'}</span>
+        {featured.map(({ maker, official }) => <a key={maker} href={official.url} target="_blank" rel="noopener noreferrer">{maker}<ArrowUpRight size={13}/></a>)}
+      </div>
+      <Link to="/models" className="button ghost provider-catalog">{ru ? 'Полный каталог моделей' : 'Full model catalog'}<ArrowRight size={17}/></Link>
     </div>
   </section>;
 }

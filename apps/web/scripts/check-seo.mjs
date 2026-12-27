@@ -3,10 +3,12 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { modelPaths } from './model-paths.mjs';
 
 // Inspect the shipped artifact, rather than only testing metadata helpers.
 export async function checkSeo(dist) {
-  const paths = ['/', '/api-keys', '/tokens', '/codex-api', '/setup', '/docs', '/offer', '/consent', '/terms', '/privacy'];
+  const corePaths = ['/', '/api-keys', '/tokens', '/codex-api', '/setup', '/docs', '/offer', '/consent', '/terms', '/privacy'];
+  const paths = [...corePaths, ...modelPaths];
   for (const file of [...paths.map(path => path === '/' ? 'index.html' : path.slice(1) + '/index.html'), 'openapi.yaml']) {
     const content = await readFile(resolve(dist, file), 'utf8');
     assert.doesNotMatch(content, /\bUSDT\b|\bTON\b|NOWPayments|криптовалют|криптооплат|блокчейн|кошел[ьеё]|₮/iu, file);
@@ -34,7 +36,8 @@ export async function checkSeo(dist) {
     const body = html.split('<body>')[1].replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replace(/<[^>]*>/g, '');
     assert.ok(body.length > 1500, `${path}: useful content without JavaScript`);
     assert.ok(html.includes(`data-prerendered="${path}"`), `${path}: hydration marker`);
-    for (const destination of paths.filter(p => p !== '/')) assert.ok(html.includes(`href="${destination}"`), `${path}: crawlable link to ${destination}`);
+    const destinations = modelPaths.includes(path) ? paths : [...corePaths, '/models'];
+    for (const destination of destinations.filter(p => p !== '/')) assert.ok(html.includes(`href="${destination}"`), `${path}: crawlable link to ${destination}`);
     const data = [...html.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)];
     assert.equal(data.length, 1, `${path}: one structured graph`);
     const graph = JSON.parse(data[0][1]);

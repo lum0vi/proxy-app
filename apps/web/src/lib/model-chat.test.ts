@@ -95,7 +95,7 @@ describe('model chat', () => {
       { id: 'codex-auto-review', family: 'chatgpt', protocol: 'OPENAI' },
       { id: 'grok', family: 'grok', protocol: 'OPENAI' },
     ]);
-    expect(fetch).toHaveBeenCalledWith('/v1/models', expect.objectContaining({ credentials: 'omit' }));
+    expect(fetch).toHaveBeenCalledWith('/v1/models', expect.objectContaining({ credentials: 'same-origin', headers: expect.any(Headers) }));
   });
 
   it.each<{ model: ChatModel; path: string; payload: object; frames: (string | object)[] }>([
@@ -128,7 +128,9 @@ describe('model chat', () => {
     expect(onText).toHaveBeenLastCalledWith('Привет');
     const [url, options] = fetch.mock.calls[0] ?? [];
     expect(url).toBe(path);
-    expect(new Headers(options?.headers).get('authorization')).toBe('Bearer demo');
+    expect(options?.credentials).toBe('same-origin');
+    expect(new Headers(options?.headers).get('authorization')).toBeNull();
+    expect(new Headers(options?.headers).get('x-ksapi-chat-key-id')).toBe('demo');
     expect(JSON.parse(String(options?.body))).toMatchObject(payload);
   });
 

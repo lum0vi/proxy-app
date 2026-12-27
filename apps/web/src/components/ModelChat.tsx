@@ -10,7 +10,7 @@ import { chatFileAccept, chatTransferFiles, prepareChatFiles, validateChatFile, 
 import { chatLinksPerMessage, chatPagePreview, findChatLinks, linkIssueText, loadChatLinks, type ChatLinkIssue } from '../lib/chat-links';
 import { chatErrorRequestId, chatKeyStorage, loadChatModels, prepareChatRequest, streamChat, type ChatFamily, type ChatModel, type ChatTurn } from '../lib/model-chat';
 import { usePreferences } from '../lib/preferences';
-import type { CustomerKeySummary } from '../lib/store';
+import { money, type CustomerKeySummary } from '../lib/store';
 import { useRemote } from '../lib/useRemote';
 import { ChatFamilyOptions, ChatKeyButton, ChatSendButton, ChatWelcome, families, ModelPicker } from './ChatControls';
 import { CopyButton } from './CodeBlock';
@@ -133,9 +133,15 @@ function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
   const [fileDrafts, setFileDrafts] = useState<Record<string, File[]>>({});
   const [fileFailure, setFileFailure] = useState<{ conversationId: string; cause: unknown } | null>(null);
   const [draggingFiles, setDraggingFiles] = useState(false);
-  const [key, setKey] = useState(() => {
-    try { return sessionStorage.getItem(chatKeyStorage(userId)) ?? ''; } catch { return ''; }
+  const [savedKeyId, setKey] = useState(() => {
+    try { return localStorage.getItem(chatKeyStorage(userId)) ?? ''; } catch { return ''; }
   });
+  const accountKeys = useRemote(() => api<{ keys: CustomerKeySummary[] }>('/api/keys/summary'), [userId]);
+  const keys = (accountKeys.data?.keys ?? []).filter(item =>
+    item.status === 'ACTIVE' && (!item.expiresAt || Date.parse(item.expiresAt) > Date.now())
+    && Number(item.creditsTotal) > Number(item.creditsUsed));
+  const accountKey = keys.find(item => item.id === savedKeyId);
+  const key = accountKey?.id ?? '';
   const [models, setModels] = useState<ChatModel[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(!!key);
   const [catalogError, setCatalogError] = useState<unknown>(null);
@@ -153,7 +159,7 @@ function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
   const [failure, setFailure] = useState<{ conversationId: string; cause: unknown } | null>(null);
   const catalogRequest = useRef<AbortController | null>(null);
   const settingsRequest = useRef<AbortController | null>(null);
-  const initialKey = useRef(key);
+  const catalogKey = useRef('');
   const generation = useRef<AbortController | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
@@ -164,9 +170,7 @@ function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
   const messageList = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const lastScroll = useRef(0);
-  const { data: accountKeys } = useRemote(() => key
-    ? api<{ keys: Pick<CustomerKeySummary, 'id' | 'label' | 'keyHint'>[] }>('/api/keys/summary')
-    : Promise.resolve(null), [key]);
+
 
   const active = conversations.find(item => item.id === activeId);
   const hasMessages = !!active?.messages.length;
@@ -193,7 +197,10 @@ function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
     setCatalogLoading(true);
     setCatalogError(null);
     void loadChatModels(value, controller.signal).then(items => {
-      if (!controller.signal.aborted) setModels(items);
+      if (!controller.signal.aborted) {
+        catalogKey.current = value;
+        setModels(items);
+      }
     }).catch((cause: unknown) => {
       if (!controller.signal.aborted) setCatalogError(cause);
     }).finally(() => {
@@ -203,14 +210,25 @@ function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
 
   useEffect(() => {
     mounted.current = true;
-    if (initialKey.current) refreshCatalog(initialKey.current);
+    try { sessionStorage.removeItem(`ksapi:model-chat:key:${userId}`); } catch { /* Legacy tab storage. */ }
     return () => {
       mounted.current = false;
       catalogRequest.current?.abort();
       settingsRequest.current?.abort();
       generation.current?.abort();
     };
-  }, []);
+  }, [userId]);
+
+  useEffect(() => {
+    if (key && key !== catalogKey.current) refreshCatalog(key);
+    if (!key) {
+      catalogKey.current = '';
+      catalogRequest.current?.abort();
+      setModels([]);
+      setCatalogLoading(false);
+      setCatalogError(null);
+    }
+  }, [key]);
 
   useEffect(() => {
     const element = scrollContainer.current;
@@ -284,6 +302,7 @@ function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
   }
 
   function openSettings() {
+    void accountKeys.reload();
     setSettingsError(null);
     setSettings(true);
   }
@@ -296,8 +315,8 @@ function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
 
   async function saveKey(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const value = String(new FormData(event.currentTarget).get('apiKey') ?? '').trim();
-    if (!value || settingsBusy || answer) return;
+    const value = String(new FormData(event.currentTarget).get('keyId') ?? '').trim();
+    if (!keys.some(item => item.id === value) || settingsBusy || answer) return;
     const controller = new AbortController();
     settingsRequest.current = controller;
     setSettingsBusy(true);
@@ -306,7 +325,8 @@ function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
       const items = await loadChatModels(value, controller.signal);
       if (controller.signal.aborted) return;
       catalogRequest.current?.abort();
-      try { sessionStorage.setItem(chatKeyStorage(userId), value); } catch { /* Use the key from memory. */ }
+      catalogKey.current = value;
+      try { localStorage.setItem(chatKeyStorage(userId), value); } catch { setStorageError(true); }
       setKey(value);
       setModels(items);
       setCatalogError(null);
@@ -321,7 +341,7 @@ function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
 
   function removeKey() {
     catalogRequest.current?.abort();
-    try { sessionStorage.removeItem(chatKeyStorage(userId)); } catch { /* Browser storage is disabled. */ }
+    try { localStorage.removeItem(chatKeyStorage(userId)); } catch { setStorageError(true); }
     setKey('');
     setModels([]);
     setCatalogError(null);
@@ -468,11 +488,7 @@ function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
   const attachLabel = ru ? 'Прикрепить файлы' : 'Attach files';
   const settingsTitle = ru ? 'API-ключ чата' : 'Chat API key';
   const pasteKeyTitle = ru ? 'Вставить ключ' : 'Paste key';
-  const maskedKey = key.length > 4 ? `••••${key.slice(-4)}` : '••••';
-  const keyHint = `${key.slice(0, 10)}…${key.slice(-4)}`;
-  const matchingKeys = key ? accountKeys?.keys.filter(item => item.keyHint === keyHint) : undefined;
-  const accountKey = matchingKeys?.length === 1 ? matchingKeys[0] : undefined;
-  const keyLabel = key ? accountKey?.label || maskedKey : pasteKeyTitle;
+  const keyLabel = accountKey?.label || accountKey?.keyHint || pasteKeyTitle;
   const topUpTitle = ru ? 'Пополнить баланс' : 'Top up balance';
   const topUpUrl = accountKey ? `/dashboard/usage?${new URLSearchParams({ key: accountKey.id })}` : '/dashboard/usage';
   const newTitle = ru ? 'Новый диалог' : 'New conversation';
@@ -653,16 +669,28 @@ function ChatWorkspace({ userId, backTo }: { userId: string; backTo: string }) {
 
     {settings && <ChatDialog title={settingsTitle} close={closeSettings}>
       <form className="model-chat-settings" onSubmit={event => void saveKey(event)}>
-        <p className="model-chat-note">{ru ? 'Вставьте ключ из раздела' : 'Paste your key from'} <Link to="/dashboard/keys">{t('keys')}</Link>. {ru ? 'Ключ хранится до закрытия вкладки.' : 'The key is saved for this tab session.'}</p>
-        {key && <p className="model-chat-note">{ru ? 'Текущий ключ' : 'Current key'} <code>{maskedKey}</code></p>}
-        <label className="field"><span>{key ? (ru ? 'Новый API-ключ' : 'New API key') : t('apiKey')}</span>
-          <input type="password" name="apiKey" placeholder="pk_live_…" autoComplete="off" data-initial-focus maxLength={300} required disabled={settingsBusy || !!answer}/>
-        </label>
+        {accountKeys.loading ? <p role="status">{t('loading')}</p>
+          : accountKeys.error ? <p role="alert" className="model-chat-error">
+            {ru ? 'Не удалось загрузить ключи.' : 'Could not load keys.'}{' '}
+            <button type="button" className="text-button" onClick={() => void accountKeys.reload()}>{t('retry')}</button>
+          </p>
+          : keys.length ? <>
+            <label className="field"><span>{t('apiKey')}</span>
+              <select name="keyId" defaultValue={key || keys[0]?.id} data-initial-focus required disabled={settingsBusy || !!answer}>
+                {keys.map(item => <option key={item.id} value={item.id}>
+                  {item.label} · {item.keyHint} · {money(Number(item.creditsTotal) - Number(item.creditsUsed), locale, 'USD', 4)}
+                </option>)}
+              </select>
+            </label>
+            <p className="model-chat-note">{ru ? 'Чат запомнит выбранный ключ в этом браузере.' : 'Chat will remember your selection in this browser.'}</p>
+          </> : <p className="model-chat-note">{ru ? 'Нет активных ключей с балансом. ' : 'No active keys with credit. '}
+            <Link to="/dashboard/keys">{t('keys')}</Link>
+          </p>}
         {settingsError != null && <p className="model-chat-error" role="alert">{errorMessage(settingsError, ru)}</p>}
         {answer && <p className="model-chat-note">{ru ? 'Дождитесь завершения ответа, чтобы изменить ключ.' : 'Wait for the response to finish before changing the key.'}</p>}
         <div className="model-chat-dialog-actions">
-          {key && <button type="button" className="button ghost" disabled={settingsBusy || !!answer} onClick={removeKey}>{ru ? 'Убрать ключ' : 'Remove key'}</button>}
-          <button type="submit" className="button" disabled={settingsBusy || !!answer}>{settingsBusy ? t('loading') : t('save')}</button>
+          {savedKeyId && <button type="button" className="button ghost" disabled={settingsBusy || !!answer} onClick={removeKey}>{ru ? 'Убрать ключ' : 'Remove key'}</button>}
+          <button type="submit" className="button" disabled={settingsBusy || !!answer || accountKeys.loading || !!accountKeys.error || !keys.length}>{settingsBusy ? t('loading') : t('save')}</button>
         </div>
       </form>
     </ChatDialog>}

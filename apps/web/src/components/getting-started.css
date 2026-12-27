@@ -215,12 +215,6 @@
 .journey-controls button:disabled { opacity: .4; cursor: default; }
 .journey-dot::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--primary); opacity: .52; }
 .journey-dot:is(:hover, [aria-current])::before { opacity: 1; background: var(--primary-strong); }
-.journey-guide { width: min(420px, 92vw); border: 1px solid var(--line); background: var(--bg-elevated); color: var(--text); border-radius: 20px; padding: 24px; }
-.journey-guide::backdrop { background: #05133266; }
-.journey-guide button { float: right; }
-.journey-guide h3 { margin: 0; }
-.journey-guide ol { padding-left: 20px; margin: 22px 0; line-height: 1.55; color: var(--text-soft); }
-.journey-guide li + li { margin-top: 10px; }
 @media (prefers-reduced-motion: no-preference) {
   .journey-stage { animation: content-enter .32s var(--motion-ease); }
   .journey-field span { animation: journey-fill .9s steps(16) .2s backwards; }

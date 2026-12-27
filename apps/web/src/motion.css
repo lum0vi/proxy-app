@@ -33,7 +33,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :is(button, .button, a[href], .capability, summary, .field input, .field select, textarea,
+  :is(button, .button, a[href], .spotlight, summary, .field input, .field select, textarea,
     .model-chat-history li, .payment-options i, .preference-controls svg, .public-nav a::after) {
     transition-property: background-color, color, border-color, box-shadow, opacity, filter, transform, scale, translate;
     transition-duration: var(--motion-control);
@@ -45,8 +45,7 @@
     transition-duration: 80ms;
   }
 
-  :is(.button, a) > .lucide-arrow-right, .support-contact > svg:last-child,
-  .provider-model-logo {
+  :is(.button, a) > .lucide-arrow-right, .support-contact > svg:last-child {
     transition: translate var(--motion-panel) var(--motion-ease);
   }
   .preference-controls [aria-expanded="true"] svg { transform: rotate(90deg); }
@@ -61,8 +60,7 @@
     .button:not(:disabled):active { translate: 0 0; }
     :is(.button, a):hover > .lucide-arrow-right { translate: 3px 0; }
     .support-contact:hover > svg:last-child { translate: 2px -2px; }
-    .provider-benefit:hover .provider-model-logo { translate: 0 -4px; }
-    .capability:hover, .purchase-guide-card:hover {
+    .purchase-guide-card:hover {
       translate: 0 -3px;
       box-shadow: var(--shadow);
     }
@@ -94,27 +92,18 @@
     75%, 100% { opacity: 0; scale: 2; }
   }
 
-  /* Use the first few pixels of scroll. Content stays visible without timeline support. */
-  @supports (animation-timeline: view()) and (animation-range: entry 0% entry 80px) {
-    @keyframes reveal-section {
-      from { opacity: .55; translate: 0 12px; }
-      to { opacity: 1; translate: 0 0; }
+  @media screen {
+    /* Keep waiting targets in place so the observer measures the final layout. */
+    [data-reveal="pending"]:not(:focus-within) { opacity: 0; pointer-events: none; }
+    @keyframes scroll-reveal {
+      from { opacity: 0; translate: 0 25px; }
     }
-    :is(.store-section-heading, .storefront .journey-steps,
-      .storefront .balance-panel, .provider-benefit, .capability, .store-support,
-      .purchase-guide-card, .docs-feature-grid article, .docs-steps li, .setup-step):not(:focus-within) {
-      animation: reveal-section ease-out backwards;
-      animation-timeline: view();
-      animation-range: entry 0% entry 90px;
+    [data-reveal]:not([data-reveal="pending"], [data-reveal="phrases"]) {
+      animation: scroll-reveal 620ms var(--motion-ease) var(--reveal-delay, 0ms) backwards;
     }
-    @media (min-width: 851px) {
-      :is(.provider-benefit, .capability, .purchase-guide-card):nth-child(2):not(:focus-within) {
-        animation-range: entry 12px entry 102px;
-      }
-      :is(.provider-benefit, .capability, .purchase-guide-card):nth-child(n+3):not(:focus-within) {
-        animation-range: entry 24px entry 114px;
-      }
-    }
+    [data-reveal="1"] { --reveal-delay: 65ms; }
+    [data-reveal="2"] { --reveal-delay: 130ms; }
+    [data-reveal]:focus-within { animation-duration: 0s; animation-delay: 0s; }
   }
 
   .marketing-page > main:not(.storefront), .docs-page > main, .auth-card, .setup-guide-layout,

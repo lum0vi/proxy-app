@@ -1,0 +1,255 @@
+.platform-benefits { container: platform / inline-size; }
+.platform-overview {
+  position: relative;
+  display: grid;
+  grid-template-columns: 65% 35%;
+  align-items: center;
+}
+.platform-overview::before {
+  content: '';
+  position: absolute;
+  inset: -18% -10% -18% 42%;
+  background: radial-gradient(ellipse at 63% 45%, #528cff24, transparent 70%);
+  pointer-events: none;
+}
+.platform-overview h2 {
+  position: relative;
+  scroll-margin-top: 85px;
+  margin: 0;
+  font-size: 5.16cqw;
+  font-weight: 760;
+  line-height: 1.14;
+  letter-spacing: -.05em;
+  white-space: nowrap;
+}
+.platform-overview h2 span { display: inline-block; }
+.platform-overview h2 span:nth-of-type(n+3) { color: var(--primary-strong); }
+
+.platform-key { container-type: inline-size; position: relative; width: 100%; user-select: none; -webkit-tap-highlight-color: transparent; }
+.platform-key svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+  pointer-events: none;
+  touch-action: none;
+}
+.platform-key-stage, .platform-key-drag, .platform-key-float, .platform-key-body, .platform-key-body svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.platform-key-stage { touch-action: none; }
+.platform-key-drag {
+  cursor: grab;
+  transform: translate(calc(var(--key-x, 0) * 8.33%), calc(var(--key-y, 0) * 6.86%));
+}
+.platform-key-body {
+  transform-style: preserve-3d;
+  transform-origin: 50% 46%;
+  transform: perspective(350cqw) rotateX(27deg) scaleY(1.122);
+}
+.platform-key-body use { pointer-events: visiblePainted; }
+/* A continuous metal cross-section keeps the blade solid when seen edge-on. */
+.platform-key-edge {
+  position: absolute;
+  left: 49%;
+  top: 46%;
+  width: 83%;
+  height: 8cqw;
+  transform: translate(-50%, -50%) rotateZ(-28deg) rotateX(90deg);
+  background: linear-gradient(90deg, #5597ff, #1344ba 28%, #428aff 52%, #092e9e 72%, #84cbff);
+  pointer-events: auto;
+  clip-path: polygon(0 0, 72% 0, 72% 100%, 93% 100%, 93% 0, 100% 0, 100% 100%, 0 100%);
+}
+.platform-key-ground {
+  transform-origin: 48% 90%;
+  transform: translateX(calc(var(--key-x, 0) * 6.66%)) scale(calc(1 + var(--key-y, 0) * .12));
+}
+.is-held .platform-key-drag { cursor: grabbing; }
+.platform-counter {
+  display: inline-block;
+  vertical-align: bottom;
+  height: 1.1em;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.platform-counter > span { display: block; transform: translateY(-5.5em); }
+.platform-features {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3cqw;
+  margin: 3cqw 0 0;
+  padding: 0;
+}
+.platform-preview {
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  aspect-ratio: 2.85;
+  padding-inline: 8%;
+  color: var(--primary-strong);
+  border-radius: clamp(14px, 1.65cqw, 21px);
+  border: 1px solid color-mix(in srgb, currentColor 17%, var(--bg-elevated));
+  background:
+    linear-gradient(118deg, transparent 26%, color-mix(in srgb, currentColor 8%, transparent)),
+    var(--bg-elevated);
+  box-shadow: inset 0 1px 0 #ffffff17, 0 10px 24px -14px #2354ad24;
+  user-select: none;
+}
+.platform-preview > div {
+  display: grid;
+  gap: 1.6cqw;
+  color: var(--text-soft);
+  font-size: clamp(11px, 5cqw, 16px);
+  font-weight: 500;
+  line-height: 1.1;
+}
+.platform-preview strong {
+  font-size: max(14px, 11cqw);
+  letter-spacing: -.04em;
+  color: var(--primary-strong);
+  font-weight: 700;
+}
+.platform-symbol {
+  width: 21%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.platform-symbol svg { width: 56%; height: auto; }
+.platform-preview .platform-token {
+  margin-left: 6%;
+  margin-right: auto;
+  font-size: max(10px, 6cqw);
+  font-weight: 700;
+  letter-spacing: .015em;
+  color: inherit;
+}
+.platform-token span { color: var(--text-soft); font-size: clamp(6px, 5cqw, 13px); letter-spacing: .03em; }
+.platform-status {
+  width: 3%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #27c19a;
+  box-shadow: 0 0 0 1.5cqw #27c19a1c;
+  transform: translateY(-145%);
+}
+.platform-chart { width: 44%; overflow: visible; }
+.platform-features h3 { margin: 20px 0 6px; font-size: clamp(19px, 2.15cqw, 26px); font-weight: 680; letter-spacing: -.035em; }
+.platform-features p { margin: 0; color: var(--text-soft); font-size: clamp(15px, 1.5cqw, 18px); line-height: 1.5; }
+@container platform (max-width: 690px) {
+  .platform-overview { grid-template-columns: 100%; }
+  .platform-overview h2 { font-size: 7.95cqw; text-align: center; }
+  .platform-key { width: min(86%, 340px); justify-self: center; margin: 20px 0; }
+  .platform-overview::before { inset: 20% 0 0; }
+  .platform-features { grid-template-columns: 1fr; gap: 20px; }
+  .platform-features li { display: grid; grid-template-columns: 41% 1fr; align-items: center; gap: 4cqw; }
+  .platform-preview { aspect-ratio: 2.1; padding-inline: 7%; }
+  .platform-preview strong { font-size: clamp(13px, 13cqw, 24px); }
+  .platform-preview .platform-token { font-size: clamp(9px, 9.5cqw, 14px); }
+  .platform-token span { font-size: clamp(6px, 6.6cqw, 11px); }
+  .platform-features h3 { margin: 0 0 4px; font-size: clamp(15px, 4.8cqw, 22px); }
+  .platform-features p { font-size: clamp(13px, 3.65cqw, 17px); }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .platform-key-drag, .platform-key-ground {
+    transition: transform 740ms cubic-bezier(.2, 1.52, .32, 1);
+  }
+  .platform-key:has(.is-held) .platform-key-ground, .is-held .platform-key-drag { transition: none; }
+  .is-held .platform-key-drag {
+    transform: translate(calc(var(--key-x, 0) * 8.33%), calc(var(--key-y, 0) * 6.86%))
+      rotate(calc(var(--key-x, 0) * 5deg + var(--key-y, 0) * 2deg)) scale(1.025);
+  }
+  .platform-key.has-entered { --key-entrance: 2.45s; }
+  .platform-key.has-entered .platform-key-body {
+    animation: platform-spin var(--key-entrance) cubic-bezier(.27,.58,.46,1);
+  }
+  .platform-key.has-entered .platform-key-ground {
+    animation: platform-lift-shadow var(--key-entrance) ease-in-out;
+  }
+  .platform-key:has(.is-held) :is(.platform-key-body, .platform-key-float, .platform-key-ground, .platform-key-shadow) {
+    animation-play-state: paused;
+  }
+  @keyframes platform-spin {
+    from { transform: perspective(350cqw) rotateX(27deg) scaleY(1.122); }
+    to { transform: perspective(350cqw) rotateX(1107deg) scaleY(1.122); }
+  }
+  @keyframes platform-lift-shadow {
+    0%, 100% { scale: 1; opacity: 1; }
+    12%, 70% { scale: .75 .85; opacity: .48; }
+  }
+  .platform-key-glint { transform: skewX(-20deg); transition: transform 850ms ease-out; }
+  .platform-key:has(.platform-key-drag:hover, .is-held) .platform-key-glint {
+    transform: translateX(730px) skewX(-20deg);
+  }
+  .platform-key-float, .platform-key-shadow {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: platform-float 5s ease-in-out infinite var(--motion-state, paused);
+  }
+  .platform-key-shadow { animation-name: platform-shadow; }
+  @keyframes platform-float {
+    50% { transform: translateY(-3%) rotate(1.5deg); }
+  }
+  @keyframes platform-shadow {
+    50% { transform: scaleX(.87); opacity: .63; }
+  }
+  /* Short movements followed by a quiet interval. Pause the cycle outside the viewport. */
+  .platform-features :is(.platform-symbol svg, .platform-token span, .platform-status,
+    .platform-counter > span, .platform-chart-area, .platform-chart-line, .platform-chart circle) {
+    animation-duration: 8s;
+    animation-iteration-count: infinite;
+    animation-play-state: var(--motion-state, paused);
+  }
+  .platform-symbol:first-child svg { animation-name: platform-turn; }
+  .platform-token span { animation-name: platform-mask; }
+  .platform-status { animation-name: platform-confirm; }
+  .platform-symbol:last-child svg { animation-name: platform-top-up; }
+  .platform-counter > span { animation-name: platform-count; }
+  .platform-chart-line { animation-name: platform-draw; }
+  .platform-chart-area, .platform-chart circle { animation-name: platform-fill; }
+  @keyframes platform-turn {
+    0%, 5%, 19% { transform: rotate(0); }
+    11% { transform: rotate(-32deg); }
+  }
+  @keyframes platform-mask {
+    0%, 4% { clip-path: inset(0 100% 0 0); animation-timing-function: steps(12); }
+    18%, 97% { clip-path: inset(0); }
+    100% { clip-path: inset(0 100% 0 0); }
+  }
+  @keyframes platform-confirm {
+    0%, 14%, 28% { scale: 1; }
+    20% { scale: 1.38; }
+  }
+  @keyframes platform-top-up {
+    0%, 10% { transform: rotate(0) scale(1); }
+    15% { transform: rotate(0) scale(.8); }
+    24%, 100% { transform: rotate(90deg) scale(1); }
+  }
+  @keyframes platform-count {
+    0%, 100% { transform: translateY(0); opacity: 0; }
+    2%, 15% { transform: translateY(0); opacity: 1; }
+    29%, 97% { transform: translateY(-5.5em); opacity: 1; }
+    99% { transform: translateY(-5.5em); opacity: 0; }
+  }
+  @keyframes platform-draw {
+    0%, 20%, 100% { stroke-dashoffset: 1; }
+    38%, 96% { stroke-dashoffset: 0; }
+  }
+  @keyframes platform-fill {
+    0%, 34%, 100% { opacity: 0; }
+    39%, 96% { opacity: 1; }
+  }
+  [data-reveal="phrases"] span { animation: platform-phrase 800ms cubic-bezier(.22, 1, .36, 1) backwards; }
+  [data-reveal="phrases"] span:nth-of-type(2) { animation-delay: 400ms; }
+  [data-reveal="phrases"] span:nth-of-type(3) { animation-delay: 800ms; }
+  [data-reveal="phrases"] span:nth-of-type(4) { animation-delay: 1200ms; }
+  @keyframes platform-phrase {
+    from { opacity: 0; transform: translateX(-22px); filter: blur(4px); }
+    to { opacity: 1; transform: translateX(0); filter: blur(0); }
+  }
+}

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { modelPaths } from './model-paths.mjs';
 
 const origin = new URL(process.argv[2] ?? 'http://127.0.0.1:5187');
 const request = path => fetch(new URL(path, origin), { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
-const paths = ['/', '/api-keys', '/tokens', '/codex-api', '/setup', '/docs', '/offer', '/consent', '/terms', '/privacy'];
+const paths = ['/', '/api-keys', '/tokens', '/codex-api', '/setup', '/docs', '/offer', '/consent', '/terms', '/privacy', ...modelPaths];
 for (const path of paths) {
   const response = await request(path);
   assert.equal(response.status, 200, path);

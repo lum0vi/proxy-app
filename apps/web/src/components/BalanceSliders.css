@@ -1,6 +1,6 @@
 .balance-panel {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(320px, 35%);
+  grid-template-columns: minmax(0, 1fr) minmax(330px, 38%);
   gap: 20px 36px;
   padding: clamp(16px, 3vw, 36px);
   border: 1px solid var(--line);
@@ -17,7 +17,7 @@
   border-radius: 20px;
   margin-bottom: 18px;
 }
-.balance-label, .balance-bounds, .balance-receipt > div {
+.balance-label, .balance-bounds {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -85,19 +85,61 @@
 .balance-receipt {
   grid-column: 2;
   grid-row: 1 / 3;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding: clamp(20px, 2.5vw, 32px);
-  border-radius: 20px;
+  display: grid;
+  align-content: space-between;
+  align-self: center;
+  justify-self: center;
+  width: min(100%, 490px);
+  min-width: 0;
+  gap: 18px;
+  padding: clamp(18px, 2.2vw, 28px);
+  border-radius: 23px;
+  border: 1px solid #679aff80;
   color: #fff;
-  background: radial-gradient(ellipse at 110% -10%, #355dbd, transparent 70%), #13254b;
+  background:
+    radial-gradient(ellipse at 115% 0%, #82caff 0%, #326cfa 30%, transparent 65%),
+    linear-gradient(128deg, #245bd9, #113893 60%, #102960);
+  box-shadow: inset 0 1px 1px #ffffff42, 0 14px 30px -14px #143fafa6;
 }
-.balance-receipt > span, .balance-receipt > small, .balance-receipt > div span { color: #d6e5ff; font-size: 14px; }
-.balance-receipt > strong { font-size: clamp(30px, 3.2vw, 46px); letter-spacing: -.035em; margin: 6px 0 20px; overflow-wrap: anywhere; }
-.balance-receipt > div { border-top: 1px solid #ffffff36; padding: 18px 0 10px; }
-.balance-receipt > div b { font-size: 19px; }
-.balance-receipt > .button { margin-top: 26px; background: #cee3ff; color: #102a50; }
+.balance-receipt[aria-disabled=true] { pointer-events: none; filter: saturate(.55); }
+.balance-waves {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  overflow: hidden;
+  z-index: -2;
+  stroke: #bfebff4a;
+  stroke-width: .8;
+}
+.balance-brand, .balance-brand span, .balance-credit, .balance-buy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+}
+.balance-brand { font-size: 24px; font-weight: 720; letter-spacing: -.05em; }
+.balance-brand .lucide-wifi { rotate: 90deg; }
+.balance-brand span:first-child svg { rotate: 45deg; }
+.balance-chip {
+  width: 39px;
+  height: 30px;
+  border: 1px solid #fff9;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  background:
+    linear-gradient(90deg, transparent 26%, #54587688 26% 29%, transparent 29% 71%, #54587688 71% 74%, transparent 74%),
+    linear-gradient(transparent 29%, #54587688 29% 33%, transparent 33% 65%, #54587688 65% 69%, transparent 69%),
+    linear-gradient(125deg, #f8faff, #9fb6da 38%, #fff 70%, #a6bfe6);
+}
+.balance-chip::before { content: ''; width: 15px; height: 14px; border-radius: 4px; background: linear-gradient(135deg,#e7f2ff,#aec5e7); border: 1px solid #666d88; }
+.balance-total { display: grid; gap: 4px; }
+.balance-total span, .balance-total small, .balance-credit span { font-size: 13px; font-weight: 480; color: #e2edff; }
+.balance-total strong { font-size: clamp(30px, 3.2vw, 43px); letter-spacing: -.045em; overflow-wrap: anywhere; }
+.balance-credit { flex-wrap: wrap; border-top: 1px solid #ffffff3b; padding-top: 14px; }
+.balance-credit b { font-size: 18px; font-weight: 640; }
+.balance-buy { padding: 12px 16px; background: #f0f6ff; border-radius: 12px; color: #123378; font-size: 14px; font-weight: 640; }
 @media (max-width: 800px) {
   .balance-panel { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .balance-receipt { grid-column: 1; grid-row: 3; }

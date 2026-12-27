@@ -54,29 +54,6 @@
 }
 .capability-business { grid-template-columns: 57% 40%; }
 .capability-copy { align-self: start; padding-top: 6cqw; }
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  /* Tilt is already interpolated in requestAnimationFrame. */
-  .capabilities-grid .capability { transition-property: translate, box-shadow, border-color; }
-  .capability::before, .capability::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity .32s ease;
-    background: radial-gradient(240px circle at var(--spot-x) var(--spot-y), #669aff20, transparent);
-    z-index: -1;
-  }
-  .capability::after {
-    inset: -1px;
-    padding: 1.5px;
-    background: radial-gradient(185px circle at var(--spot-x) var(--spot-y), #518dffd9, transparent);
-    mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
-    mask-composite: exclude;
-  }
-  .capability[data-lit]::before, .capability[data-lit]::after { opacity: 1; }
-}
 .capability h3 { margin: 0 0 12px; font-size: clamp(17px, 3.9cqw, 21px); letter-spacing: -.042em; line-height: 1.18; }
 .capability p { margin: 0; color: var(--text-soft); font-size: clamp(14px, 2.82cqw, 15px); line-height: 1.5; text-wrap: balance; }
 .capability-action {

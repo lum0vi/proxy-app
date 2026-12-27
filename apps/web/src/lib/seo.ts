@@ -1,7 +1,17 @@
+import { families, familyUrl } from './model-pricing';
+
 // Public production URLs are deliberately independent of API/runtime secrets.
 export const SITE_URL = 'https://ksapi.ru';
 
 export const publicPages = [
+  { path: '/models',
+    ru: { title: 'Каталог AI-моделей и тарифы API — Ksapi', name: 'Модели', description: 'Сравните цены на модели GPT, Claude, Gemini и другие нейросети в USD и рублях. Ставки на вход, ответ, кэш и генерацию изображений в Ksapi.' },
+    en: { title: 'AI models and API pricing — Ksapi', name: 'Models', description: 'Compare GPT, Claude, Gemini and other AI model prices in USD and RUB, including input, output, cache reads and image generation.' } },
+  ...families.map(({ name, ru, en }) => ({
+    path: familyUrl(name),
+    ru: { title: `Модели ${name} и тарифы API — Ksapi`, name, description: `${ru} Сравните тарифы ${name} в рублях и USD, выберите модель и откройте инструкцию по подключению к Ksapi.` },
+    en: { title: `${name} models and API pricing — Ksapi`, name, description: `${en} Compare ${name} rates in USD and RUB and set up your preferred model with Ksapi.` },
+  })),
   { path: '/terms', ru: { title: 'Пользовательское соглашение Ksapi — правила сервиса', description: 'Пользовательское соглашение Ksapi: регистрация, API-ключи, работа с моделями, бесплатный тестовый доступ, безопасность, права пользователей и контакты.', name: 'Пользовательское соглашение' }, en: { title: 'Ksapi user agreement — Russian service rules', description: 'Read the Russian Ksapi user agreement covering registration, API keys, model access, trial access, security, user rights and support contacts.', name: 'User agreement' } },
   { path: '/offer', ru: { title: 'Публичная оферта Ksapi — условия оказания услуг', description: 'Публичная оферта Ksapi: обработка запросов к моделям, оплата API-ключей, расчёты и возвраты, права сторон и реквизиты исполнителя.', name: 'Публичная оферта' }, en: { title: 'Ksapi public offer — service terms in Russian', description: 'Read the Russian public offer for Ksapi: AI API services, payments, refunds, rights and obligations, and service provider details.', name: 'Public offer' } },
   { path: '/consent', ru: { title: 'Согласие на обработку персональных данных — Ksapi', description: 'Согласие пользователя Ksapi на обработку персональных данных: оператор, цели, перечень данных, срок действия и порядок отзыва согласия.', name: 'Согласие на обработку данных' }, en: { title: 'Ksapi personal data consent — Russian document', description: 'Read the Russian personal data consent for Ksapi: the operator, purposes, data categories, consent duration and withdrawal procedure.', name: 'Personal data consent' } },

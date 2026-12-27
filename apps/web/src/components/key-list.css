@@ -8,7 +8,7 @@
 .key-list:empty { display: none; }
 .key-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.13fr) minmax(0, .84fr) 326px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.13fr) minmax(0, .84fr) 195px;
   align-items: center;
   gap: 20px;
   padding: 14px 18px;
@@ -34,9 +34,8 @@
 .key-balance .price-currencies { margin: 0; font: inherit; gap: 3px 8px; justify-content: space-between; }
 .key-limits { margin: 0; }
 .key-limits dd { margin: 0; font-weight: 600; }
-.key-actions { display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
-.key-actions .icon-button { width: 35px; height: 36px; border-radius: 10px; }
-.key-actions .button.small { padding-inline: 10px; gap: 6px; }
+.key-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; }
+.key-actions .icon-button { width: 35px; height: 35px; flex: none; border-radius: 10px; }
 .key-actions .icon-button:not(.danger) { color: var(--text-soft); }
 .key-actions .icon-button:not(.danger):hover { color: var(--primary-strong); }
 @container keys (min-width: 875px) and (max-width: 1350px) {
@@ -45,9 +44,6 @@
 }
 @container keys (min-width: 875px) and (max-width: 1130px) {
   .key-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) 156px 195px; gap: 16px; }
-  .key-actions { flex-wrap: wrap; }
-  .key-actions .button.small { width: 100%; }
-  .key-actions .icon-button { flex: 1; }
 }
 @container keys (max-width: 874px) {
   .key-row { grid-template-columns: 1fr 1.15fr 1fr; gap: 12px 20px; }
@@ -62,9 +58,4 @@
   .key-identity > div { justify-content: space-between; }
   .key-limits { display: grid; }
   .key-actions { justify-content: space-between; }
-  .key-actions .icon-button { flex: 1; min-width: 0; }
-}
-@container keys (max-width: 342px) {
-  .key-actions { flex-wrap: wrap; }
-  .key-actions .button.small { width: 100%; }
 }
